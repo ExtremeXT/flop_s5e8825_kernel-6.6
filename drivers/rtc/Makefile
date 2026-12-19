@@ -191,6 +191,7 @@ obj-$(CONFIG_RTC_DRV_ZYNQMP)	+= rtc-zynqmp.o
 #
 
 obj-$(CONFIG_RTC_S2P)   += s2p_rtc.o
+obj-$(CONFIG_RTC_S2MPS25)   += rtc-s2mps25.o
 obj-$(CONFIG_RTC_S2MPS27)   += s2mps27_rtc.o
 obj-$(CONFIG_RTC_S2SE910)   += s2se910_rtc.o
 obj-$(CONFIG_RTC_S2MPU15)   += s2mpu15_rtc.o
