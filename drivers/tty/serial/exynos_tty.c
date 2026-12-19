@@ -85,7 +85,7 @@
 #define EXYNOS_RX_DMA			2
 
 /* Baudrate definition*/
-#define MAX_BAUD	4000000
+#define MAX_BAUD	4800000
 #define MIN_BAUD	0
 
 #define DEFAULT_SOURCE_CLK	200000000
@@ -376,13 +376,17 @@ struct proc_dir_entry *serial_dir, *serial_log_dir;
 static void exynos_usi_init(struct uart_port *port);
 static void exynos_usi_stop(struct uart_port *port);
 
-static void uart_copy_to_local_buf(int dir, struct uart_local_buf* local_buf,
+static void uart_copy_to_local_buf(int dir, struct exynos_uart_port *ourport,
 				unsigned char* trace_buf, int len)
 {
+	struct uart_local_buf* local_buf = &ourport->uart_local_buf;
 	unsigned long long time;
 	unsigned long rem_nsec;
 	int i;
 	int cpu = raw_smp_processor_id();
+
+	if (!local_buf || !ourport->uart_logging)
+		return;
 
 	time = cpu_clock(cpu);
 	rem_nsec = do_div(time, NSEC_PER_SEC);
@@ -655,8 +659,8 @@ static int exynos_serial_start_tx_dma(struct exynos_uart_port *ourport,
 	dma->tx_size = count & ~(dma_get_cache_alignment() - 1);
 	dma->tx_transfer_addr = dma->tx_addr + xmit->tail;
 
-	if (ourport->uart_logging && dma->tx_size)
-		uart_copy_to_local_buf(0, &ourport->uart_local_buf, ourport->port.state->xmit.buf + xmit->tail, dma->tx_size);
+	if (dma->tx_size)
+		uart_copy_to_local_buf(0, ourport, ourport->port.state->xmit.buf + xmit->tail, dma->tx_size);
 
 	dma_sync_single_for_device(ourport->port.dev, dma->tx_transfer_addr,
 				dma->tx_size, DMA_TO_DEVICE);
@@ -747,7 +751,7 @@ static void exynos_serial_throttle(struct uart_port *port)
 		snprintf(uart_log_buf, LOG_REG_DEBUG_LEN,"[7] UMCON:0x%08x UFSTAT:0x%08x UINTP:0x%08x UCON:0x%08x UMSTAT:0x%08x",
 				rd_regl(port, S3C2410_UMCON), rd_regl(port, S3C2410_UFSTAT), rd_regl(port, S3C64XX_UINTP),
 				rd_regl(port, S3C2410_UCON), rd_regl(port, S3C2410_UMSTAT));
-		uart_copy_to_local_buf(2, &ourport->uart_local_buf, uart_log_buf, sizeof(uart_log_buf));
+		uart_copy_to_local_buf(2, ourport, uart_log_buf, sizeof(uart_log_buf));
 	}
 
 	spin_unlock_irqrestore(&port->lock, flags);
@@ -767,7 +771,7 @@ static void exynos_serial_unthrottle(struct uart_port *port)
 		snprintf(uart_log_buf, LOG_REG_DEBUG_LEN,"[8] UMCON:0x%08x UFSTAT:0x%08x UINTP:0x%08x UCON:0x%08x UMSTAT:0x%08x",
 				rd_regl(port, S3C2410_UMCON), rd_regl(port, S3C2410_UFSTAT), rd_regl(port, S3C64XX_UINTP),
 				rd_regl(port, S3C2410_UCON), rd_regl(port, S3C2410_UMSTAT));
-		uart_copy_to_local_buf(2, &ourport->uart_local_buf, uart_log_buf, sizeof(uart_log_buf));
+		uart_copy_to_local_buf(2, ourport, uart_log_buf, sizeof(uart_log_buf));
 	}
 
 	spin_unlock_irqrestore(&port->lock, flags);
@@ -791,8 +795,8 @@ static void exynos_uart_copy_rx_to_tty(struct exynos_uart_port *ourport,
 		return;
 	}
 
-	if (ourport->uart_logging && count)
-		uart_copy_to_local_buf(1, &ourport->uart_local_buf, ourport->dma->rx_buf, count);
+	if (count)
+		uart_copy_to_local_buf(1, ourport, ourport->dma->rx_buf, count);
 
 	copied = tty_insert_flip_string(tty,
 			((unsigned char *)(ourport->dma->rx_buf)), count);
@@ -1118,8 +1122,8 @@ static void exynos_serial_rx_drain_fifo(struct exynos_uart_port *ourport)
 			trace_buf[trace_cnt++] = ch;
 	}
 
-	if (ourport->uart_logging && trace_cnt)
-		uart_copy_to_local_buf(1, &ourport->uart_local_buf, trace_buf, trace_cnt);
+	if (trace_cnt)
+		uart_copy_to_local_buf(1, ourport, trace_buf, trace_cnt);
 
 	__clear_bit(S3C64XX_UINTM_RXD, portaddrl(port, S3C64XX_UINTM));
 
@@ -1131,7 +1135,7 @@ out:
 		snprintf(uart_log_buf, LOG_REG_DEBUG_LEN,"[0] UMCON:0x%08x UFSTAT:0x%08x UINTP:0x%08x UCON:0x%08x UMSTAT:0x%08x",
 				rd_regl(port, S3C2410_UMCON), rd_regl(port, S3C2410_UFSTAT), rd_regl(port, S3C64XX_UINTP),
 				rd_regl(port, S3C2410_UCON), rd_regl(port, S3C2410_UMSTAT));
-		uart_copy_to_local_buf(2, &ourport->uart_local_buf, uart_log_buf, sizeof(uart_log_buf));
+		uart_copy_to_local_buf(2, ourport, uart_log_buf, sizeof(uart_log_buf));
 	}
 }
 
@@ -1173,7 +1177,7 @@ static irqreturn_t exynos_serial_tx_chars(int irq, void *id)
 		snprintf(uart_log_buf, LOG_REG_DEBUG_LEN,"[1] UMCON:0x%08x UFSTAT:0x%08x UINTP:0x%08x UCON:0x%08x UMSTAT:0x%08x",
 				rd_regl(port, S3C2410_UMCON), rd_regl(port, S3C2410_UFSTAT), rd_regl(port, S3C64XX_UINTP),
 				rd_regl(port, S3C2410_UCON), rd_regl(port, S3C2410_UMSTAT));
-		uart_copy_to_local_buf(2, &ourport->uart_local_buf, uart_log_buf, sizeof(uart_log_buf));
+		uart_copy_to_local_buf(2, ourport, uart_log_buf, sizeof(uart_log_buf));
 	}
 
 	spin_lock_irqsave(&port->lock, flags);
@@ -1242,8 +1246,8 @@ static irqreturn_t exynos_serial_tx_chars(int irq, void *id)
 
 out:
 	wr_regl(port, S3C64XX_UINTP, S3C64XX_UINTM_TXD_MSK);
-	if (ourport->uart_logging && trace_cnt)
-		uart_copy_to_local_buf(0, &ourport->uart_local_buf, trace_buf, trace_cnt);
+	if (trace_cnt)
+		uart_copy_to_local_buf(0, ourport, trace_buf, trace_cnt);
 
 	spin_unlock_irqrestore(&port->lock, flags);
 
@@ -1337,7 +1341,7 @@ static void exynos_serial_set_mctrl(struct uart_port *port, unsigned int mctrl)
 		snprintf(uart_log_buf, LOG_REG_DEBUG_LEN,"[2] UMCON:0x%08x UFSTAT:0x%08x UINTP:0x%08x UCON:0x%08x UMSTAT:0x%08x",
 				rd_regl(port, S3C2410_UMCON), rd_regl(port, S3C2410_UFSTAT), rd_regl(port, S3C64XX_UINTP),
 				rd_regl(port, S3C2410_UCON), rd_regl(port, S3C2410_UMSTAT));
-		uart_copy_to_local_buf(2, &ourport->uart_local_buf, uart_log_buf, sizeof(uart_log_buf));
+		uart_copy_to_local_buf(2, ourport, uart_log_buf, sizeof(uart_log_buf));
 	}
 }
 
@@ -1657,7 +1661,7 @@ static void exynos_serial_pm(struct uart_port *port, unsigned int level,
 				snprintf(uart_log_buf, LOG_REG_DEBUG_LEN,"[3] UMCON:0x%08x UFSTAT:0x%08x UINTP:0x%08x UCON:0x%08x UMSTAT:0x%08x",
 						rd_regl(port, S3C2410_UMCON), rd_regl(port, S3C2410_UFSTAT), rd_regl(port, S3C64XX_UINTP),
 						rd_regl(port, S3C2410_UCON), rd_regl(port, S3C2410_UMSTAT));
-				uart_copy_to_local_buf(2, &ourport->uart_local_buf, uart_log_buf, sizeof(uart_log_buf));
+				uart_copy_to_local_buf(2, ourport, uart_log_buf, sizeof(uart_log_buf));
 			}
 		}
 
@@ -1671,7 +1675,7 @@ static void exynos_serial_pm(struct uart_port *port, unsigned int level,
 			snprintf(uart_log_buf, LOG_REG_DEBUG_LEN,"[4] UMCON:0x%08x UFSTAT:0x%08x UINTP:0x%08x UCON:0x%08x UMSTAT:0x%08x",
 					rd_regl(port, S3C2410_UMCON), rd_regl(port, S3C2410_UFSTAT), rd_regl(port, S3C64XX_UINTP),
 					rd_regl(port, S3C2410_UCON), rd_regl(port, S3C2410_UMSTAT));
-			uart_copy_to_local_buf(2, &ourport->uart_local_buf, uart_log_buf, sizeof(uart_log_buf));
+			uart_copy_to_local_buf(2, ourport, uart_log_buf, sizeof(uart_log_buf));
 		}
 		exynos_usi_init(port);
 		exynos_serial_resetport(port, exynos_port_to_cfg(port));
@@ -1979,7 +1983,7 @@ static void exynos_serial_set_termios(struct uart_port *port,
 				baud, rd_regl(port, S3C2410_ULCON),
 				rd_regl(port, S3C2410_UBRDIV),
 				rd_regl(port, S3C2443_DIVSLOT));
-		uart_copy_to_local_buf(3, &ourport->uart_local_buf, uart_log_buf, sizeof(uart_log_buf));
+		uart_copy_to_local_buf(3, ourport, uart_log_buf, sizeof(uart_log_buf));
 	}
 
 	spin_unlock_irqrestore(&port->lock, flags);
@@ -2931,10 +2935,7 @@ static int exynos_serial_probe(struct platform_device *pdev)
 	else
 		ourport->in_band_wakeup = 0;
 
-	if (of_get_property(pdev->dev.of_node, "samsung,uart-logging", NULL))
-		ourport->uart_logging = 1;
-	else
-		ourport->uart_logging = 0;
+	ourport->uart_logging = of_property_read_bool(pdev->dev.of_node, "samsung,uart-logging");
 
 	if (of_find_property(pdev->dev.of_node, "samsung,use-default-irq", NULL))
 		ourport->use_default_irq =1;
