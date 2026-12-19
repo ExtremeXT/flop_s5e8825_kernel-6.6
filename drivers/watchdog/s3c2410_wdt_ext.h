@@ -9,8 +9,8 @@
  *     (c) Copyright 1996 Alan Cox <alan@lxorguk.ukuu.org.uk>
  */
 
-#ifndef S3C2410_WDT_EXT_H
-#define S3C2410_WDT_EXT_H
+#ifndef S3C2410_WDT_H
+#define S3C2410_WDT_H
 
 #define S3C2410_WTCON		0x00
 #define S3C2410_WTDAT		0x04
@@ -77,4 +77,4 @@
 #define MULTISTAGE_WDT_RATIO			80
 #define WINDOW_MULTIPLIER			2
 
-#endif /* S3C2410_WDT_EXT_H */
+#endif /* S3C2410_WDT_H */

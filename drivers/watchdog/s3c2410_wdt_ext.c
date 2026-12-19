@@ -327,34 +327,6 @@ static const struct s3c2410_wdt_variant drv_data_s5e8825_v2 = {
 };
 
 static const struct of_device_id s3c2410_wdt_match[] = {
-	{ .compatible = "samsung,s3c2410-wdt",
-	  .data = &drv_data_s3c2410 },
-	{ .compatible = "samsung,s3c6410-wdt",
-	  .data = &drv_data_s3c6410 },
-	{ .compatible = "samsung,exynos5250-wdt",
-	  .data = &drv_data_exynos5250 },
-	{ .compatible = "samsung,exynos5420-wdt",
-	  .data = &drv_data_exynos5420 },
-	{ .compatible = "samsung,exynos7-wdt",
-	  .data = &drv_data_exynos7 },
-	{ .compatible = "samsung,exynos8-wdt",
-	  .data = &drv_data_exynos8 },
-	{ .compatible = "samsung,exynos9-v1-wdt",
-	  .data = &drv_data_exynos9_v1 },
-	{ .compatible = "samsung,exynos9-v2-wdt",
-	  .data = &drv_data_exynos9_v2 },
-	{ .compatible = "samsung,exynos9-v3-wdt",
-	  .data = &drv_data_exynos9_v3 },
-	{ .compatible = "samsung,exynos9-v4-wdt",
-	  .data = &drv_data_exynos9_v4 },
-	{ .compatible = "samsung,exynos9630-v1-wdt",
-	  .data = &drv_data_exynos9630_v1 },
-	{ .compatible = "samsung,exynos9630-v2-wdt",
-	  .data = &drv_data_exynos9630_v2 },
-	{ .compatible = "samsung,exynos2100-v1-wdt",
-	  .data = &drv_data_exynos2100_v1 },
-	{ .compatible = "samsung,exynos2100-v2-wdt",
-	  .data = &drv_data_exynos2100_v2 },
 	{ .compatible = "samsung,s5e9925-v1-wdt",
 	  .data = &drv_data_s5e9925_v1 },
 	{ .compatible = "samsung,s5e9925-v2-wdt",
@@ -589,16 +561,6 @@ static void s3c2410wdt_gettime(int index)
 	}
 }
 
-#if IS_ENABLED(CONFIG_SEC_DEBUG_BUILT)
-static ATOMIC_NOTIFIER_HEAD(s3c2410wdt_ping_notifier);
-
-int s3c2410wdt_register_ping_notifier(struct notifier_block *nb)
-{
-	return atomic_notifier_chain_register(&s3c2410wdt_ping_notifier, nb);
-}
-EXPORT_SYMBOL_GPL(s3c2410wdt_register_ping_notifier);
-#endif /* SEC_DEBUG_BUILT */
-
 static int s3c2410wdt_keepalive(struct watchdog_device *wdd)
 {
 	struct s3c2410_wdt *wdt = watchdog_get_drvdata(wdd);
@@ -620,11 +582,6 @@ static int s3c2410wdt_keepalive(struct watchdog_device *wdd)
 	if (!(wdt->in_panic || in_interrupt() || wdt->in_suspend
 				|| system_state == SYSTEM_POWER_OFF))
 		s3c2410wdt_gettime(wdt->cluster);
-
-#if IS_ENABLED(CONFIG_SEC_DEBUG_BUILT)
-	if (wdt->cluster == LITTLE_CLUSTER)
-		atomic_notifier_call_chain(&s3c2410wdt_ping_notifier, 0, wdt);
-#endif
 
 	return 0;
 }
@@ -722,7 +679,7 @@ static int s3c2410wdt_set_heartbeat(struct watchdog_device *wdd,
 	unsigned long freq = wdt->freq;
 	unsigned int count;
 	unsigned int divisor = 1;
-	unsigned long wtcon, wtmincnt, wtcnt;
+	unsigned long wtcon, wtmincnt;
 
 	if (timeout < 1)
 		return -EINVAL;
@@ -738,8 +695,8 @@ static int s3c2410wdt_set_heartbeat(struct watchdog_device *wdd,
 	   actually make this value
 	*/
 
-	if (count > S3C2410_WTCNT_MAXCNT) {
-		divisor = DIV_ROUND_UP(count, S3C2410_WTCNT_MAXCNT);
+	if (count >= 0x10000) {
+		divisor = DIV_ROUND_UP(count, 0xffff);
 
 		if (divisor > 0x100) {
 			dev_err(wdt->dev, "timeout %d too big\n", timeout);
@@ -755,12 +712,6 @@ static int s3c2410wdt_set_heartbeat(struct watchdog_device *wdd,
 
 	if (wdt->drv_data->quirks & QUIRK_HAS_WTMINCNT_REG) {
 		wtmincnt = count * WINDOW_MULTIPLIER;
-		/* Write count to WTCNT before WTMINCNT
-		 * if current count is greater than WTMINCNT
-		 * to avoid the watchdog reset as per the usermanual */
-		wtcnt = readl(wdt->reg_base + S3C2410_WTCNT);
-		if (wtcnt > wtmincnt)
-			writel(wdt->count, wdt->reg_base + S3C2410_WTCNT);
 		writel(wtmincnt, wdt->reg_base + EXYNOS_WTMINCNT);
 		dev_dbg(wdt->dev, "Heartbeat: wtmincnt=%lx\n", wtmincnt);
 	}
@@ -1485,12 +1436,6 @@ static int s3c2410wdt_probe(struct platform_device *pdev)
 		/* Not use Multistage watchdog */
 		wdt->use_multistage_wdt = false;
 		dev_info(dev, "It is not a multistage watchdog.\n");
-		if (cluster_index != LITTLE_CLUSTER) {
-			dev_info(dev, "cl%u wdt is not allowed.\n", wdt->cluster);
-			s3c_wdt[cluster_index] = NULL;
-			devm_kfree(dev, wdt);
-			return -EPERM;
-		}
 	}
 
 	if (wdt->drv_data->quirks & QUIRKS_HAVE_PMUREG) {
