@@ -1,2 +1,2 @@
- # SPDX-License-Identifier: GPL-2.0
-subdir-y += exynos
+subdir-y += univ
+subdir-y += exynos-base-dts

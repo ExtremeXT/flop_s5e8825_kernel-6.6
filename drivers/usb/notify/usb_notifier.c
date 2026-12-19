@@ -1,7 +1,6 @@
-// SPDX-License-Identifier: GPL-2.0
 /*
- * Copyright (C) 2011-2023 Samsung Electronics Co. Ltd.
- *  Inchul Im <inchul.im@samsung.com> and Samsung USB members
+ * Copyright (C) 2011 Samsung Electronics Co. Ltd.
+ *  Inchul Im <inchul.im@samsung.com>
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -17,43 +16,40 @@
 #include <linux/of_device.h>
 #include <linux/of_gpio.h>
 #endif
-#if IS_ENABLED(CONFIG_PDIC_NOTIFIER)
+#if defined(CONFIG_CCIC_NOTIFIER)
 #include <linux/usb/typec/common/pdic_notifier.h>
 #endif
-#if IS_ENABLED(CONFIG_MUIC_NOTIFIER)
-#include <linux/muic/common/muic.h>
-#include <linux/muic/common/muic_notifier.h>
+#if defined(CONFIG_MUIC_NOTIFIER)
+#include <linux/muic/muic.h>
+#include <linux/muic/muic_notifier.h>
 #endif
-#if IS_ENABLED(CONFIG_VBUS_NOTIFIER)
+#if defined(CONFIG_VBUS_NOTIFIER)
 #include <linux/vbus_notifier.h>
 #endif
-#if IS_ENABLED(CONFIG_USB_TYPEC_MANAGER_NOTIFIER)
+#if defined(CONFIG_USB_TYPEC_MANAGER_NOTIFIER)
 #include <linux/usb/typec/manager/usb_typec_manager_notifier.h>
 #endif
-#if IS_ENABLED(CONFIG_BATTERY_SAMSUNG)
 #include <linux/battery/sec_battery_common.h>
-#endif
 #include "usb_notifier.h"
 
 #include <linux/regulator/consumer.h>
 #include <linux/workqueue.h>
 
 struct usb_notifier_platform_data {
-#if IS_ENABLED(CONFIG_PDIC_NOTIFIER)
+#if defined(CONFIG_CCIC_NOTIFIER)
 	struct	notifier_block ccic_usb_nb;
 	int is_host;
 #endif
-#if IS_ENABLED(CONFIG_MUIC_NOTIFIER)
+#if defined(CONFIG_MUIC_NOTIFIER)
 	struct	notifier_block muic_usb_nb;
 #endif
-#if IS_ENABLED(CONFIG_VBUS_NOTIFIER)
+#if defined(CONFIG_VBUS_NOTIFIER)
 	struct	notifier_block vbus_nb;
 #endif
 	int	gpio_redriver_en;
 	int can_disable_usb;
-	int	support_reverse_bypass_en;
 
-#if IS_ENABLED(CONFIG_PDIC_NOTIFIER)
+#if defined(CONFIG_CCIC_NOTIFIER)
 	struct delayed_work usb_ldo_work;
 #define USB_LDOCONTROL_EXYNOS8895	1 /* legacy */
 #define USB_LDOCONTROL_EXYNOS9810	2
@@ -89,7 +85,7 @@ static void of_get_usb_redriver_dt(struct device_node *np,
 		!(of_property_read_bool(np, "samsung,unsupport-disable-usb"));
 	pr_info("%s, can_disable_usb %d\n", __func__, pdata->can_disable_usb);
 
-#if IS_ENABLED(CONFIG_PDIC_NOTIFIER)
+#if defined(CONFIG_CCIC_NOTIFIER)
 	if (of_property_read_string(np, "hs-regulator", &pdata->hs_vdd) < 0) {
 		pr_err("%s - get hs_vdd error\n", __func__);
 		pdata->hs_vdd = NULL;
@@ -108,23 +104,8 @@ static void of_get_usb_redriver_dt(struct device_node *np,
 
 	pr_info("%s, usb_ldocontrol %d\n", __func__, pdata->usb_ldocontrol);
 #endif
-	pdata->host_wake_lock_enable =
-		!(of_property_read_bool(np, "disable_host_wakelock"));
-
-	pdata->device_wake_lock_enable =
-		!(of_property_read_bool(np, "disable_device_wakelock"));
-
-	pr_info("%s, host_wake_lock_enable %d ,device_wake_lock_enable %d\n",
-		__func__, pdata->host_wake_lock_enable, pdata->device_wake_lock_enable);
-
-}
-
-static void of_get_support_reverse_bypass_dt(struct device_node *np,
-		struct usb_notifier_platform_data *pdata)
-{
-	pdata->support_reverse_bypass_en = of_property_read_bool(np, "support_reverse_bypass_en");
-
-	pr_info("support_reverse_bypass_en : %d\n", pdata->support_reverse_bypass_en);
+	pr_info("%s, host_wake_lock_enable %d ,device_wake_lock_enable %d\n", __func__, pdata->host_wake_lock_enable, pdata->device_wake_lock_enable);
+		
 }
 
 static int of_usb_notifier_dt(struct device *dev,
@@ -136,7 +117,6 @@ static int of_usb_notifier_dt(struct device *dev,
 		return -EINVAL;
 
 	of_get_usb_redriver_dt(np, pdata);
-	of_get_support_reverse_bypass_dt(np, pdata);
 	return 0;
 }
 #endif
@@ -149,7 +129,7 @@ static struct device_node *exynos_udc_parse_dt(void)
 
 	/**
 	 * For previous chips such as Exynos7420 and Exynos7890
-	 */
+	*/
 	np = of_find_compatible_node(NULL, NULL, "samsung,exynos5-dwusb3");
 	if (np)
 		goto find;
@@ -179,7 +159,7 @@ err:
 	return NULL;
 }
 
-#if IS_ENABLED(CONFIG_PDIC_NOTIFIER)
+#if defined(CONFIG_CCIC_NOTIFIER)
 static void usb_hs_regulator_onoff(struct usb_notifier_platform_data *pdata,
 				   unsigned int onoff)
 {
@@ -282,6 +262,7 @@ static void usb_dp_regulator_onoff(struct usb_notifier_platform_data *pdata,
 	regulator_put(vdd3p3_dp);
 }
 
+extern int exynos_usbdrd_ldo_manual_control(bool on);
 static void usb_regulator_onoff(void *data, unsigned int onoff)
 {
 	struct usb_notifier_platform_data *pdata =
@@ -382,16 +363,16 @@ end:
 	return;
 }
 
-#if IS_ENABLED(CONFIG_PDIC_NOTIFIER)
+#if defined(CONFIG_CCIC_NOTIFIER)
 static int ccic_usb_handle_notification(struct notifier_block *nb,
 		unsigned long action, void *data)
 {
-	PD_NOTI_USB_STATUS_TYPEDEF usb_status = *(PD_NOTI_USB_STATUS_TYPEDEF *)data;
+	CC_NOTI_USB_STATUS_TYPEDEF usb_status = *(CC_NOTI_USB_STATUS_TYPEDEF *)data;
 	struct otg_notify *o_notify = get_otg_notify();
 	struct usb_notifier_platform_data *pdata =
 		container_of(nb, struct usb_notifier_platform_data, ccic_usb_nb);
 
-	if (usb_status.dest != PDIC_NOTIFY_DEV_USB)
+	if (usb_status.dest != CCIC_NOTIFY_DEV_USB)
 		return 0;
 
 	switch (usb_status.drp) {
@@ -403,6 +384,8 @@ static int ccic_usb_handle_notification(struct notifier_block *nb,
 	case USB_STATUS_NOTIFY_ATTACH_UFP:
 		pr_info("%s: Turn On Device(UFP)\n", __func__);
 		send_otg_notify(o_notify, NOTIFY_EVENT_VBUS, 1);
+		if (is_blocked(o_notify, NOTIFY_BLOCK_TYPE_CLIENT))
+			return -EPERM;
 		break;
 	case USB_STATUS_NOTIFY_DETACH:
 		if (pdata->is_host) {
@@ -422,13 +405,13 @@ static int ccic_usb_handle_notification(struct notifier_block *nb,
 }
 #endif
 
-#if IS_ENABLED(CONFIG_MUIC_NOTIFIER)
+#if defined(CONFIG_MUIC_NOTIFIER)
 static int muic_usb_handle_notification(struct notifier_block *nb,
 		unsigned long action, void *data)
 {
 	struct otg_notify *o_notify = get_otg_notify();
-#if IS_ENABLED(CONFIG_PDIC_NOTIFIER)
-	PD_NOTI_ATTACH_TYPEDEF *p_noti = (PD_NOTI_ATTACH_TYPEDEF *)data;
+#ifdef CONFIG_CCIC_NOTIFIER
+	CC_NOTI_ATTACH_TYPEDEF *p_noti = (CC_NOTI_ATTACH_TYPEDEF *)data;
 	muic_attached_dev_t attached_dev = p_noti->cable_type;
 
 	pr_info("%s action=%lu, attached_dev=%d\n",
@@ -466,9 +449,6 @@ static int muic_usb_handle_notification(struct notifier_block *nb,
 			send_otg_notify(o_notify, NOTIFY_EVENT_USB_CABLE, 1);
 		else
 			;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 0)
-		fallthrough;
-#endif
 	case ATTACHED_DEV_JIG_USB_OFF_MUIC:
 	case ATTACHED_DEV_JIG_USB_ON_MUIC:
 		if (action == MUIC_NOTIFY_CMD_DETACH)
@@ -560,7 +540,7 @@ static int muic_usb_handle_notification(struct notifier_block *nb,
 }
 #endif
 
-#if IS_ENABLED(CONFIG_VBUS_NOTIFIER)
+#if defined(CONFIG_VBUS_NOTIFIER)
 static int vbus_handle_notification(struct notifier_block *nb,
 		unsigned long cmd, void *data)
 {
@@ -588,7 +568,6 @@ static int vbus_handle_notification(struct notifier_block *nb,
 
 static int otg_accessory_power(bool enable)
 {
-#if IS_ENABLED(CONFIG_BATTERY_SAMSUNG)
 	u8 on = (u8)!!enable;
 	union power_supply_propval val;
 
@@ -597,18 +576,15 @@ static int otg_accessory_power(bool enable)
 	val.intval = enable;
 	psy_do_property("otg", set,
 			POWER_SUPPLY_PROP_ONLINE, val);
-#endif
 
 	return 0;
 }
 
-#if IS_ENABLED(CONFIG_BATTERY_SAMSUNG)
 static int set_online(int event, int state)
 {
 	union power_supply_propval val;
 	struct device_node *np_charger = NULL;
 	char *charger_name;
-	struct power_supply *psy_otg;
 
 	if (event == NOTIFY_EVENT_SMTD_EXT_CURRENT)
 		pr_info("request smartdock charging current = %s\n",
@@ -623,12 +599,6 @@ static int set_online(int event, int state)
 		return 0;
 	}
 
-	psy_otg = get_power_supply_by_name("otg");
-	if (!psy_otg) {
-		pr_err("%s: fail to get battery power_supply_otg\n", __func__);
-		return 0;
-	}
-
 	if (!of_property_read_string(np_charger, "battery,charger_name",
 				(char const **)&charger_name)) {
 		pr_info("%s: charger_name = %s\n", __func__, charger_name);
@@ -636,29 +606,18 @@ static int set_online(int event, int state)
 		pr_err("%s: failed to get the charger name\n", __func__);
 		return 0;
 	}
+	/* for KNOX DT charging */
+	pr_info("Knox Desktop connection state = %s\n", state ? "Connected" : "Disconnected");
+	if (state)
+		val.intval = SEC_BATTERY_CABLE_SMART_NOTG;
+	else
+		val.intval = SEC_BATTERY_CABLE_NONE;
 
-	if (event == NOTIFY_EVENT_HMD_EXT_CURRENT) {
-		pr_info("HMD connection state = %s\n",
-				state ? "Connected" : "Disconnected");
-		val.intval = state;
-		psy_otg->desc->set_property(psy_otg,
-				POWER_SUPPLY_PROP_VOLTAGE_MAX, &val);
-	} else {
-		/* for KNOX DT charging */
-		pr_info("Knox Desktop connection state = %s\n",
-				state ? "Connected" : "Disconnected");
-		if (state)
-			val.intval = SEC_BATTERY_CABLE_SMART_NOTG;
-		else
-			val.intval = SEC_BATTERY_CABLE_NONE;
-
-		psy_do_property("battery", set,
-				POWER_SUPPLY_PROP_ONLINE, val);
-	}
+	psy_do_property("battery", set,
+			POWER_SUPPLY_PROP_ONLINE, val);
 
 	return 0;
 }
-#endif
 
 static int exynos_set_host(bool enable)
 {
@@ -695,7 +654,7 @@ static int exynos_set_peripheral(bool enable)
 	return 0;
 }
 
-#if IS_ENABLED(CONFIG_BATTERY_SAMSUNG)
+#if defined(CONFIG_BATTERY_SAMSUNG)
 static int usb_set_chg_current(int state)
 {
 	union power_supply_propval val;
@@ -718,7 +677,7 @@ static int usb_set_chg_current(int state)
 	}
 
 	/* current setting */
-	pr_info("usb : charging current set = %d\n", state);
+	pr_info("usb : charing current set = %d\n", state);
 
 	switch (state) {
 	case NOTIFY_USB_SUSPENDED:
@@ -742,95 +701,23 @@ static int usb_set_chg_current(int state)
 }
 #endif
 
-#if defined(CONFIG_USB_HW_PARAM)
-static int is_skip_list(int index)
-{
-	int ret = 0;
-
-	switch (index) {
-	case USB_CCIC_VR_USE_COUNT:
-	case USB_HOST_CLASS_COMM_COUNT:
-	case USB_HOST_CLASS_PHYSICAL_COUNT:
-	case USB_HOST_CLASS_IMAGE_COUNT:
-	case USB_HOST_CLASS_PRINTER_COUNT:
-	case USB_HOST_CLASS_CDC_COUNT:
-	case USB_HOST_CLASS_CSCID_COUNT:
-	case USB_HOST_CLASS_CONTENT_COUNT:
-	case USB_HOST_CLASS_VIDEO_COUNT:
-	case USB_HOST_CLASS_WIRELESS_COUNT:
-	case USB_HOST_CLASS_MISC_COUNT:
-	case USB_HOST_CLASS_APP_COUNT:
-	case USB_HOST_CLASS_VENDOR_COUNT:
-	case USB_CCIC_FWUP_ERROR_COUNT:
-	case USB_CCIC_VERSION:
-		ret = 1;
-		break;
-	default:
-		break;
-	}
-
-	return ret;
-}
-#endif
-
-#if IS_ENABLED(CONFIG_BATTERY_SAMSUNG)
-static int reverse_bypass_power(int mode)
-{
-	union power_supply_propval val;
-	int ret = 0;
-
-	pr_info("%s %d, mode=%d\n", __func__, __LINE__, mode);
-
-	if (mode)
-		val.intval = TURN_OTG_OFF_RB_ON;
-	else
-		val.intval = TURN_RB_OFF;
-	ret = psy_do_property("otg", set, POWER_SUPPLY_EXT_PROP_OTG_VBUS_CTRL, val);
-	if (ret < 0) {
-		pr_err("%s: Fail to control reverse bypass\n", __func__);
-		return -1;
-	}
-
-	return ret;
-}
-#endif
-
-static int get_support_reverse_bypass_en(void *data)
-{
-	struct usb_notifier_platform_data *pdata =
-		(struct usb_notifier_platform_data *)(data);
-	
-	return pdata->support_reverse_bypass_en;
-}
-
 static struct otg_notify dwc_lsi_notify = {
 	.vbus_drive	= otg_accessory_power,
-#if IS_ENABLED(CONFIG_BATTERY_SAMSUNG)
-	.reverse_bypass_drive = reverse_bypass_power,
-#endif
-	.get_support_reverse_bypass_en = get_support_reverse_bypass_en,
 	.set_host = exynos_set_host,
 	.set_peripheral	= exynos_set_peripheral,
 	.vbus_detect_gpio = -1,
-	.is_host_wakelock = 1,
-	.is_wakelock = 1,
+	.is_host_wakelock = 0,
+	.is_wakelock = 0,
 	.booting_delay_sec = 12,
-#if !IS_ENABLED(CONFIG_PDIC_NOTIFIER)
+#if !defined(CONFIG_CCIC_NOTIFIER)
 	.auto_drive_vbus = NOTIFY_OP_POST,
 #endif
 	.disable_control = 1,
 	.device_check_sec = 3,
-#if IS_ENABLED(CONFIG_BATTERY_SAMSUNG)
 	.set_battcall = set_online,
-#endif
-#if IS_ENABLED(CONFIG_PDIC_NOTIFIER)
 	.set_ldo_onoff = usb_regulator_onoff,
-#endif
-#if IS_ENABLED(CONFIG_BATTERY_SAMSUNG)
+#if defined(CONFIG_BATTERY_SAMSUNG)
 	.set_chg_current = usb_set_chg_current,
-#endif
-#if defined(CONFIG_USB_HW_PARAM)
-	.is_skip_list = is_skip_list,
 #endif
 	.pre_peri_delay_us = 6,
 };
@@ -843,8 +730,10 @@ static int usb_notifier_probe(struct platform_device *pdev)
 	if (pdev->dev.of_node) {
 		pdata = devm_kzalloc(&pdev->dev,
 			sizeof(struct usb_notifier_platform_data), GFP_KERNEL);
-		if (!pdata)
+		if (!pdata) {
+			dev_err(&pdev->dev, "Failed to allocate memory\n");
 			return -ENOMEM;
+		}
 
 		ret = of_usb_notifier_dt(&pdev->dev, pdata);
 		if (ret < 0) {
@@ -863,27 +752,27 @@ static int usb_notifier_probe(struct platform_device *pdev)
 	set_otg_notify(&dwc_lsi_notify);
 	set_notify_data(&dwc_lsi_notify, pdata);
 
-#if IS_ENABLED(CONFIG_PDIC_NOTIFIER)
+#if defined(CONFIG_CCIC_NOTIFIER)
 	pdata->usb_ldo_onoff = 0;
 	INIT_DELAYED_WORK(&pdata->usb_ldo_work,
 		  usb_ldo_off_control);
 #endif
 
-#if IS_ENABLED(CONFIG_PDIC_NOTIFIER)
+#if defined(CONFIG_CCIC_NOTIFIER)
 	pdata->is_host = 0;
-#if IS_ENABLED(CONFIG_USB_TYPEC_MANAGER_NOTIFIER)
+#ifdef CONFIG_USB_TYPEC_MANAGER_NOTIFIER
 	manager_notifier_register(&pdata->ccic_usb_nb, ccic_usb_handle_notification,
-					MANAGER_NOTIFY_PDIC_USB);
+					MANAGER_NOTIFY_CCIC_USB);
 #else
-	pdic_notifier_register(&pdata->ccic_usb_nb, ccic_usb_handle_notification,
-				   PDIC_NOTIFY_DEV_USB);
+	ccic_notifier_register(&pdata->ccic_usb_nb, ccic_usb_handle_notification,
+				   CCIC_NOTIFY_DEV_USB);
 #endif
 #endif
-#if IS_ENABLED(CONFIG_MUIC_NOTIFIER)
+#if defined(CONFIG_MUIC_NOTIFIER)
 	muic_notifier_register(&pdata->muic_usb_nb, muic_usb_handle_notification,
 			       MUIC_NOTIFY_DEV_USB);
 #endif
-#if IS_ENABLED(CONFIG_VBUS_NOTIFIER)
+#if defined(CONFIG_VBUS_NOTIFIER)
 	vbus_notifier_register(&pdata->vbus_nb, vbus_handle_notification,
 			       VBUS_NOTIFY_DEV_USB);
 #endif
@@ -893,18 +782,17 @@ static int usb_notifier_probe(struct platform_device *pdev)
 
 static int usb_notifier_remove(struct platform_device *pdev)
 {
-#if IS_ENABLED(CONFIG_PDIC_NOTIFIER)
 	struct usb_notifier_platform_data *pdata = dev_get_platdata(&pdev->dev);
-
-#if IS_ENABLED(CONFIG_USB_TYPEC_MANAGER_NOTIFIER)
+#if defined(CONFIG_CCIC_NOTIFIER)
+#ifdef CONFIG_USB_TYPEC_MANAGER_NOTIFIER
 	manager_notifier_unregister(&pdata->ccic_usb_nb);
 #else
-	pdic_notifier_unregister(&pdata->ccic_usb_nb);
+	ccic_notifier_unregister(&pdata->ccic_usb_nb);
 #endif
-#elif IS_ENABLED(CONFIG_MUIC_NOTIFIER)
+#elif defined(CONFIG_MUIC_NOTIFIER)
 	muic_notifier_unregister(&pdata->muic_usb_nb);
 #endif
-#if IS_ENABLED(CONFIG_VBUS_NOTIFIER)
+#if defined(CONFIG_VBUS_NOTIFIER)
 	vbus_notifier_unregister(&pdata->vbus_nb);
 #endif
 	return 0;
@@ -944,6 +832,6 @@ static void __exit usb_notifier_exit(void)
 late_initcall(usb_notifier_init);
 module_exit(usb_notifier_exit);
 
-MODULE_AUTHOR("Samsung USB Team");
+MODULE_AUTHOR("inchul.im <inchul.im@samsung.com>");
 MODULE_DESCRIPTION("USB notifier");
 MODULE_LICENSE("GPL");

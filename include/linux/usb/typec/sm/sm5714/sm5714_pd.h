@@ -15,7 +15,7 @@
 
 #ifndef __SM5714_PD_H__
 #define __SM5714_PD_H__
-#include <linux/usb/typec/common/pdic_core.h>
+#include <linux/usb/typec/common/sm/pdic_core.h>
 
 /* for header */
 #define SEC_UVDM_WAIT_MS (2000)
@@ -29,7 +29,6 @@
 #define MAX_CHARGING_VOLT		9000 /* 9V */
 #define USBPD_VOLT_UNIT			50 /* 50mV */
 #define USBPD_CURRENT_UNIT		10 /* 10mA */
-#define USBPD_POWER_UNIT		250 /* 250mW */
 #define USBPD_PPS_VOLT_UNIT		100	/* 100mV */
 #define USBPD_OUT_VOLT_UNIT		20	/* 20mV */
 #define USBPD_PPS_CURRENT_UNIT	50	/* 50mV */
@@ -788,7 +787,7 @@ struct sm5714_policy_data {
 	u8				origin_message;
 	bool			sink_cap_received;
 	bool			send_sink_cap;
-	bool			skip_ufp_svid_ack;
+	bool			received_src_cap_ext;
 };
 
 struct sm5714_protocol_data {
@@ -873,10 +872,8 @@ struct sm5714_usbpd_manager_data {
 	struct delayed_work	new_power_handler;
 	uint32_t dr_swap_cnt;
 #if defined(CONFIG_SEC_FACTORY)
-	int vbus_adc;
+        int vbus_adc;
 #endif
-	bool support_vpdo;
-	int short_cable_current;
 };
 
 struct sm5714_usbpd_data {
@@ -890,7 +887,7 @@ struct sm5714_usbpd_data {
 	struct sm5714_protocol_data	protocol_rx;
 	struct sm5714_policy_data	policy;
 	msg_header_type		source_msg_header;
-	data_obj_type           source_data_obj[2];
+	data_obj_type           source_data_obj;
 	data_obj_type		source_request_obj;
 	struct sm5714_usbpd_manager_data	manager;
 	struct work_struct	worker;
@@ -898,12 +895,6 @@ struct sm5714_usbpd_data {
 	struct completion	pd_completion;
 	unsigned int            wait_for_msg_arrived;
 	int			specification_revision;
-	int			thermal_state;
-	int			auth_type;
-	int			d2d_type;
-#ifndef CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION
-	bool		altmode_enable;
-#endif
 	struct pdic_notifier_struct pd_noti;
 };
 
@@ -992,16 +983,8 @@ extern void (*fp_select_pdo)(int num);
 extern int (*fp_sec_pd_select_pps)(int num, int ppsVol, int ppsCur);
 extern int (*fp_sec_pd_get_apdo_max_power)(unsigned int *pdo_pos,
 		unsigned int *taMaxVol, unsigned int *taMaxCur, unsigned int *taMaxPwr);
-extern void (*fp_sec_pd_vpdo_auth)(int auth, int d2d_type);
 extern int (*fp_count_cisd_pd_data)(unsigned short vid, unsigned short pid);
-#if IS_ENABLED(CONFIG_ARCH_QCOM) && !defined(CONFIG_USB_ARCH_EXYNOS) && !defined(CONFIG_ARCH_EXYNOS)
-#if !defined(CONFIG_USB_MTK_OTG)
+#if IS_ENABLED(CONFIG_ARCH_QCOM)
 extern int dwc3_restart_usb_host_mode_hs(void);
-#endif
-#endif
-void sm5714_usbpd_turn_on_reverse_booster(struct sm5714_usbpd_data *pd_data);
-void sm5714_usbpd_turn_off_reverse_booster(struct sm5714_usbpd_data *pd_data);
-#ifndef CONFIG_DISABLE_LOCKSCREEN_USB_RESTRICTION
-void sm5714_set_enable_alternate_mode(int mode);
 #endif
 #endif

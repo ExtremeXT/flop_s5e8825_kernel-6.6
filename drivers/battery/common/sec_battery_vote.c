@@ -1,5 +1,5 @@
 
-#include "sec_battery_vote.h"
+#include "include/sec_battery_vote.h"
 #include <linux/slab.h>
 #include <linux/mutex.h>
 #include <linux/debugfs.h>
@@ -7,11 +7,10 @@
 static struct dentry *debug_root;
 static struct dentry *status_all;
 static LIST_HEAD(vote_list);
-static DEFINE_MUTEX(vote_lock);
+static struct mutex vote_lock;
 struct sec_voter {
 		int enable;
 		int value;
-		int pri;
 };
 struct sec_vote {
 	const char * name;
@@ -32,51 +31,34 @@ struct sec_vote {
 	int force_set;
 	int force_val;
 	struct dentry * force_set_ent;
+	struct dentry * force_val_ent;
 };
 
 const char * none_str = "None";
 const char * force_str = "Force";
 
-static int select_min(struct sec_voter *voter, int max, int *id, int *res)
+static int select_min(struct sec_voter * voter, int max, int * id, int * res)
 {
 	int i;
-	int pri = INT_MIN;
 	*res = INT_MAX;
 	*id = -EINVAL;
 	for (i = 0; i < max; i++) {
-		if (voter[i].enable) {
-			if (pri < voter[i].pri) {
-				*res = voter[i].value;
-				pri = voter[i].pri;
-				*id = i;
-			} else if (pri > voter[i].pri) {
-				continue;
-			} else if (*res > voter[i].value) {
-				*res = voter[i].value;
-				*id = i;
-			}
+		if (voter[i].enable && *res > voter[i].value) {
+			*res = voter[i].value;
+			*id = i;
 		}
 	}
 	return 0;
 }
-static int select_max(struct sec_voter *voter, int max, int *id, int *res)
+static int select_max(struct sec_voter * voter, int max, int * id, int * res)
 {
 	int i;
-	int pri = INT_MIN;
 	*res = INT_MIN;
 	*id = -EINVAL;
 	for (i = 0; i < max; i++) {
-		if (voter[i].enable) {
-			if (pri < voter[i].pri) {
-				*res = voter[i].value;
-				pri = voter[i].pri;
-				*id = i;
-			} else if (pri > voter[i].pri) {
-				continue;
-			} else if (*res < voter[i].value) {
-				*res = voter[i].value;
-				*id = i;
-			}
+		if (voter[i].enable && *res < voter[i].value) {
+			*res = voter[i].value;
+			*id = i;
 		}
 	}
 	return 0;
@@ -95,33 +77,6 @@ static int select_enable(struct sec_voter * voter, int max, int * id, int * res)
 	}
 	return 0;
 }
-
-static int select_vote_value(struct sec_vote * vote, int * id, int * res)
-{
-	int ret = 0;
-
-	switch (vote->type) {
-		case SEC_VOTE_MIN:
-			select_min(vote->voter, vote->num, id, res);
-			if (*res == INT_MAX)
-				*res = vote->init_val;
-			break;
-		case SEC_VOTE_MAX:
-			select_max(vote->voter, vote->num, id, res);
-			if (*res == INT_MIN)
-				*res = vote->init_val;
-			break;
-		case SEC_VOTE_EN:
-			select_enable(vote->voter, vote->num, id, res);
-			break;
-		default:
-			pr_err("%s type invalid\n", __func__);
-			ret = -EINVAL;
-	}
-
-	return ret;
-}
-
 int get_sec_vote(struct sec_vote * vote, const char ** name, int * value)
 {
 	mutex_lock(&vote->lock);
@@ -179,62 +134,6 @@ int get_sec_voter_status(struct sec_vote *vote, int id, int * v)
 }
 EXPORT_SYMBOL(get_sec_voter_status);
 
-int show_sec_vote_status(char *buf, unsigned int p_size)
-{
-	struct sec_vote *vote;
-	int i, j = 0;
-	char *type_str = "Unkonwn";
-
-	if (list_empty(&vote_list)) {
-		j += scnprintf(buf + j, p_size - j, "No vote\n");
-		return j;
-	}
-
-	mutex_lock(&vote_lock);
-	list_for_each_entry(vote, &vote_list, list) {
-		mutex_lock(&vote->lock);
-		for (i = 0; i < vote->num; i++) {
-			if (vote->voter[i].enable) {
-				j += scnprintf(buf + j, p_size - j, "%s: %s:\t\t\ten=%d v=%d p=%d\n",
-						vote->name,
-						vote->voter_name[i],
-						vote->voter[i].enable,
-						vote->voter[i].value,
-						vote->voter[i].pri);
-			}
-		}
-		switch (vote->type) {
-		case SEC_VOTE_MIN:
-			type_str = "Min";
-			break;
-		case SEC_VOTE_MAX:
-			type_str = "Max";
-			break;
-		case SEC_VOTE_EN:
-			type_str = "Set_any";
-			break;
-		default:
-			type_str = "Invalid";
-		}
-		j += scnprintf(buf + j, p_size - j, "%s: INIT: v=%d\n",
-				vote->name, vote->init_val);
-		if (vote->force_set) {
-			j += scnprintf(buf + j, p_size - j, "%s: voter=%s type=%s v=%d\n",
-					vote->name, force_str, type_str, vote->force_val);
-		} else {
-			j += scnprintf(buf + j, p_size - j, "%s: voter=%s type=%s v=%d\n",
-					vote->name,
-					(vote->id >= 0) ? vote->voter_name[vote->id] : none_str,
-					type_str, vote->res);
-		}
-		mutex_unlock(&vote->lock);
-	}
-	mutex_unlock(&vote_lock);
-
-	return j;
-}
-EXPORT_SYMBOL(show_sec_vote_status);
-
 static int show_vote_clients(struct seq_file *m, void *data)
 {
 	struct sec_vote *vote = m->private;
@@ -244,12 +143,11 @@ static int show_vote_clients(struct seq_file *m, void *data)
 	mutex_lock(&vote->lock);
 	for (i = 0; i < vote->num; i++) {
 		if (vote->voter[i].enable) {
-			seq_printf(m, "%s: %s:\t\t\ten=%d v=%d p=%d\n",
+			seq_printf(m, "%s: %s:\t\t\ten=%d v=%d\n",
 					vote->name,
 					vote->voter_name[i],
 					vote->voter[i].enable,
-					vote->voter[i].value,
-					vote->voter[i].pri);
+					vote->voter[i].value);
 		}
 	}
 	switch (vote->type) {
@@ -312,12 +210,11 @@ static int show_all_clients(struct seq_file *m, void *data)
 		mutex_lock(&vote->lock);
 		for (i = 0; i < vote->num; i++) {
 			if (vote->voter[i].enable) {
-				seq_printf(m, "%s: %s:\t\t\ten=%d v=%d p=%d\n",
+				seq_printf(m, "%s: %s:\t\t\ten=%d v=%d\n",
 						vote->name,
 						vote->voter_name[i],
 						vote->voter[i].enable,
-						vote->voter[i].value,
-						vote->voter[i].pri);
+						vote->voter[i].value);
 			}
 		}
 		switch (vote->type) {
@@ -385,9 +282,9 @@ static int force_set(void *data, u64 val)
 		goto out;
 
 	if (vote->force_set) {
-		vote->res = vote->cb(vote->data, vote->force_val);
+		vote->cb(vote->data, vote->force_val);
 	} else {
-		vote->res = vote->cb(vote->data, vote->res);
+		vote->cb(vote->data, vote->res);
 	}
 out:
 	mutex_unlock(&vote->lock);
@@ -405,14 +302,18 @@ struct sec_vote *find_vote(const char *name)
 	}
 	return NULL;
 }
-EXPORT_SYMBOL(find_vote);
-
-struct sec_vote *sec_vote_init(const char *name, int type, int num, int init_val,
-		const char **voter_name, int(*cb)(void *data, int value), void *data)
+struct sec_vote * sec_vote_init(const char * name, int type, int num, int init_val,
+		const char ** voter_name, int(*cb)(void *data, int value), void * data)
 {
+	static int init = false;
 	struct sec_vote * vote = NULL;
 	struct sec_voter * voter = NULL;
 
+	if (!init) {
+		pr_info("%s: Init \n", __func__);
+		init = true;
+		mutex_init(&vote_lock);
+	}
 	mutex_lock(&vote_lock);
 	vote = find_vote(name);
 	if (vote) {
@@ -472,9 +373,16 @@ struct sec_vote *sec_vote_init(const char *name, int type, int num, int init_val
 		if (!vote->status_ent) {
 			pr_err("Couldn't create status dbg file for %s\n", name);
 		}
-
+/*
+		vote->force_val_ent = debugfs_create_u32("force_val",
+				S_IFREG | 0644,
+				vote->root, &(vote->force_val));
+		if (!vote->force_val_ent) {
+			pr_err("Couldn't create force_val dbg file for %s\n", name);
+		}
+*/
 		debugfs_create_u32("force_val", S_IFREG | 0644,
-						vote->root, &(vote->force_val));		
+				vote->root, &(vote->force_val));
 
 		vote->force_set_ent = debugfs_create_file("force_set",
 				S_IFREG | 0444,
@@ -494,32 +402,21 @@ err:
 }
 EXPORT_SYMBOL(sec_vote_init);
 
-void sec_vote_destroy(struct sec_vote *vote)
+void sec_vote_destroy(struct sec_vote * vote)
 {
 	pr_info("%s: %s\n", __func__, vote->name);
 	list_del(&vote->list);
 	kfree(vote->voter);
 	debugfs_remove_recursive(vote->root);
 	mutex_destroy(&vote->lock);
+	mutex_destroy(&vote_lock);
 	kfree(vote);
 }
 EXPORT_SYMBOL(sec_vote_destroy);
 
-void change_sec_voter_pri(struct sec_vote *vote, int event, int pri)
+void sec_vote(struct sec_vote * vote, int event, int en, int value)
 {
-	if (event >= vote->num) {
-		pr_info("%s id Error(%d)\n", __func__, event);
-		return;
-	}
-	mutex_lock(&vote->lock);
-	vote->voter[event].pri = pri;
-	mutex_unlock(&vote->lock);
-}
-EXPORT_SYMBOL(change_sec_voter_pri);
-
-void _sec_vote(struct sec_vote *vote, int event, int en, int value, const char *fname, int line)
-{
-	int id, res, ret;
+	int id, res;
 
 	if (event >= vote->num) {
 		pr_info("%s id Error(%d)\n", __func__, event);
@@ -528,64 +425,54 @@ void _sec_vote(struct sec_vote *vote, int event, int en, int value, const char *
 	mutex_lock(&vote->lock);
 	pr_debug("%s, %s en: %d->%d, v: %d->%d\n", vote->name,vote->voter_name[event],
 		vote->voter[event].enable, en, vote->voter[event].value, value);
-
-	if ((vote->voter[event].enable == en) &&
-		(((vote->voter[event].value == value) || !en)))
-		goto out;
-
 	vote->voter[event].enable = en;
 	vote->voter[event].value = value;
-
-	ret = select_vote_value(vote, &id, &res);
-	if (ret < 0)
+	switch (vote->type) {
+		case SEC_VOTE_MIN:
+			select_min(vote->voter, vote->num, &id, &res);
+			if (res == INT_MAX)
+				res = vote->init_val;
+			break;
+		case SEC_VOTE_MAX:
+			select_max(vote->voter, vote->num, &id, &res);
+			if (res == INT_MIN)
+				res = vote->init_val;
+			break;
+		case SEC_VOTE_EN:
+			select_enable(vote->voter, vote->num, &id, &res);
+			break;
+		default:
+			pr_err("%s type invalid\n", __func__);
 			goto out;
-
-	pr_info("%s(%s:%d): %s (%s, %d) -> (%s, %d)\n", __func__, fname, line, vote->name,
-		(vote->id >= 0) ? vote->voter_name[vote->id] : none_str, vote->res,
-		(id >= 0) ? vote->voter_name[id] : none_str, res);
+	}
 
 	if (res != vote->res) {
+		pr_info("%s: %s (%s, %d) -> (%s, %d)\n", __func__, vote->name,
+				(vote->id >= 0)?vote->voter_name[vote->id]: none_str, vote->res,
+				(id>=0)? vote->voter_name[id] : none_str, res);
 		vote->id = id;
 		vote->res = res;
 		if (vote->force_set)
 			pr_err("%s skip by force_set\n", __func__);
 		else
-			vote->res = vote->cb(vote->data, res);
-	} else if (!en && (vote->id == event)) {
-		vote->id = id;
+			vote->cb(vote->data, res);
 	}
-
 out:
 	mutex_unlock(&vote->lock);
 }
-EXPORT_SYMBOL(_sec_vote);
+EXPORT_SYMBOL(sec_vote);
 
-void sec_vote_refresh(struct sec_vote *vote)
+void sec_vote_refresh(struct sec_vote * vote)
 {
 	mutex_lock(&vote->lock);
-	if (vote->res == -EINVAL && vote->id == -EINVAL) {
-		pr_info("%s: skip. not used before\n", __func__);
-	} else {
-		if (vote->force_set) {
-			pr_info("%s: refresh (%s, %d)\n", vote->name, force_str, vote->force_val);
-			vote->res = vote->cb(vote->data, vote->force_val);
-		} else {
-			int id, res, ret;
-
-			ret = select_vote_value(vote, &id, &res);
-			pr_info("%s: refresh (%s, %d, %d)\n", vote->name,
-				(id >= 0) ? vote->voter_name[id] : none_str, res, ret);
-			if (ret < 0)
-				goto out;
-			vote->res = vote->cb(vote->data, res);
-		}
-	}
-out:
+	pr_info("%s refresh (%s, %d)\n", vote->name,
+		(vote->id >= 0)?vote->voter_name[vote->id]: none_str, vote->res);
+	vote->cb(vote->data, vote->res);
 	mutex_unlock(&vote->lock);
 }
 EXPORT_SYMBOL(sec_vote_refresh);
 
-const char *get_sec_vote_name(struct sec_vote *vote)
+const char * get_sec_vote_name(struct sec_vote * vote)
 {
 	return vote->name;
 }

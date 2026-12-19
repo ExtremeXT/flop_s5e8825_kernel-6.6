@@ -1,8 +1,25 @@
+# SPDX-License-Identifier: GPL-2.0
 #
 # USB PDIC common driver
 #
 
 comment "USB PDIC common configs"
+
+config CCIC_NOTIFIER
+	bool "PDIC notifier support"
+	depends on I2C
+	default n
+	help
+	  If you say yes here you will get support for
+	  the PDIC attached device status change notification.
+	  
+config CCIC_NOTIFIER_MODULE
+	tristate "PDIC notifier module"
+	help
+	 this feature is for module build
+	 If this feature is "m", KO object will be make
+	 need modprobe for loading
+	 It is made by samsung
 
 config PDIC_NOTIFIER
 	tristate "PDIC notifier support"
@@ -17,17 +34,17 @@ config PDIC_POLICY
 	default n
 	help
 	  If you want to use common policy api,
-	  enable this feature.
-	  It should not be enabled in previos ic driver.
-	  Use to bringup new ic driver.
+          enable this feature.
+          It should not be enabled in privios ic driver.
+          Use to bringup new ic driver.
 
 config USB_ARCH_EXYNOS
 	bool "Using exynos"
 	default n
 	help
 	  If you say yes here you will get support for
-	  using exynos.
-	  For distinguish with Qcom
+          using exynos.
+          For distinguish with Qcom
 
 config PDIC_USE_MODULE_PARAM
 	bool "Using module param"
@@ -39,20 +56,3 @@ config PDIC_USE_MODULE_PARAM
 	  need to add cmdline in bootloader.
 	  (ex: pdic_notifier_module.xxx)
 
-config PDIC_MISC_TEST
-        bool "KUnit test for pdic_misc_test"
-        depends on SEC_KUNIT
-        help
-          This driver is for pdic_misc test driver
-		  pdic_misc kunit test
-		  If you want to add some functions,
-		  Please make the test case.
-
-config PDIC_SYSFS_TEST
-        bool "KUnit test for pdic_sysfs_test"
-        depends on SEC_KUNIT
-        help
-          This driver is for pdic_sysfs test driver
-		  pdic_sysfs kunit test
-		  If you want to add some functions,
-		  Please make the test case.

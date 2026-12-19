@@ -1,23 +1,23 @@
-config DIRECT_CHARGING
-	tristate "support for direct charging"
-	help
-	 Say Y to include support for direct charging
-	 support for direct charging models.
-	 Direct charging models should enable this charging option.
-	 it include some charging scenario for direct charging models.
-
-config MULTI_DIRECT_CHARGER
-	tristate "support for multiple direct chargers"
-	help
-	 Say Y to include support for multiple direct chargers.
-	 By enabling this feature a model can support
-	 multiple direct charging ICs.
-	 It controls in run-time the loading of the correct IC.
-
 menu "Samsung Battery Common drivers"
 
+config BATTERY_SAMSUNG_MODULE
+	tristate "use samsung battery driver (modularizes)"
+	help
+	  Say Y to include samsung battery driver
+	  This battery driver integrated all battery-related functions
+	  To see battery-related functions,
+	  refer to sec_charging_common.h
+
+config BATTERY_SAMSUNG_SM5714_MODULE
+	tristate "use samsung sm5714 battery driver (modularizes)"
+	help
+	  Say Y to include samsung battery driver
+	  This battery driver integrated all battery-related functions
+	  To see battery-related functions,
+	  refer to sec_charging_common.h
+
 config BATTERY_SAMSUNG
-	tristate "samsung battery driver"
+	bool "samsung battery driver"
 	help
 	  Say Y to include support for samsung battery driver
 	  This battery driver integrated all battery-related functions
@@ -33,6 +33,16 @@ config CHARGING_VZWCONCEPT
 	  support for apply the VZW concepts.
 	  VZW models should enable this charging option.
 	  it include some charging scenario for VZW models.
+
+config CALC_TIME_TO_FULL
+	bool "calculate time to full"
+	default n
+	depends on BATTERY_SAMSUNG
+	help
+	  Say Y here to enable
+	  support use calc time to full function.
+	  it calculates time to full by using battery monitoring.
+	  it needs time tables for calculate time.
 
 config STEP_CHARGING
 	bool "support for step charging"
@@ -51,8 +61,41 @@ config ENABLE_FULL_BY_SOC
 	  If this is N in models,
 	  battery common drivers make full by other conditions.
 
+config DIRECT_CHARGING_MODULE
+	tristate "support for direct charging (modularizes)"
+	help
+	  Say Y or M here to enable
+	  support for direct charging.
+	  this driver integrated all direct charging functions.
+	  It operates with direct charger IC.
+	  To compile the driver as a module, choose M here.
+
+config DIRECT_CHARGING
+	bool "support for direct charging"
+	help
+	  Say Y here to enable
+	  support for direct charging.
+	  this driver integrated all direct charging functions.
+	  It operates with direct charger IC.
+
+config SEC_PD_MODULE
+	tristate "support for sec pd (modularizes)"
+	help
+	 Say Y to include support for sec pd control module.
+	 This sec_pd driver integrated all pdo related function.
+	 To see pdo related functions,
+	 refer to sec_pd.h	 
+
+config SEC_PD_SM5714_MODULE
+	tristate "support for sm5714 sec pd (modularizes)"
+	help
+	 Say Y to include support for sec pd control module.
+	 This sec_pd driver integrated all pdo related function.
+	 To see pdo related functions,
+	 refer to sec_pd.h	 
+
 config SEC_PD
-	tristate "support for sec pd"
+	bool "support for sec pd"
 	help
 	 Say Y to include support for sec pd control module.
 	 This sec_pd driver integrated all pdo related function.
@@ -131,38 +174,6 @@ config BATTERY_AGE_FORECAST
 	  it include some charging scenario for aged batteries.
 	  it need age forecast charging tables.
 
-config BATTERY_AGE_FORECAST_DETACHABLE
-	tristate "battery age forecast for detachable"
-	default n
-	select BATTERY_AGE_FORECAST
-	help
-	  Say Y here to enable
-	  support AGE FORECAST functions for detachable model.
-	  it include some charging scenario for aged batteries.
-	  it need age forecast charging tables.
-
-config BATTERY_AGE_FORECAST_B2B
-	tristate "battery age forecast for B2B"
-	default n
-	depends on BATTERY_AGE_FORECAST
-	help
-	  Say Y here to enable
-	  support AGE FORECAST functions for B2B.
-	  it include some charging scenario for aged batteries.
-	  it need age forecast charging tables.
-
-config BATTERY_LOGGING
-	bool "battery logging"
-	default n
-	depends on BATTERY_SAMSUNG
-	help
-	  Say Y to enable
-	  support for the battery logging feature which
-	  allows of logging battery related information
-	  during power on and power-off charging. As well
-	  as battery dump mechanism for periodically logging
-	  in an external file.
-
 config ENG_BATTERY_CONCEPT
 	bool "enable temp block"
 	default n
@@ -181,14 +192,23 @@ config LIMIT_CHARGING_DURING_CALL
 	  some models support this for limiting charging current,
 	  then it make Y.
 
-config TABLET_MODEL_CONCEPT
-	bool "tablet model concept"
-	default n
-	help
+config DUAL_BATTERY
+    bool "DUAL BATTERY support"
+    depends on I2C
+    help
 	  Say Y here to enable
-	  do not enable for cellphone models.
-	  tablet models support this for charging,
-	  then it make Y.
+	  support for dual battery.
+	  This integrated all dual-battery related functions.
+	  it needs dual battery tables.
+
+config PREVENT_USB_CONN_OVERHEAT
+    bool "enable prevent usb conn overheat"
+    default n
+    help
+	  Say Y here to enable
+	  support CONFIG_PREVENT_USB_CONN_OVERHEAT.
+	  this is for prevent thermal usb conn.
+	  it include some charging scenario for thermal usb conn.
 
 config PD_CHARGER_HV_DISABLE
     bool "enable supporing disable high voltage pd charger"
@@ -207,182 +227,5 @@ config BATTERY_GKI
 	  this is temporary added for prevent build break in module build.
 	  it will be deleted soon.
 
-config SUPPORT_SHIP_MODE
-    bool "support ship mode"
-    default n
-    help
-	  Say Y here to enable
-	  support to ship mode.
-	  If this is N in models,
-	  not support to ship mode.
-
-config SUPPORT_HV_CTRL
-    bool "support for controlling voltage"
-    default n
-    help
-	  Say Y here to enable
-	  support for controlling voltage
-	  If this is N in models,
-	  not support to control voltage.
-
-config NO_BATTERY
-	bool "support for no battery"
-	default n
-	help
-	  Say Y here to enable
-	  support for no battery models to turn off charging
-	  If this is N in models,
-	  not support to no battery.
-
-config SEC_BATTERY_TEST
-	bool "KUnit test for sec_battery_test"
-	depends on SEC_KUNIT
-	help
-    	  Say Y here to enable
-	  support to kunit test.
-	  for kunitest
-          for sec_battery_test
-
-config SEC_BATTERY_WC_TEST
-	bool "KUnit test for sec_battery_wc_test"
-	depends on SEC_KUNIT
-	help
-    	  Say Y here to enable
-	  support to kunit test.
-	  for kunitest
-          for sec_battery_wc_test
-
-config SEC_BATTERY_THERMAL_TEST
-	bool "KUnit test for sec_battery_thermal_test"
-	depends on SEC_KUNIT
-	help
-    	  Say Y here to enable
-	  support to kunit test.
-	  for kunitest
-          for sec_battery_thermal_test
-
-config SEC_BATTERY_VOTE_TEST
-    bool "KUnit test for sec_battery_vote_test"
-    depends on SEC_KUNIT
-    help
-    	  Say Y here to enable
-	  support to kunit test.
-	  for kunitest
-          for sec_battery_vote_test
-
-config SEC_CISD_TEST
-	bool "KUnit test for sec_cisd_test"
-	depends on SEC_KUNIT
-	help
-    	  Say Y here to enable
-	  support to kunit test.
-	  for kunitest
-          for sec_cisd_test
-
-config SEC_ADC_TEST
-	bool "KUnit test for sec_adc_test"
-	depends on SEC_KUNIT
-	help
-    	  Say Y here to enable
-	  support to kunit test.
-	  for kunitest
-          for sec_adc_test
-
-config SEC_BATTERY_SYSFS_TEST
-	bool "KUnit test for sec_battery_sysfs_test"
-	depends on SEC_KUNIT
-	help
-    	  Say Y here to enable
-	  support to kunit test.
-	  for kunitest
-          for sec_battery_sysfs_test
-
-config SEC_BATTERY_TTF_TEST
-	bool "KUnit test for sec_battery_ttf_test"
-	depends on SEC_KUNIT
-	help
-    	  Say Y here to enable
-	  support to kunit test.
-	  for kunitest
-          for sec_battery_ttf_test
-
-config SEC_STEP_CHARGING_TEST
-	tristate "KUnit test for sec_step_charging_test"
-	depends on SEC_KUNIT
-	help
-    	  Say Y here to enable
-	  support to kunit test.
-	  for kunitest
-          for sec_step_charging_test
-
-config SEC_PD_TEST
-	bool "KUnit test for sec_pd_test"
-	depends on SEC_KUNIT
-	help
-    	  Say Y here to enable
-	  support to kunit test.
-	  for kunitest
-          for sec_pd_test
-
-config SEC_BATTERY_DT_TEST
-	bool "KUnit test for sec_battery_dt_test"
-	depends on SEC_KUNIT
-	help
-    	  Say Y here to enable
-	  support to kunit test.
-	  for kunitest
-          for sec_pd_test
-
-config SEC_BATTERY_MISC_TEST
-	bool "KUnit test for sec_battery_misc_test"
-	depends on SEC_KUNIT
-	help
-    	  Say Y here to enable
-	  support to kunit test.
-	  for kunitest
-          for sec_pd_test
-
-config USB_FACTORY_MODE
-	bool "enable USB factory mode"
-	default n
-	help
-	  Say Y to enable CONFIG_USB_FACTORY_MODE
-	  This feature is used for models that support
-	  factory mode using USB cable instead of Anyway JIG.
-	  Code for this is added in charger and battery driver.
-
-config BATTERY_SAMSUNG_REBOOT
-	bool "support for check sec_reboot"
-	default n
-	help
-	 Say Y here,
-	 to support for check sec_reboot.
-	 This options for only ARCH_EXYNOS.
-	 If this is Y, checking reboot when power off.
-
-config SBP_FG
-	bool "SBP FUELGAUGE"
-	default n
-	help
-	  Say Y here to enable
-	  Support for SBP FUELGAUGE.
-
-config BATTERY_AUTH_EUR_DET_GPIO_SUPPORT
-	bool "BATTERY_AUTH_EUR_DET_GPIO_SUPPORT"
-	default n
-	help
-	  Say Y here to enable
-	  This feature is used for models that support
-	  eur detection gpio pin in battery authentication hardware.
-	  This pin is used to distinguish eur and non eur devices.
-
-config BATTERY_HOTSWAP
-    bool "support battery hotswap"
-    default n
-    help
-	  Say Y here to enable
-	  support battery hotswap.
-	  Some models would have detachable battery and need to detect
-	  removal or insertion of battery.
-
 endmenu
+

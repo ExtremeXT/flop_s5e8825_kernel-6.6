@@ -1,8 +1,6 @@
-#include <linux/sec_class.h>
 #include <linux/device.h>
 #include <linux/err.h>
 #include <linux/module.h>
-#include <linux/version.h>
 
 /* CAUTION : Do not be declared as external sec_class  */
 static struct class *sec_class;
@@ -36,7 +34,7 @@ struct device *sec_device_create(void *drvdata, const char *fmt)
 	}
 
 	dev = device_create(sec_class, NULL, atomic_inc_return(&sec_dev),
-			drvdata, fmt);
+			drvdata, "%s", fmt);
 	if (IS_ERR(dev))
 		pr_err("Failed to create device %s %ld\n", fmt, PTR_ERR(dev));
 	else
@@ -53,13 +51,9 @@ void sec_device_destroy(dev_t devt)
 }
 EXPORT_SYMBOL(sec_device_destroy);
 
-static int __init sec_class_init(void)
+static int __init sec_class_create(void)
 {
-#if (KERNEL_VERSION(6, 4, 0) <= LINUX_VERSION_CODE)
 	sec_class = class_create("sec");
-#else
-	sec_class = class_create(THIS_MODULE, "sec");
-#endif
 
 	if (IS_ERR(sec_class)) {
 		pr_err("Failed to create class(sec) %ld\n", PTR_ERR(sec_class));
@@ -69,13 +63,7 @@ static int __init sec_class_init(void)
 	return 0;
 }
 
-static void __exit sec_class_exit(void)
-{
-	class_destroy(sec_class);
-}
-
-arch_initcall(sec_class_init);
-module_exit(sec_class_exit);
+arch_initcall(sec_class_create);
 
 MODULE_DESCRIPTION("sec-class");
 MODULE_LICENSE("GPL v2");

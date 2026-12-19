@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
+ *  drivers/usb/notify/host_notify_class.c
  *
- * Copyright (C) 2011-2023 Samsung, Inc.
+ * Copyright (C) 2011-2017 Samsung, Inc.
  * Author: Dongrak Shin <dongrak.shin@samsung.com>
  *
  */
 
- /* usb notify layer v4.0 */
+ /* usb notify layer v3.4 */
 
 #include <linux/module.h>
 #include <linux/types.h>
@@ -19,7 +20,6 @@
 #if defined(CONFIG_USB_HW_PARAM)
 #include <linux/usb_notify.h>
 #endif
-#include <linux/version.h>
 
 struct notify_data {
 	struct class *host_notify_class;
@@ -52,17 +52,15 @@ static ssize_t mode_show(
 		break;
 	}
 
-	return sprintf(buf, "%s\n", mode);
+	return snprintf(buf, sizeof(mode)+1, "%s\n", mode);
 }
 
 static ssize_t mode_store(
 		struct device *dev, struct device_attribute *attr,
 		const char *buf, size_t size)
 {
-#ifndef CONFIG_SAMSUNG_PRODUCT_SHIP
 	struct host_notify_dev *ndev = (struct host_notify_dev *)
 		dev_get_drvdata(dev);
-#endif
 
 	char *mode;
 	size_t ret = -ENOMEM;
@@ -78,15 +76,13 @@ static ssize_t mode_store(
 	if (sret != 1)
 		goto error1;
 
-#ifndef CONFIG_SAMSUNG_PRODUCT_SHIP
 	if (ndev->set_mode) {
-		unl_info("host_notify: set mode %s\n", mode);
+		pr_info("host_notify: set mode %s\n", mode);
 		if (!strncmp(mode, "HOST", 4))
 			ndev->set_mode(NOTIFY_SET_ON);
 		else if (!strncmp(mode, "NONE", 4))
 			ndev->set_mode(NOTIFY_SET_OFF);
 	}
-#endif
 	ret = size;
 error1:
 	kfree(mode);
@@ -111,8 +107,8 @@ static ssize_t booster_show(struct device *dev, struct device_attribute *attr,
 		break;
 	}
 
-	unl_info("host_notify: read booster %s\n", booster);
-	return sprintf(buf, "%s\n", booster);
+	pr_info("host_notify: read booster %s\n", booster);
+	return snprintf(buf,  sizeof(booster)+1, "%s\n", booster);
 }
 
 static ssize_t booster_store(
@@ -137,7 +133,7 @@ static ssize_t booster_store(
 		goto error1;
 
 	if (ndev->set_booster) {
-		unl_info("host_notify: set booster %s\n", booster);
+		pr_info("host_notify: set booster %s\n", booster);
 		if (!strncmp(booster, "ON", 2)) {
 			ndev->set_booster(NOTIFY_SET_ON);
 			ndev->mode = NOTIFY_TEST_MODE;
@@ -212,20 +208,20 @@ int host_state_notify(struct host_notify_dev *ndev, int state)
 	int type = 0;
 
 	if (!ndev->dev) {
-		unl_err("host_notify: %s ndev->dev is NULL\n", __func__);
+		pr_err("host_notify: %s ndev->dev is NULL\n", __func__);
 		return -ENXIO;
 	}
 
 	mutex_lock(&host_notify.host_notify_lock);
 
-	unl_info("host_notify: ndev name=%s: state=%s\n",
+	pr_info("host_notify: ndev name=%s: state=%s\n",
 		ndev->name, host_state_string(state));
 
 	type = check_state_type(state);
 
 	if (type == NOTIFY_HOST_STATE) {
 		if (ndev->host_state != state) {
-			unl_info("host_notify: host_state (%s->%s)\n",
+			pr_info("host_notify: host_state (%s->%s)\n",
 				host_state_string(ndev->host_state),
 				host_state_string(state));
 			ndev->host_state = state;
@@ -239,7 +235,7 @@ int host_state_notify(struct host_notify_dev *ndev, int state)
 		}
 	} else if (type == NOTIFY_POWER_STATE) {
 		if (ndev->power_state != state) {
-			unl_info("host_notify: power_state (%s->%s)\n",
+			pr_info("host_notify: power_state (%s->%s)\n",
 				host_state_string(ndev->power_state),
 				host_state_string(state));
 			ndev->power_state = state;
@@ -262,11 +258,7 @@ int host_state_notify(struct host_notify_dev *ndev, int state)
 EXPORT_SYMBOL_GPL(host_state_notify);
 
 static int
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 2, 0)
-host_notify_uevent(const struct device *dev, struct kobj_uevent_env *env)
-#else
 host_notify_uevent(struct device *dev, struct kobj_uevent_env *env)
-#endif
 {
 	struct host_notify_dev *ndev = (struct host_notify_dev *)
 		dev_get_drvdata(dev);
@@ -325,11 +317,7 @@ static int create_notify_class(void)
 {
 	if (!host_notify.host_notify_class) {
 		host_notify.host_notify_class
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0)
-			= class_create("host_notify");
-#else
-			= class_create(THIS_MODULE,"host_notify");
-#endif
+			= class_create(THIS_MODULE, "host_notify");
 		if (IS_ERR(host_notify.host_notify_class))
 			return PTR_ERR(host_notify.host_notify_class);
 		atomic_set(&host_notify.device_count, 0);
@@ -365,7 +353,7 @@ int host_notify_dev_register(struct host_notify_dev *ndev)
 
 	dev_set_drvdata(ndev->dev, ndev);
 	ndev->host_state = NOTIFY_HOST_NONE;
-	ndev->power_state = NOTIFY_HOST_SINK;
+	ndev->power_state = NOTIFY_HOST_NONE;
 	return 0;
 }
 EXPORT_SYMBOL_GPL(host_notify_dev_register);
@@ -373,7 +361,7 @@ EXPORT_SYMBOL_GPL(host_notify_dev_register);
 void host_notify_dev_unregister(struct host_notify_dev *ndev)
 {
 	ndev->host_state = NOTIFY_HOST_NONE;
-	ndev->power_state = NOTIFY_HOST_SINK;
+	ndev->power_state = NOTIFY_HOST_NONE;
 	sysfs_remove_group(&ndev->dev->kobj, &host_notify_attr_grp);
 	dev_set_drvdata(ndev->dev, NULL);
 	device_destroy(host_notify.host_notify_class, MKDEV(0, ndev->index));

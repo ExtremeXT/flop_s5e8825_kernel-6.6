@@ -50,13 +50,11 @@ enum isp_noti_state_t {
 
 #if defined(CONFIG_GPU_THERMAL) || defined(CONFIG_GPU_THERMAL_MODULE)
 extern int exynos_gpu_add_notifier(struct notifier_block *n);
-extern int exynos_tmu_extern_get_temp(int tzid);
 #else
 static inline int exynos_gpu_add_notifier(struct notifier_block *n)
 {
 	return 0;
 }
-static inline int exynos_tmu_extern_get_temp(int tzid) { return 0; }
 #endif
 #if defined(CONFIG_ISP_THERMAL) || defined(CONFIG_ISP_THERMAL_MODULE)
 extern int exynos_tmu_isp_add_notifier(struct notifier_block *n);

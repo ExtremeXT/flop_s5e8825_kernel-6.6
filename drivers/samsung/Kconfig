@@ -1,46 +1,48 @@
-source "drivers/samsung/pm/Kconfig"
-
-source "drivers/samsung/debug/Kconfig"
-
-source "drivers/samsung/factory/Kconfig"
-
-comment "Samsung sysfs Feature"
-config DRV_SAMSUNG
-	tristate "Samsung sec class/sysfs Feature"
-	default n
-	help
-	  Samsung sysfs name 'sec' directory create.
-
-# Copyright (c) 2010-2026 Samsung Electronics Co., Ltd.
+# drivers/samsung/debug/Kconfig
+#
+# Copyright (c) 2010-2020 Samsung Electronics Co., Ltd.
 #               http://www.samsung.com/
 #
 # Licensed under GPLv2
 
+menu "Samsung TN Extension Feature"
+config SEC_EXT
+	bool "Samsung TN extension Feature"
+	default y
+
+menuconfig SEC_DEBUG
+	tristate "Enable Samsung Debugging features"
+	default n
+
 config SEC_REBOOT
-	tristate "Enable Samsung reboot features"
+	tristate "Enable TN reboot features"
+	depends on SEC_DEBUG
 	default n
 	help
 	  Samsung TN reboot extension Feature. Do additional work when reboot.
 
 config SEC_KEY_NOTIFIER
 	tristate "Enable Samsung key event notifier"
+	depends on SEC_DEBUG
 	default n
 	help
 	  Samsung Key input event notifier
 
-config SEC_KN_WATCH
-	bool "Change keys to support watch in event notifier"
+config SEC_PARAM
+	tristate "Enable Param modification"
+	depends on SEC_DEBUG
 	default n
 	help
-		Enable this option for watch devices.
-		This will change the hold, primary, and secondary key to
-		support crash key and hard reset hook in watch devices.
+	  Samsung TN Param Feature.
 
-		          |     Phone      |     Watch
-		------------------------------------------
-		Hold      | KEY_VOLUMEDOWN | KEY_APPSELECT
-		------------------------------------------
-		Primary   | KEY_POWER      | KEY_APPSELECT
-		------------------------------------------
-		Secondary | KEY_VOLUMEUP   | KEY_POWER
-		------------------------------------------
+
+config DRV_SAMSUNG
+	tristate "Samsung sec class/sysfs Feature"
+	depends on SEC_DEBUG
+	default n
+	help
+	  Samsung sysfs name 'sec' directory create.
+
+endmenu
+source "$(KCONFIG_EXT_PREFIX)drivers/samsung/misc/Kconfig"
+

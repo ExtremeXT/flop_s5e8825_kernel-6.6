@@ -10,11 +10,11 @@
 /******************************************************************************/
 /* Common defines                                                             */
 /******************************************************************************/
-#define CM_VER_LEN			(16)
 #define CM_MAGIC_STRING_LEN		(16)
 #define CM_SSS_DEBUG_MEM_SIZE		(PAGE_SIZE)
 
 uint8_t sss_time_magic[CM_MAGIC_STRING_LEN] = "SSSDEBUGTIME";
+uint8_t cm_name[CM_MAGIC_STRING_LEN] = "CryptoManagerV60";
 
 /******************************************************************************/
 /* defines for log dump                                                       */

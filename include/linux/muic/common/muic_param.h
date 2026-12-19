@@ -21,7 +21,7 @@
 #ifndef __LINUX_MUIC_PARAM_H__
 #define __LINUX_MUIC_PARAM_H__
 
-#if IS_ENABLED(CONFIG_MUIC_NOTIFIER)
+#if IS_ENABLED(CONFIG_MUIC_NOTIFIER_SM5714)
 extern int get_switch_sel(void);
 extern int get_uart_sel(void);
 extern int get_afc_mode(void);

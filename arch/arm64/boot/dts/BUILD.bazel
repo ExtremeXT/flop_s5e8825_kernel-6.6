@@ -2,24 +2,32 @@
 
 load("//build/kernel/kleaf:kernel.bzl", "kernel_dtstree")
 
-kernel_dtstree(
-    name = "exynos_soc.dt",
+filegroup(
+    name = "universal9925_dt_sources",
     srcs = glob([
-            "exynos/**/*.dtsi",
-            "exynos/**/*.dts",
+            "univ/**/*.dtsi",
+            "univ/**/*.dtso",
+            "exynos-base-dts/**/*.dts",
+            "exynos-base-dts/**/*.dtsi",
         ],
-        exclude = [
-            "**/.*",
-            "**/.*/**",
-            "**/BUILD.bazel",
-            "**/*.bzl",
-        ],
-    ) + [
-        "Makefile",
-        "exynos/Makefile",
-        "//exynos/soc:exynos.dt-bindings",
-    ] ,
+    ),
     visibility = [
-        "//exynos/soc:__pkg__",
+        "//exynos/device:__subpackages__",
     ],
 )
+
+kernel_dtstree(
+    name = "universal9925_dt",
+    srcs = glob([
+            "Makefile",
+            "univ/Makefile",
+            "exynos-base-dts/Makefile",
+    ]) + [
+        "universal9925_dt_sources",
+        "//exynos/soc-series/pamir-android15:exynos.dt-bindings",
+    ],
+    visibility = [
+        "//exynos/device/univ/universal9925:__pkg__",
+    ],
+)
+

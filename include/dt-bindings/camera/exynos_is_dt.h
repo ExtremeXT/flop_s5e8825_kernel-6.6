@@ -69,7 +69,6 @@
 #define PIN_I2C		6
 #define PIN_MCLK	7
 #define PIN_REGULATOR_OPTION	8
-#define PIN_REGULATOR_RANGE	9
 
 #define MATCH_ENTRY_MAX	3
 #define MATCH_GROUP_MAX	5
@@ -121,7 +120,6 @@
 #define VC_EMBEDDED		3
 #define VC_PRIVATE		4
 #define VC_EMBEDDED2		5
-#define VC_FRO			6
 
 #define SP_REAR		0
 #define SP_FRONT	1
@@ -200,8 +198,7 @@
 #define IDX_SKW_CAL	3 /* skew_cal_en */
 #define IDX_SKW_DLY	4 /* skew_delay_sel */
 #define IDX_BIA_VAL	5 /* bias */
-#define IDX_CLK_VAL	6 /* clock lane */
-#define IDX_MAX_VAL	7
+#define IDX_MAX_VAL	6
 
 /* PD MODE */
 #define PD_MSPD			0
@@ -320,8 +317,6 @@
 #define SENSOR_NAME_S5KHM3		69
 #define SENSOR_NAME_S5K3K1		70
 #define SENSOR_NAME_S5KGN3		71
-#define SENSOR_NAME_S5KJN1		72
-#define SENSOR_NAME_S5KGD2		73
 
 /* 101~200: SONY sensors */
 #define SENSOR_NAME_IMX135		101
@@ -351,7 +346,6 @@
 #define SENSOR_NAME_IMX563		125
 #define SENSOR_NAME_IMX374		126
 #define SENSOR_NAME_IMX754		127
-#define SENSOR_NAME_IMX355		128
 
 /* 201~255: Other vendor sensors */
 #define SENSOR_NAME_SR261		201
@@ -371,14 +365,7 @@
 #define SENSOR_NAME_HI846		215
 #define SENSOR_NAME_OV02A10		216
 #define SENSOR_NAME_HI847		217
-#define SENSOR_NAME_OV32A1Q		218
-#define SENSOR_NAME_GC08A3		219
-#define SENSOR_NAME_SC201		220
-#define SENSOR_NAME_HI556		221
-#define SENSOR_NAME_GC02M2		222
-#define SENSOR_NAME_SC501		223
-#define SENSOR_NAME_GC5025		224
-#define SENSOR_NAME_HI1339		225
+#define SENSOR_NAME_OV32A1Q     218
 
 /* 256~: currently not used */
 #define SENSOR_NAME_CUSTOM		301

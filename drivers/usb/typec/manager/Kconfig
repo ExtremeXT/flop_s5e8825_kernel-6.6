@@ -5,33 +5,45 @@
 comment "USB TypeC Manager configs"
 
 config USB_TYPEC_MANAGER_NOTIFIER
-    tristate "USB TypeC Manager driver"
+    bool "USB TypeC Manager driver"
     help
     If you say yes here you will get support for
       USB TypeC Manager function
 
+config USB_TYPEC_MANAGER_NOTIFIER_SM5714
+    tristate "USB TypeC Manager driver SM5714 module"
+    help
+    If you say yes here you will get support for
+      USB TypeC Manager function
+
+config USB_TYPEC_MANAGER_NOTIFIER_MODULE
+    tristate "USB TypeC Manager driver module"
+    help
+	 this feature is for module build
+	 If this feature is "m", KO object will be make
+	 need modprobe for loading
+	 It is made by samsung
+
 config IF_CB_MANAGER
-    tristate "IF CallBack function Manager"
+    bool "IF CallBack function Manager"
     default n
     help
     If you say yes here you will use if_cb_manager structure
     that makes functions to callback functions
-
-config USB_TYPEC_MANAGER_NOTIFIER_TEST
-        tristate "KUnit test for usb_typec_manager_notifier_test"
-        depends on SEC_KUNIT
-        depends on USB_TYPEC_MANAGER_NOTIFIER
-        default y
-
-        help
-          TODO: Describe config fully.
-
-config SBU_SWITCH_CONTROL
-    bool "Support controlling SBU switch open/close"
-    depends on IF_CB_MANAGER
+    
+config IF_CB_MANAGER_MODULE
+    tristate "IF CallBack function Manager module"
     default n
     help
-        If you say yes here you will use if_cb_manager function
-        to control SBU switch (controlled by displayport TG)
-        This config indicates that switch will be controlled
-        manually by drivers, not automatically by FW or HW.
+	 this feature is for module build
+	 If this feature is "m", KO object will be make
+	 need modprobe for loading
+	 It is made by samsung
+
+config USB_TYPEC_MANAGER_NOTIFIER_TEST
+	bool "KUnit test for usb_typec_manager_notifier_test"
+	depends on SEC_KUNIT
+	depends on USB_TYPEC_MANAGER_NOTIFIER
+	default y
+	help
+	 TODO: Describe config fully.

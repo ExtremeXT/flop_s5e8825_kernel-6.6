@@ -8,6 +8,7 @@
 #ifndef _LINUX_DMA_BUF_CONTAINER_H_
 #define _LINUX_DMA_BUF_CONTAINER_H_
 
+struct dma_buf *dmabuf_container_create(int fds[], int count);
 int dmabuf_container_get_count(struct dma_buf *dmabuf);
 struct dma_buf *dmabuf_container_get_buffer(struct dma_buf *dmabuf, int index);
 int dmabuf_container_set_mask(struct dma_buf *dmabuf, u64 mask);

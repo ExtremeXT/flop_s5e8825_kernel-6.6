@@ -31,17 +31,7 @@
 
 #define GPU_TABLE_END     ~1
 
-struct gpu_dvfs_fn {
-        int (*get_num_lv)(void);
-        int (*get_freq)(int level);
-        int (*get_volt)(int freq);
-        int (*get_max_freq)(void);
-        int (*get_cur_freq)(void);
-        int (*get_utilization)(void);
-	int (*set_maxlock)(int freq);
-};
-
-#if IS_ENABLED(CONFIG_GPU_THERMAL)
+#if defined(CONFIG_GPU_THERMAL) || defined(CONFIG_GPU_THERMAL_MODULE)
 /**
  * gpufreq_cooling_register - function to create gpufreq cooling device.
  * @clip_gpus: cpumask of gpus where the frequency constraints will happen
@@ -91,8 +81,6 @@ of_gpufreq_power_cooling_register(struct device_node *np,
 void gpufreq_cooling_unregister(struct thermal_cooling_device *cdev);
 
 unsigned long gpufreq_cooling_get_level(unsigned int gpu, unsigned int freq);
-int exynos_gpu_cooling_init(const struct platform_device *pdev,
-				const struct gpu_dvfs_fn* fn);
 #else /* !CONFIG_GPU_THERMAL */
 static inline struct thermal_cooling_device *
 gpufreq_cooling_register(const struct cpumask *clip_gpus)
@@ -132,11 +120,34 @@ unsigned long gpufreq_cooling_get_level(unsigned int gpu, unsigned int freq)
 {
 	return THERMAL_CSTATE_INVALID;
 }
-
-static inline int exynos_gpu_cooling_init(const struct platform_device *pdev,
-						const struct gpu_dvfs_fn* fn)
-{
-	return -ENODEV;
-}
 #endif	/* CONFIG_GPU_THERMAL */
+#if defined(CONFIG_MALI_DVFS) || defined(CONFIG_DRM_SGPU_EXYNOS)
+extern int gpu_dvfs_get_clock(int level);
+extern int gpu_dvfs_get_voltage(int clock);
+extern int gpu_dvfs_get_step(void);
+extern int gpu_dvfs_get_cur_clock(void);
+extern int gpu_dvfs_get_utilization(void);
+extern int gpu_dvfs_get_max_freq(void);
+extern void gpu_tmu_get_notifier(struct notifier_block **nb);
+extern int gpu_tmu_notifier(struct notifier_block *notifier,
+				unsigned long event, void *v);
+extern int exynos_tmu_extern_get_temp(int tzid);
+//extern int gpu_dvfs_get_sustainable_info_array(int index);
+//extern int gpu_dvfs_get_max_lock(void);
+//extern bool gpu_dvfs_get_need_cpu_qos(void);
+#else
+static inline int gpu_dvfs_get_clock(int level) { return 0; }
+static inline int gpu_dvfs_get_voltage(int clock) { return 0; }
+static inline int gpu_dvfs_get_step(void) { return 0; }
+static inline int gpu_dvfs_get_cur_clock(void) { return 0; }
+static inline int gpu_dvfs_get_utilization(void) { return 0; }
+static inline int gpu_dvfs_get_max_freq(void) { return 0; }
+static inline void gpu_tmu_get_notifier(struct notifier_block **nb) { return; }
+static inline int gpu_tmu_notifier(struct notifier_block *notifier,
+				unsigned long event, void *v)	{ return 0; }
+//static inline int exynos_tmu_extern_get_temp(int tzid) { return 0; }
+//static inline int gpu_dvfs_get_sustainable_info_array(int index) { return 0; }
+//static inline int gpu_dvfs_get_max_lock(void) { return 0; }
+//static inline bool gpu_dvfs_get_need_cpu_qos(void) { return false; }
+#endif
 #endif /* __GPU_COOLING_H__ */

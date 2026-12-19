@@ -1,6 +1,6 @@
 /* include/soc/samsung/exynos/secmem.h
  *
- * Copyright (c) 2015 Samsung Electronics Co., Ltd.
+ * Copyright (c) 2022 Samsung Electronics Co., Ltd.
  *		http://www.samsung.com
  *
  * EXYNOS - Secure memory support
@@ -15,38 +15,10 @@
 
 #define MAX_NAME_LEN	20
 
-struct secchunk_info {
-	int		index;
-	char		name[MAX_NAME_LEN];
-	phys_addr_t	base;
-	size_t		size;
-};
-
 struct secfd_info {
 	int	fd;
 	unsigned long phys;
 };
-
-struct secmem_crypto_driver_ftn {
-	int (*lock) (void);
-	int (*release) (void);
-};
-
-struct secmem_region {
-	char		*virt_addr;
-	unsigned long	phys_addr;
-	unsigned long	len;
-};
-
-#if IS_ENABLED(CONFIG_EXYNOS_CONTENT_PATH_PROTECTION)
-void secmem_crypto_register(struct secmem_crypto_driver_ftn *ftn);
-void secmem_crypto_deregister(void);
-#else
-#define secmem_crypto_register(ftn)
-#define secmem_crypto_deregister()
-#endif
-
-int drm_gsc_enable_locked(bool enable);
 
 #define SECMEM_IOC_CHUNKINFO		_IOWR('S', 1, struct secchunk_info)
 #define SECMEM_IOC_SET_DRM_ONOFF	_IOWR('S', 2, int)

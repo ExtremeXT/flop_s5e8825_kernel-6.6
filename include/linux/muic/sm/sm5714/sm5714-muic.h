@@ -255,8 +255,6 @@ struct sm5714_muic_data {
 	bool is_factory_start;
 	bool is_rustproof;
 	bool is_otg_test;
-	bool is_pdic_ready;
-	bool is_charger_ready;
 
 #if defined(CONFIG_USB_EXTERNAL_NOTIFY)
 	/* USB Notifier */
@@ -267,12 +265,12 @@ struct sm5714_muic_data {
 	struct sm5714_pdic_evt	pdic_info_data;
 	int		pdic_evt_id;
 	bool	need_to_path_open;
-#if IS_ENABLED(CONFIG_USB_TYPEC_MANAGER_NOTIFIER)
+#if IS_ENABLED(CONFIG_USB_TYPEC_MANAGER_NOTIFIER_SM5714)
 	struct notifier_block	manager_nb;
 #else
 	struct notifier_block	pdic_nb;
 #endif
-#if IS_ENABLED(CONFIG_VBUS_NOTIFIER)
+#if IS_ENABLED(CONFIG_VBUS_NOTIFIER_SM5714)
 	struct notifier_block	vbus_nb;
 #endif
 
@@ -312,7 +310,6 @@ struct sm5714_muic_data {
 
 	struct work_struct	muic_event_work;
 	struct delayed_work	muic_debug_work;
-	struct delayed_work	muic_U200_work;
 #if IS_ENABLED(CONFIG_IF_CB_MANAGER)
 	struct muic_dev		*muic_d;
 	struct if_cb_manager	*man;
@@ -324,13 +321,10 @@ struct sm5714_muic_data {
 
 #if defined(CONFIG_MUIC_BCD_RESCAN)
 	int bc12_retry_count;
-	int bc1p2_retry_count_max;
 #endif
 
 	struct delayed_work	delayed_523Kto619K_work;
 	int delayed_523Kto619K_state;
-
-	int shut_down;
 };
 
 extern struct device *switch_device;

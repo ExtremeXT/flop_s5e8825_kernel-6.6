@@ -22,52 +22,62 @@
 #ifndef __USB_TYPEC_MANAGER_NOTIFIER_H__
 #define __USB_TYPEC_MANAGER_NOTIFIER_H__
 
-#include <linux/muic/common/muic.h>
-#include <linux/muic/common/muic_notifier.h>
-#if IS_ENABLED(CONFIG_VBUS_NOTIFIER)
-#include <linux/vbus_notifier.h>
-#endif
-#include <linux/usb/typec/common/pdic_notifier.h>
-
-#define TYPEC_MANAGER_MAJ_VERSION 2
-#define TYPEC_MANAGER_MIN_VERSION 3
+#include <linux/muic/muic.h>
+#include <linux/muic/muic_notifier.h>
 
 /* USB TypeC Manager notifier call sequence,
  * largest priority number device will be called first. */
 typedef enum {
 /* MUIC */
 	MANAGER_NOTIFY_MUIC_NONE = 0,
+	MANAGER_NOTIFY_MUIC_DOCK,
+	MANAGER_NOTIFY_MUIC_MHL,
 	MANAGER_NOTIFY_MUIC_USB,
-	MANAGER_NOTIFY_MUIC_OTG,
+	MANAGER_NOTIFY_MUIC_TSP,
 	MANAGER_NOTIFY_MUIC_CHARGER,
+	MANAGER_NOTIFY_MUIC_CPUIDLE,
+	MANAGER_NOTIFY_MUIC_CPUFREQ,
 	MANAGER_NOTIFY_MUIC_TIMEOUT_OPEN_DEVICE,
 	MANAGER_NOTIFY_MUIC_UART,
 
-/* PDIC */
-	MANAGER_NOTIFY_PDIC_INITIAL = 20,
-	MANAGER_NOTIFY_PDIC_WACOM, /* Low Priority */
-	MANAGER_NOTIFY_PDIC_SENSORHUB,
-	MANAGER_NOTIFY_PDIC_USBDP,
-	MANAGER_NOTIFY_PDIC_DP,
-	MANAGER_NOTIFY_PDIC_SUB_BATTERY,
-	MANAGER_NOTIFY_PDIC_BATTERY,
-	MANAGER_NOTIFY_PDIC_USB,
-	MANAGER_NOTIFY_PDIC_MUIC, /* High Priority */
-	MANAGER_NOTIFY_PDIC_DELAY_DONE,
+/* CCIC */
+	MANAGER_NOTIFY_CCIC_INITIAL = 20,
+	MANAGER_NOTIFY_CCIC_WACOM, /* Low Priority */
+	MANAGER_NOTIFY_CCIC_SENSORHUB,
+	MANAGER_NOTIFY_CCIC_USBDP,
+	MANAGER_NOTIFY_CCIC_DP,
+	MANAGER_NOTIFY_CCIC_SUB_BATTERY,
+	MANAGER_NOTIFY_CCIC_BATTERY,
+	MANAGER_NOTIFY_CCIC_USB,
+	MANAGER_NOTIFY_CCIC_MUIC, /* High Priority */
+
+/* VBUS */
+	MANAGER_NOTIFY_VBUS_USB = 30,
+	MANAGER_NOTIFY_VBUS_CHARGER,
 } manager_notifier_device_t;
+
+typedef enum {
+	CCIC_NOTY,
+	MUIC_NOTY,
+	VBUS_NOTY,
+	USB_STATE_NOTY,
+} manager_notify_t;
 
 typedef enum {
 	PD_USB_TYPE,
 	PD_TA_TYPE,
-	PD_NONE_TYPE,
 } pd_usb_state_t;
+
+typedef enum {
+	EVENT_LOAD = 0,
+	EVENT_CANCEL,
+} manager_muic_event;
 
 typedef enum
 {
-	VBUS_NOTIFIER = 1 << 0,
-	PDIC_NOTIFIER = 1 << 1,
-	MUIC_NOTIFIER = 1 << 2,
-	ALL_NOTIFIER = VBUS_NOTIFIER | PDIC_NOTIFIER | MUIC_NOTIFIER
+	VBUS_NOTIFIER,
+	CCIC_NOTIFIER,
+	MUIC_NOTIFIER
 }notifier_register;
 
 typedef struct
@@ -84,151 +94,97 @@ typedef struct
 struct typec_manager_event_work
 {
 	struct work_struct typec_manager_work;
-	MANAGER_NOTI_TYPEDEF event;
-};
-
-struct manager_dwork {
-	struct delayed_work dwork;
-	bool pending;
-};
-
-struct manager_usb_dwork {
-	struct delayed_work dwork;
-	int data;
-	bool pending;
-};
-
-struct manager_dp {
-	int is_support;
-	int attach_state;
-	int cable_type;
-	int hpd_state;
-	int is_connect;
-	int hs_connect;
-	int check_done;
-};
-
-struct manager_water {
-	int detected;
-	int detOnPowerOff;
-	int wVbus_det;
-	int report_type;
-};
-
-struct typec_manager_muic {
-	int attach_state;
-	int cable_type;
-};
-
-struct typec_manager_usb {
-	int dr;
-	int notified_dr;
-	int enum_state;
-	bool enable_state;
-	u64 event_time_stamp;
+	int src;
+	int dest;
+	int id;
+	int sub1;
+	int sub2;
+	int sub3;
 };
 
 typedef struct _manager_data_t
 {
 	struct blocking_notifier_head manager_muic_notifier;
 	struct blocking_notifier_head manager_notifier;
-	struct notifier_block pdic_nb;
+	struct notifier_block ccic_nb;
 	struct notifier_block muic_nb;
-#if IS_ENABLED(CONFIG_VBUS_NOTIFIER)
+#if defined(CONFIG_VBUS_NOTIFIER)
 	struct notifier_block vbus_nb;
 #endif
-#if defined(CONFIG_CABLE_TYPE_NOTIFIER)
-	struct	notifier_block cable_type_nb;
-#endif
-	int confirm_notifier_register;
-	int notifier_register_try_count;
 
 	struct delayed_work manager_init_work;
-	struct workqueue_struct *manager_noti_wq;
-	struct workqueue_struct *manager_muic_noti_wq;
-	struct manager_dwork usb_enum_check;
-	struct manager_dwork usb_event_by_vbus;
-#if IS_ENABLED(CONFIG_MUIC_POGO)
-	struct manager_dwork usb_event_by_pogo;
+	struct workqueue_struct *typec_manager_wq;
+	struct workqueue_struct *typec_manager_muic_wq;
+	struct delayed_work cable_check_work;
+	struct delayed_work usb_event_work;
+#if defined(CONFIG_USB_HW_PARAM)
+	struct delayed_work rtctime_update_work;
 #endif
-	struct manager_usb_dwork manager_usb_event_delayed_work;
-
+#if defined(CONFIG_VBUS_NOTIFIER)
+	struct delayed_work muic_event_work;
+#endif
 	struct mutex mo_lock;
+
+	int muic_attach_state;
+	int muic_cable_type;
+	int muic_attach_state_without_ccic;
+#if defined(CONFIG_VBUS_NOTIFIER)
+	int muic_fake_event_wq_processing;
+#endif
 	int vbus_state;
-#if IS_ENABLED(CONFIG_MUIC_POGO)
-	int is_muic_pogo;
-#endif
-	int classified_cable_type;
 
-	int pdic_attach_state;
-	int pdic_rid_state;
-	int alt_is_support;
-	int usb_factory;
-
-	u64 otg_stamp;
-	int vbus_by_otg_detection;
-
-	int pd_con_state;
-	int svid_info;
-	void *pd;
-
-	char fac_control[16];
-
-	struct typec_manager_usb usb;
-	struct typec_manager_muic muic;
 #ifdef CONFIG_USE_SECOND_MUIC
-	struct typec_manager_muic second_muic;
+	int second_muic_attach_state;
+	int second_muic_cable_type;
 #endif
-	struct manager_water water;
-	struct manager_dp dp;
-	struct notifier_block manager_external_notifier_nb; 
+
+	int ccic_attach_state;	// USB_STATUS_NOTIFY_DETACH, UFP, DFP, DRP, NO_USB
+	int ccic_drp_state;
+	int ccic_rid_state;
+	int cable_type;
+	int usb_enum_state;
+	bool usb_enable_state;
+	unsigned long otg_stamp;
+	int vbus_by_otg_detection;
+	int pd_con_state;
+	int water_det;
+	int wVbus_det;
+	int is_MPSM;
+	void *pd;
+#if defined(CONFIG_USB_HW_PARAM)
+	int water_count;
+	int dry_count;
+	int usb_highspeed_count;
+	int usb_superspeed_count;
+	int waterChg_count;
+	unsigned long waterDet_duration;
+	unsigned long waterDet_time;
+	unsigned long dryDet_time;
+	unsigned long wVbus_duration;
+	unsigned long wVbusHigh_time;
+	unsigned long wVbusLow_time;
+#endif
+	int water_cable_type;
+	int alt_is_support;
+	int dp_is_support;
+	int dp_attach_state;
+	int dp_cable_type;
+	int dp_hpd_state;
+	int dp_is_connect;
+	int dp_hs_connect;
+	int dp_check_done;
+	struct notifier_block manager_external_notifier_nb;
+
 	struct typec_manager_gadget_ops *gadget_ops;
 }manager_data_t;
 
 struct typec_manager_gadget_ops {
-	void		*driver_data;
-	int		(*get_cmply_link_state)(void *dev);
+	int (*gadget_get_cmply_link_state)(void);
 };
 
-typedef union {
-	struct {
-		uint64_t src:4;
-		uint64_t dest:4;
-		uint64_t id:8;
-		uint64_t sub1:16;
-		uint64_t sub2:16;
-		uint64_t sub3:16;
-	};
-	uint64_t noti_event;
-
-} MANAGER_NOTI_TYPEDEF_REF;
-
-#define PDIC_BATTERY	(1<<0)
-#define PDIC_USB	(1<<1)
-#define PDIC_DP		(1<<2)
-#define PDIC_DELAY_DONE	(1<<3)
-
-/* Timeout to check for USB enumeration */
-#define CANCEL_USB_DWORK 0
-#define MAX_USB_DWORK_TIME 120000
-#define MIN_USB_DWORK_TIME 2000
-#ifdef CONFIG_USB_CONFIGFS_F_MBIM
-#define BOOT_USB_DWORK_TIME 9000
-#else
-#define BOOT_USB_DWORK_TIME 18000
-#endif
-
-/* Timeout for USB off when Vbus is in LOW state */
-#define VBUS_USB_OFF_TIMEOUT 1000
-
-/* Time to check whether it is VBUS by OTG to prevent moisture popup error */
-#define OTG_VBUS_CHECK_TIME 300
-
-/* Time to retry when Notifier registration fails */
-#define NOTIFIER_REG_RETRY_TIME 2000
-#define NOTIFIER_REG_RETRY_COUNT 5
-
-#define USB_EVENT_INTERVAL_CHECK_TIME 300
+#define CCIC_BATTERY	(1<<0)
+#define CCIC_USB		(1<<1)
+#define CCIC_DP			(1<<2)
 
 #define MANAGER_NOTIFIER_BLOCK(name)	\
 	struct notifier_block (name)
@@ -241,37 +197,11 @@ typedef union {
 #define DESTROY_MANAGER_NOTIFIER_BLOCK(nb)			\
 		SET_MANAGER_NOTIFIER_BLOCK(nb, NULL, -1)
 
-/* pdic notifier register/unregister API
- * for used any where want to receive pdic attached device attach/detach. */
 int manager_notifier_register(struct notifier_block *nb,
 		notifier_fn_t notifier, manager_notifier_device_t listener);
 int manager_notifier_unregister(struct notifier_block *nb);
 
-void manager_notifier_usbdp_support(void);
 void set_usb_enumeration_state(int state);
 void set_usb_enable_state(void);
 void probe_typec_manager_gadget_ops (struct typec_manager_gadget_ops *ops);
-
-#ifdef CONFIG_USB_USING_ADVANCED_USBLOG
-#define utmanager_info(fmt, ...)				\
-	({										\
-		pr_info(fmt, ##__VA_ARGS__);		\
-		printk_usb(NOTIFY_PRINTK_USB_NORMAL, fmt, ##__VA_ARGS__);	\
-	})
-#define utmanager_err(fmt, ...)				\
-	({										\
-		pr_err(fmt, ##__VA_ARGS__);			\
-		printk_usb(NOTIFY_PRINTK_USB_NORMAL, fmt, ##__VA_ARGS__);	\
-	})
-#else
-#define utmanager_info(fmt, ...)				\
-	({										\
-		pr_info(fmt, ##__VA_ARGS__);		\
-	})
-#define utmanager_err(fmt, ...)				\
-	({										\
-		pr_err(fmt, ##__VA_ARGS__);			\
-	})
-#endif
-
 #endif /* __USB_TYPEC_MANAGER_NOTIFIER_H__ */

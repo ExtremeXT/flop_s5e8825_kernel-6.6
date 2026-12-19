@@ -10,6 +10,10 @@ extern unsigned long *gpu_dvfs_get_freq_table(void);
 
 extern int gpu_dvfs_get_max_freq(void);
 extern int gpu_dvfs_get_min_freq(void);
+#if IS_ENABLED(CONFIG_MALI_MIDGARD)
+extern int gpu_dvfs_get_max_locked_freq(void);
+extern int gpu_dvfs_get_min_locked_freq(void);
+#endif
 extern int gpu_dvfs_get_cur_clock(void);
 extern unsigned long gpu_dvfs_get_maxlock_freq(void);
 extern unsigned long gpu_dvfs_get_minlock_freq(void);
@@ -34,6 +38,7 @@ extern int gpu_dvfs_set_freq_margin(int freq_margin);
 extern int gpu_dvfs_register_utilization_notifier(struct notifier_block *nb);
 
 extern void exynos_stats_get_run_times(u64 *times);
+extern void exynos_stats_get_pid_list(unsigned short *list);
 extern void exynos_stats_set_vsync(ktime_t ktime_us);
 extern void exynos_stats_get_frame_info(s32 *nrframe, u64 *nrvsync, u64 *delta_ms);
 extern void exynos_migov_set_targetframetime(int us);
@@ -48,6 +53,10 @@ static inline unsigned long *gpu_dvfs_get_freq_table(void) { return 0; };
 
 static inline int gpu_dvfs_get_max_freq(void) { return 0; };
 static inline int gpu_dvfs_get_min_freq(void) { return 0; };
+#if IS_ENABLED(CONFIG_MALI_MIDGARD)
+static inline int gpu_dvfs_get_max_locked_freq(void) { return 0; };
+static inline int gpu_dvfs_get_min_locked_freq(void) { return 0; };
+#endif
 static inline int gpu_dvfs_get_cur_clock(void) { return 0; };
 static inline unsigned long gpu_dvfs_get_maxlock_freq(void) { return 0; };
 static inline unsigned long gpu_dvfs_get_minlock_freq(void) { return 0; };
@@ -77,6 +86,7 @@ extern int gpu_dvfs_register_utilization_notifier(struct notifier_block *nb)
 }
 
 static void exynos_stats_get_run_times(u64 *times) { CSTD_UNUSED(times); };
+static void exynos_stats_get_pid_list(unsigned short *list) { CSTD_UNUSED(list); };
 static void exynos_stats_set_vsync(ktime_t ktime_us) { CSTD_UNUSED(ktime_us); };
 static void exynos_stats_get_frame_info(s32 *nrframe, u64 *nrvsync, u64 *delta_ms)
 {

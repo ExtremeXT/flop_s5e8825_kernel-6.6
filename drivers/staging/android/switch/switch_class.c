@@ -13,7 +13,7 @@
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
  *
- */
+*/
 
 #include <linux/module.h>
 #include <linux/types.h>
@@ -21,8 +21,7 @@
 #include <linux/device.h>
 #include <linux/fs.h>
 #include <linux/err.h>
-#include <linux/switch.h>
-#include <linux/version.h>
+#include "switch.h"
 
 struct class *switch_class;
 static atomic_t device_count;
@@ -35,7 +34,6 @@ static ssize_t state_show(struct device *dev, struct device_attribute *attr,
 
 	if (sdev->print_state) {
 		int ret = sdev->print_state(sdev, buf);
-
 		if (ret >= 0)
 			return ret;
 	}
@@ -50,15 +48,14 @@ static ssize_t name_show(struct device *dev, struct device_attribute *attr,
 
 	if (sdev->print_name) {
 		int ret = sdev->print_name(sdev, buf);
-
 		if (ret >= 0)
 			return ret;
 	}
 	return sprintf(buf, "%s\n", sdev->name);
 }
 
-static DEVICE_ATTR_RO(state);
-static DEVICE_ATTR_RO(name);
+static DEVICE_ATTR(state, S_IRUGO, state_show, NULL);
+static DEVICE_ATTR(name, S_IRUGO, name_show, NULL);
 
 void switch_set_state(struct switch_dev *sdev, int state)
 {
@@ -94,7 +91,7 @@ void switch_set_state(struct switch_dev *sdev, int state)
 			kobject_uevent_env(&sdev->dev->kobj, KOBJ_CHANGE, envp);
 			free_page((unsigned long)prop_buf);
 		} else {
-			pr_err("out of memory in %s\n", __func__);
+			printk(KERN_ERR "out of memory in switch_set_state\n");
 			kobject_uevent(&sdev->dev->kobj, KOBJ_CHANGE);
 		}
 	}
@@ -104,12 +101,7 @@ EXPORT_SYMBOL_GPL(switch_set_state);
 static int create_switch_class(void)
 {
 	if (!switch_class) {
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 4, 0)
-		switch_class = class_create(THIS_MODULE, "switch");
-#else
 		switch_class = class_create("switch");
-#endif
-
 		if (IS_ERR(switch_class))
 			return PTR_ERR(switch_class);
 		atomic_set(&device_count, 0);
@@ -130,7 +122,7 @@ int switch_dev_register(struct switch_dev *sdev)
 
 	sdev->index = atomic_inc_return(&device_count);
 	sdev->dev = device_create(switch_class, NULL,
-		MKDEV(0, sdev->index), NULL, "%s", sdev->name);
+		MKDEV(0, sdev->index), NULL, sdev->name);
 	if (IS_ERR(sdev->dev))
 		return PTR_ERR(sdev->dev);
 
@@ -149,7 +141,7 @@ err_create_file_2:
 	device_remove_file(sdev->dev, &dev_attr_state);
 err_create_file_1:
 	device_destroy(switch_class, MKDEV(0, sdev->index));
-	pr_err("switch: Failed to register driver %s\n", sdev->name);
+	printk(KERN_ERR "switch: Failed to register driver %s\n", sdev->name);
 
 	return ret;
 }
@@ -159,8 +151,8 @@ void switch_dev_unregister(struct switch_dev *sdev)
 {
 	device_remove_file(sdev->dev, &dev_attr_name);
 	device_remove_file(sdev->dev, &dev_attr_state);
-	dev_set_drvdata(sdev->dev, NULL);
 	device_destroy(switch_class, MKDEV(0, sdev->index));
+	dev_set_drvdata(sdev->dev, NULL);
 }
 EXPORT_SYMBOL_GPL(switch_dev_unregister);
 

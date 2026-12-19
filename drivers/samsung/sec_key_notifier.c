@@ -23,23 +23,62 @@
 #include <linux/module.h>
 #include <linux/input.h>
 #include <linux/notifier.h>
+#include <linux/slab.h>
+
+//#include <linux/sec_debug.h>
+
 #include "sec_key_notifier.h"
 
 static DEFINE_SPINLOCK(sec_kn_event_lock);
 
 static ATOMIC_NOTIFIER_HEAD(sec_kn_notifier_list);
 
-int sec_kn_register_notifier(struct notifier_block *nb)
+static atomic_t sec_kn_acceptable_event[KEY_MAX] __read_mostly;
+
+static void inline update_acceptable_event(unsigned int event_code, bool is_add)
 {
+	if (is_add)
+		atomic_inc(&(sec_kn_acceptable_event[event_code]));
+	else
+		atomic_dec(&(sec_kn_acceptable_event[event_code]));
+}
+
+int sec_kn_register_notifier(struct notifier_block *nb,
+		const unsigned int *events, const size_t nr_events)
+{
+	size_t i;
+
+	for (i = 0; i < nr_events; i++)
+		update_acceptable_event(events[i], true);
+
 	return atomic_notifier_chain_register(&sec_kn_notifier_list, nb);
 }
 EXPORT_SYMBOL(sec_kn_register_notifier);
 
-int sec_kn_unregister_notifier(struct notifier_block *nb)
+int sec_kn_unregister_notifier(struct notifier_block *nb,
+		const unsigned int *events, const size_t nr_events)
 {
+	size_t i;
+
+	for (i = 0; i < nr_events; i++)
+		update_acceptable_event(events[i], false);
+
 	return atomic_notifier_chain_unregister(&sec_kn_notifier_list, nb);
 }
 EXPORT_SYMBOL(sec_kn_unregister_notifier);
+
+static inline bool is_event_supported(unsigned int event_type,
+		unsigned int event_code)
+{
+	bool ret;
+
+	if (event_type != EV_KEY || event_code >= KEY_MAX)
+		return false;
+
+	ret = !!atomic_read(&(sec_kn_acceptable_event[event_code]));
+
+	return ret;
+}
 
 static void sec_kn_event(struct input_handle *handle, unsigned int event_type,
 		unsigned int event_code, int value)
@@ -49,19 +88,14 @@ static void sec_kn_event(struct input_handle *handle, unsigned int event_type,
 		.down = value,
 	};
 
-	if (event_type != EV_KEY || event_code > KEY_MAX)
+	if (!is_event_supported(event_type, event_code))
 		return;
 
-	switch (event_code) {
-#if !IS_ENABLED(CONFIG_SEC_KN_WATCH)
-	case SEC_KN_HOLD:
-#endif
-	case SEC_KN_PRIMARY:
-	case SEC_KN_SECONDARY:
-		spin_lock(&sec_kn_event_lock);
-		atomic_notifier_call_chain(&sec_kn_notifier_list, 0, &param);
-		spin_unlock(&sec_kn_event_lock);
-	}
+	spin_lock(&sec_kn_event_lock);
+
+	atomic_notifier_call_chain(&sec_kn_notifier_list, 0, &param);
+
+	spin_unlock(&sec_kn_event_lock);
 }
 
 static int sec_kn_connect(struct input_handler *handler, struct input_dev *dev,
@@ -121,6 +155,10 @@ static struct input_handler sec_kn_handler = {
 static int __init sec_kn_init(void)
 {
 	int err;
+	size_t i;
+
+	for (i = 0; i < KEY_MAX; i++)
+		atomic_set(&(sec_kn_acceptable_event[i]), 0);
 
 	spin_lock_init(&sec_kn_event_lock);
 
@@ -134,8 +172,7 @@ static void __exit sec_kn_exit(void)
 	input_unregister_handler(&sec_kn_handler);
 }
 
-module_init(sec_kn_init);
+arch_initcall(sec_kn_init);
 module_exit(sec_kn_exit);
 
 MODULE_LICENSE("GPL");
-

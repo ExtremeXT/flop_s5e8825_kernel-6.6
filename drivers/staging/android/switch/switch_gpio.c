@@ -13,7 +13,7 @@
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
  *
- */
+*/
 
 #include <linux/module.h>
 #include <linux/kernel.h>
@@ -23,11 +23,11 @@
 #include <linux/slab.h>
 #include <linux/workqueue.h>
 #include <linux/gpio.h>
-#include <linux/switch.h>
+#include "switch.h"
 
 struct gpio_switch_data {
 	struct switch_dev sdev;
-	unsigned int gpio;
+	unsigned gpio;
 	const char *name_on;
 	const char *name_off;
 	const char *state_on;
@@ -60,7 +60,6 @@ static ssize_t switch_gpio_print_state(struct switch_dev *sdev, char *buf)
 	struct gpio_switch_data	*switch_data =
 		container_of(sdev, struct gpio_switch_data, sdev);
 	const char *state;
-
 	if (switch_get_state(sdev))
 		state = switch_data->state_on;
 	else
@@ -134,7 +133,7 @@ err_switch_dev_register:
 	return ret;
 }
 
-static int gpio_switch_remove(struct platform_device *pdev)
+static int __devexit gpio_switch_remove(struct platform_device *pdev)
 {
 	struct gpio_switch_data *switch_data = platform_get_drvdata(pdev);
 
@@ -148,7 +147,7 @@ static int gpio_switch_remove(struct platform_device *pdev)
 
 static struct platform_driver gpio_switch_driver = {
 	.probe		= gpio_switch_probe,
-	.remove		= gpio_switch_remove,
+	.remove		= __devexit_p(gpio_switch_remove),
 	.driver		= {
 		.name	= "switch-gpio",
 		.owner	= THIS_MODULE,

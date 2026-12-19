@@ -4,6 +4,17 @@
 
 comment "USB Notify features"
 
+config USB_NOTIFY_LAYER
+	bool "USB notify layer"
+	depends on USB
+	help
+	 Added usb notify layer on gadget,host,otg drivers.
+	 The usb notify layer controls otg mode and vbus draw
+	 and vbus detect irq.
+	 It is made by samsung.
+
+if USB_NOTIFY_LAYER
+
 config USB_HOST_NOTIFY
 	bool "USB Host notify Driver"
 	depends on USB_NOTIFY_LAYER
@@ -13,14 +24,14 @@ config USB_HOST_NOTIFY
 	 that is used by usb host or otg.
 	 The uevent include host connect, disconnect, source, sink.
 
-config USB_NOTIFY_LAYER
-	tristate "USB notify layer"
+config USB_NOTIFY_LAYER_MODULE
+	tristate "USB notify layer module"
 	depends on USB
 	help
-	 Added usb notify layer on gadget,host,otg drivers.
-	 The usb notify layer controls otg mode and vbus draw
-	 and vbus detect irq.
-	 It is made by samsung.
+	 this feature is for module build
+	 If this feature is "m", KO object will be make
+	 need modprobe for loading
+	 It is made by samsung
 
 config USB_NOTIFIER
 	tristate "USB notifier"
@@ -89,9 +100,9 @@ config USB_HOST_SAMSUNG_FEATURE
 	 use this feature,
 
 config USB_HW_PARAM
-	bool "USB H/W Parameter"
-	depends on USB_NOTIFY_LAYER
-	help
+    	bool "USB H/W Parameter"
+    	depends on USB_NOTIFY_LAYER
+    	help
 	 Added USB H/W Parameter for DQA Agent.
 	 You need more works for USB PDIC driver.
 	 It is made by samsung.
@@ -118,7 +129,7 @@ config USB_CCIC_NOTIFIER_USING_QC
 config USB_AUDIO_ENHANCED_DETECT_TIME
 	bool "USB audio enhanced detect time"
 	depends on USB_NOTIFY_LAYER
-	default y
+	depends on !SEC_FACTORY
 	help
 	 Added uevent for usb audio device(bundle)
 	 uevent includes path, card number, vid, pid
@@ -135,63 +146,9 @@ config USB_HOST_CERTI
 	 The usb framework gets this uevent.
 	 It is made by samsung.
 
-config USB_AUDIO_POWER_SAVING
-	bool "Use function saving power with VBUS provided to USB audio"
-	default n
+config GKI_USB
+	bool "Test feature for GKI"
 	help
-	 If you want to use functionality to save power
-	 for specific USB earphone,
-	 enable this feature.
-	 It is made by samsung.
+	 If GKI_USB feature is enabled, build for GKI TEST
 
-config USB_USING_ADVANCED_USBLOG
-	bool "Use advanced usb log logic"
-	default n
-	help
-	 If you want to use advanced usb log, enable this feature.
-	 you can use printk_usb saved specific buffer.
-	 and can use store_tcpc_name
-	 This is new feature by usb notify layer v4.0
-
-config USB_LPM_CHARGING_SYNC
-	bool "LPM charging type sync"
-	depends on USB_NOTIFY_LAYER
-	help
-	 There is a requirement that LPM animation confirm
-	 the final charging method and show it only once.
-	 It is a function that syncs with the driver stage through sysfs
-	 to let the LPM know the final charging type.
-
-config DISABLE_LOCKSCREEN_USB_RESTRICTION
-	bool "disable usb restriction during lockscreen"
-	depends on USB_NOTIFY_LAYER
-	help
-	 Restricting the usb function on the lock screen is a concept applied for usb security
-	 it has been applied since v os (oneui 7.0) or higher
-	 This feature is to avoid applying the concept.
-	 Enable this feature to enable usb communication on the lock screen.
-
-config USE_USB_COMMUNICATIONS_CAPABLE
-	bool "use usb communications capable in source capability"
-	depends on USB_NOTIFY_LAYER
-	default y
-	help
-	 usb_notify can receive usb communications capable event.
-	 it can be used for various processing using event.
-	 You can check if the device that supports PD is the actual usb port.
-	 If this function is implemented, this feature will be default y
-
-#
-# USB notifier configuration
-#
-
-comment "USB Notifier features"
-
-config USB_NOTIFIER
-	tristate "USB notifier"
-	depends on USB_NOTIFY_LAYER
-	help
-	 Added platform driver to call usb notify.
-	 The usb_notifier.c can be fixed for each models.
-	 It is not common code.
-	 It may be different for each ap vendor.
+endif

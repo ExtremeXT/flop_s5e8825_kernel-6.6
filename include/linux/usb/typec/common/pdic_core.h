@@ -18,22 +18,22 @@
  *
  */
 
-#ifndef __LINUX_PDIC_CORE_H__
-#define __LINUX_PDIC_CORE_H__
+#ifndef __LINUX_CCIC_CORE_H__
+#define __LINUX_CCIC_CORE_H__
 
-/* PDIC Dock Observer Callback parameter */
+/* CCIC Dock Observer Callback parameter */
 enum {
-	PDIC_DOCK_DETACHED	= 0,
-	PDIC_DOCK_HMT		= 105,	/* Samsung Gear VR */
-	PDIC_DOCK_ABNORMAL	= 106,
-	PDIC_DOCK_MPA		= 109,	/* Samsung Multi Port Adaptor */
-	PDIC_DOCK_DEX		= 110,	/* Samsung Dex */
-	PDIC_DOCK_HDMI		= 111,	/* Samsung HDMI Dongle */
-	PDIC_DOCK_T_VR		= 112,
-	PDIC_DOCK_UVDM		= 113,
-	PDIC_DOCK_DEXPAD	= 114,
-	PDIC_DOCK_UNSUPPORTED_AUDIO = 115,	/* Ra/Ra TypeC Analog Earphone*/
-	PDIC_DOCK_NEW		= 200,  /* For New uevent */
+	CCIC_DOCK_DETACHED	= 0,
+	CCIC_DOCK_HMT		= 105,	/* Samsung Gear VR */
+	CCIC_DOCK_ABNORMAL	= 106,
+	CCIC_DOCK_MPA		= 109,	/* Samsung Multi Port Adaptor */
+	CCIC_DOCK_DEX		= 110,	/* Samsung Dex */
+	CCIC_DOCK_HDMI		= 111,	/* Samsung HDMI Dongle */
+	CCIC_DOCK_T_VR		= 112,
+	CCIC_DOCK_UVDM		= 113,
+	CCIC_DOCK_DEXPAD	= 114,
+	CCIC_DOCK_UNSUPPORTED_AUDIO = 115,	/* Ra/Ra TypeC Analog Earphone*/
+	CCIC_DOCK_NEW		= 200,  /* For New uevent */
 };
 
 typedef enum {
@@ -43,29 +43,23 @@ typedef enum {
 	TYPE_C_ATTACH_DRP = 3, /* Dual role */
 	TYPE_C_ATTACH_SRC = 4, /* SRC */
 	TYPE_C_ATTACH_SNK = 5, /* SNK */
-	TYPE_C_RR_SWAP = 6,
-	TYPE_C_DR_SWAP = 7,
-} PDIC_OTP_MODE;
+} CCIC_OTP_MODE;
 
-#if defined(CONFIG_TYPEC)
 typedef enum {
 	TRY_ROLE_SWAP_NONE = 0,
 	TRY_ROLE_SWAP_PR = 1, /* pr_swap */
 	TRY_ROLE_SWAP_DR = 2, /* dr_swap */
 	TRY_ROLE_SWAP_TYPE = 3, /* type */
-	TRY_ROLE_SWAP_VC = 4, /* vconn swap */
-} PDIC_ROLE_SWAP_MODE;
+} CCIC_ROLE_SWAP_MODE;
 
 #define TRY_ROLE_SWAP_WAIT_MS 5000
-#endif
-#define DUAL_ROLE_SET_MODE_WAIT_MS 2000
+#define DUAL_ROLE_SET_MODE_WAIT_MS 1500
 #define GEAR_VR_DETACH_WAIT_MS		1000
 #define SAMSUNG_PRODUCT_ID		0x6860
 #define SAMSUNG_PRODUCT_TYPE	0x2
 /* Samsung Acc VID */
 #define SAMSUNG_VENDOR_ID		0x04E8
 #define SAMSUNG_MPA_VENDOR_ID		0x04B4
-#define TypeC_DP_SUPPORT	(0xFF01)
 /* Samsung Acc PID */
 #define GEARVR_PRODUCT_ID		0xA500
 #define GEARVR_PRODUCT_ID_1		0xA501
@@ -80,22 +74,17 @@ typedef enum {
 #define DEXPAD_PRODUCT_ID		0xA029
 #define MPA_PRODUCT_ID			0x2122
 #define FRIENDS_PRODUCT_ID		0xB002
-
 /* Samsung UVDM structure */
 #define SEC_UVDM_SHORT_DATA		0x0
 #define SEC_UVDM_LONG_DATA		0x1
 #define SEC_UVDM_ININIATOR		0x0
-#define SEC_UVDM_RESPONDER_INIT	0x0
 #define SEC_UVDM_RESPONDER_ACK	0x1
 #define SEC_UVDM_RESPONDER_NAK	0x2
 #define SEC_UVDM_RESPONDER_BUSY	0x3
-#define SEC_UVDM_RX_HEADER_BUSY	0x2
-#define SEC_UVDM_UNSTRUCTURED_VDM	0x4
-#define SEC_UVDM_RX_HEADER_ACK	0x0
-#define SEC_UVDM_RX_HEADER_NAK	0x1
-
+#define SEC_UVDM_UNSTRUCTURED_VDM	0x0
 
 #define SEC_UVDM_ALIGN (4)
+#define SEC_UVDM_WAIT_MS (2000)
 #define SEC_UVDM_MAXDATA_FIRST (12)
 #define SEC_UVDM_MAXDATA_NORMAL (16)
 #define SEC_UVDM_CHECKSUM_COUNT (20)
@@ -108,8 +97,6 @@ typedef enum {
 #define DP_PIN_ASSIGNMENT_D	0x00000008	/* ( 1 << 3 ) */
 #define DP_PIN_ASSIGNMENT_E	0x00000010	/* ( 1 << 4 ) */
 #define DP_PIN_ASSIGNMENT_F	0x00000020	/* ( 1 << 5 ) */
-
-#define MAX_BUF_DATA 256
 
 typedef union {
 	u16 word;
@@ -207,7 +194,6 @@ enum usbpd_port_data_role {
 enum usbpd_port_power_role {
 	USBPD_SINK,
 	USBPD_SOURCE,
-	USBPD_DRP,
 };
 
 enum usbpd_port_vconn_role {
@@ -215,9 +201,9 @@ enum usbpd_port_vconn_role {
 	USBPD_VCONN_ON,
 };
 
-#if IS_ENABLED(CONFIG_PDIC_NOTIFIER)
-struct pdic_state_work {
-	struct work_struct pdic_work;
+#if defined(CONFIG_CCIC_NOTIFIER)
+struct ccic_state_work {
+	struct work_struct ccic_work;
 	int dest;
 	int id;
 	int attach;
@@ -227,12 +213,12 @@ struct pdic_state_work {
 typedef enum {
 	CLIENT_OFF = 0,
 	CLIENT_ON = 1,
-} PDIC_DEVICE_REASON;
+} CCIC_DEVICE_REASON;
 
 typedef enum {
 	HOST_OFF = 0,
 	HOST_ON = 1,
-} PDIC_HOST_REASON;
+} CCIC_HOST_REASON;
 #endif
 
 enum uvdm_data_type {
@@ -262,7 +248,7 @@ struct uvdm_data_32 {
 };
 #endif
 
-struct pdic_misc_dev {
+struct ccic_misc_dev {
 	struct uvdm_data u_data;
 #ifdef CONFIG_COMPAT
 	struct uvdm_data_32 u_data_32;
@@ -276,70 +262,43 @@ struct pdic_misc_dev {
 	bool (*pps_control)(int en);
 };
 
-struct pdic_misc_data {
-	void *fw_buf;
-	size_t offset;
-	size_t fw_buf_size;
-	int is_error;
-};
-
-struct pdic_data {
-	int (*firmware_update)(void *data,
-		void *fw_bin, size_t fw_size);
-	size_t (*get_prev_fw_size)(void *data);
-	void *data;
-};
-
-struct pdic_fwupdate_data {
-	struct pdic_misc_data *misc_data;
-	struct pdic_data *ic_data;
-	atomic_t opened;
-};
-
-struct pdic_misc_core {
-	struct pdic_misc_dev c_dev;
-	struct pdic_fwupdate_data fw_data;
-};
-
-typedef struct _pdic_data_t {
+typedef struct _ccic_data_t {
 	const char *name;
-	void *pdic_sysfs_prop;
+	void *ccic_syfs_prop;
 	void *drv_data;
 	void (*set_enable_alternate_mode)(int);
-	struct pdic_misc_dev *misc_dev;
-	struct pdic_data fw_data;
-} pdic_data_t, *ppdic_data_t;
+	struct ccic_misc_dev *misc_dev;
+} ccic_data_t, *pccic_data_t;
 
 /* ----------------------------------
- *          pdic_core.c functions
+ *          pdic_core.c functions 
  *-----------------------------------
  */
-int pdic_core_init(void);
-int pdic_core_register_chip(ppdic_data_t ppdic_data);
-void pdic_core_unregister_chip(void);
-int pdic_register_switch_device(int mode);
-void pdic_send_dock_intent(int type);
-void pdic_send_dock_uevent(u32 vid, u32 pid, int state);
-void *pdic_core_get_drvdata(void);
+extern int ccic_core_init(void);
+extern int ccic_core_register_chip(pccic_data_t pccic_data);
+extern void ccic_core_unregister_chip(void);
+extern int ccic_register_switch_device(int mode);
+extern void ccic_send_dock_intent(int type);
+extern void ccic_send_dock_uevent(u32 vid, u32 pid, int state);
+extern void *ccic_core_get_drvdata(void);
+extern struct device *get_ccic_device(void);
 /* ----------------------------------
- *          pdic_misc.c functions
+ *          pdic_misc.c functions 
  *-----------------------------------
  */
-int pdic_misc_init(ppdic_data_t ppdic_data);
-void pdic_misc_exit(void);
+extern int ccic_misc_init(pccic_data_t pccic_data);
+extern void ccic_misc_exit(void);
 /* SEC UVDM Utility function */
-int get_checksum(const char *data, int start_addr, int size);
-int get_data_size(bool is_first_data, int data_size);
-int set_endian(const char *src, char *dest, int size);
-int set_uvdmset_count(int size);
-void set_msg_header(void *data, int msg_type, int obj_num);
-void set_uvdm_header(void *data, int vid, int vdm_type);
-void set_sec_uvdm_header(void *data, int pid, bool data_type, int cmd_type,
+extern void set_endian(char *src, char *dest, int size);
+extern int get_checksum(char *data, int start_addr, int size);
+extern int set_uvdmset_count(int size);
+extern void set_msg_header(void *data, int msg_type, int obj_num);
+extern void set_uvdm_header(void *data, int vid, int vdm_type);
+extern void set_sec_uvdm_header(void *data, int pid, bool data_type, int cmd_type,
 		bool dir, int total_set_num, uint8_t received_data);
-void set_sec_uvdm_tx_header(void *data, int first_set, int cur_set, int total_size,
+extern int get_data_size(int first_set, int remained_data_size);
+extern void set_sec_uvdm_tx_header(void *data, int first_set, int cur_set, int total_size,
 		int remained_size);
-void set_sec_uvdm_tx_tailer(void *data);
-void set_sec_uvdm_rx_header(void *data, int cur_num, int cur_set, int ack);
-struct device *get_pdic_device(void);
+extern void set_sec_uvdm_tx_tailer(void *data);
+extern void set_sec_uvdm_rx_header(void *data, int cur_num, int cur_set, int ack);
 #endif
-
