@@ -142,3 +142,4 @@ obj-$(CONFIG_S2SE910_ADC) += s2se910_adc.o
 obj-$(CONFIG_S2RP910_ADC) += s2rp910_adc.o
 obj-$(CONFIG_S2MPU15_ADC) += s2mpu15_adc.o
 obj-$(CONFIG_S2MPU13_ADC) += s2mpu13_adc.o
+obj-$(CONFIG_S2MPS25_ADC) += s2mps25_adc.o
