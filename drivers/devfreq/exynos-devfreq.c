@@ -30,8 +30,7 @@
 #include <soc/samsung/bts.h>
 #include <linux/of_platform.h>
 #include "../soc/samsung/exynos/cal-if/acpm_dvfs.h"
-#include <linux/pm_runtime.h>
-#include <linux/pm_domain.h>
+#include <soc/samsung/exynos-pd.h>
 #include <linux/cpumask.h>
 #if IS_ENABLED (CONFIG_EXYNOS_BCM_DBG)
 #include <soc/samsung/exynos-bcm_dbg.h>
@@ -240,7 +239,7 @@ static int exynos_devfreq_update_profile(struct exynos_devfreq_data *data, int p
 	struct exynos_devfreq_profile *profile = data->profile;
 	struct exynos_wow_profile wow_profile;
 	int i, ret;
-	u64 freq_stats0, freq_stats1, freq_stats2, freq_stats3; 
+	u64 freq_stats0, freq_stats1, freq_stats2, freq_stats3;
 	ktime_t cur_time, cur_active;
 
 	exynos_bcm_get_data(&freq_stats0, &freq_stats2, &freq_stats3, &freq_stats1);
@@ -708,9 +707,9 @@ EXPORT_SYMBOL(exynos_devfreq_get_domain_freq);
 static int exynos_devfreq_get_freq(struct device *dev, u32 *cur_freq,
 		struct clk *clk, struct exynos_devfreq_data *data)
 {
-	if (data->gpd) {
-		if (data->gpd->status == GENPD_STATE_OFF) {
-			dev_err(dev, "power domain %s is offed\n", data->gpd->name);
+	if (data->pm_domain) {
+		if (!exynos_pd_status(data->pm_domain)) {
+			dev_err(dev, "power domain %s is offed\n", data->pm_domain->name);
 			*cur_freq = 0;
 			return -EINVAL;
 		}
@@ -734,9 +733,9 @@ static int exynos_devfreq_set_freq(struct device *dev, u32 new_freq,
 			bts_update_scen(BS_MIF_CHANGE, data->new_freq);
 	}
 
-	if (data->gpd) {
-		if (data->gpd->status == GENPD_STATE_OFF) {
-			dev_err(dev, "power domain %s is offed\n", data->gpd->name);
+	if (data->pm_domain) {
+		if (!exynos_pd_status(data->pm_domain)) {
+			dev_err(dev, "power domain %s is offed\n", data->pm_domain->name);
 			return -EINVAL;
 		}
 	}
@@ -1847,8 +1846,9 @@ static int exynos_devfreq_parse_dt(struct device_node *np, struct exynos_devfreq
 #if defined(CONFIG_ECT) || defined(CONFIG_ECT_MODULE)
 	const char *devfreq_domain_name;
 #endif
-	const char *buf = NULL;
+	const char *buf;
 	const char *use_delay_time;
+	const char *pd_name;
 	const char *update_fvp;
 	const char *use_dtm;
 	const char *use_profiler;
@@ -1878,11 +1878,12 @@ static int exynos_devfreq_parse_dt(struct device_node *np, struct exynos_devfreq
 		return -ENODEV;
 	}
 
-	if (data->dev->pm_domain) {
-		data->gpd = pd_to_genpd(data->dev->pm_domain);
-		dev_info(data->dev, "power domain: %s\n", data->gpd->name);
-	} else {
+	if (of_property_read_string(np, "pd_name", &pd_name)) {
 		dev_info(data->dev, "no power domain\n");
+		data->pm_domain = NULL;
+	} else {
+		dev_info(data->dev, "power domain: %s\n", pd_name);
+		data->pm_domain = exynos_pd_lookup_name(pd_name);
 	}
 
 	data->clk = devm_clk_get(data->dev, "DEVFREQ");
@@ -2552,7 +2553,7 @@ static int exynos_devfreq_probe(struct platform_device *pdev)
 	if (data->profile) {
 		int i;
 		data->profile->num_stats = 4;
-		
+
 		data->profile->time_in_state = kzalloc(sizeof(ktime_t) * data->max_state, GFP_KERNEL);
 		data->profile->active_time_in_state = kzalloc(sizeof(ktime_t) * data->max_state, GFP_KERNEL);
 		data->profile->freq_stats = kzalloc(sizeof(u64 *) * data->profile->num_stats, GFP_KERNEL);
@@ -2702,7 +2703,7 @@ static int exynos_devfreq_probe(struct platform_device *pdev)
 
 	data->devfreq_disabled = false;
 
-	if (!data->gpd) {
+	if (!data->pm_domain) {
 		if (data->devfreq_type != 0 || num_online_cpus() > 4)
 		/* set booting frequency during booting time */
 			exynos_pm_qos_update_request_timeout(&data->boot_pm_qos, data->boot_freq,
@@ -2713,6 +2714,7 @@ static int exynos_devfreq_probe(struct platform_device *pdev)
 		pm_runtime_enable(&pdev->dev);
 		pm_runtime_get_sync(&pdev->dev);
 		exynos_pm_qos_update_request(&data->boot_pm_qos, data->default_qos);
+		pm_runtime_put_sync(&pdev->dev);
 	}
 
 	// Update all pm_qos handles
@@ -2722,10 +2724,6 @@ static int exynos_devfreq_probe(struct platform_device *pdev)
 	if (data->pm_qos_class_max) {
 		exynos_pm_qos_update_request(&data->default_pm_qos_max, data->max_freq);
 		exynos_pm_qos_update_request(&data->debug_pm_qos_max, data->max_freq);
-	}
-
-	if (data->gpd) {
-		pm_runtime_put_sync(&pdev->dev);
 	}
 
 #if IS_ENABLED(CONFIG_EXYNOS_THERMAL_V2) && IS_ENABLED(CONFIG_DEV_THERMAL)
@@ -2909,5 +2907,5 @@ static struct platform_driver exynos_devfreq_root_driver = {
 module_platform_driver(exynos_devfreq_root_driver);
 MODULE_AUTHOR("Taekki Kim <taekki.kim@samsung.com>");
 MODULE_DESCRIPTION("Samsung EXYNOS Soc series devfreq common driver");
-MODULE_SOFTDEP("pre: exynos-pd exynos_dm exynos_thermal  post: exynos-acme mali_kbase");
+MODULE_SOFTDEP("pre: exynos_dm exynos_thermal  post: exynos-acme mali_kbase");
 MODULE_LICENSE("GPL");
