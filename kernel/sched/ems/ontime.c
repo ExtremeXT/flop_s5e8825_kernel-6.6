@@ -159,7 +159,7 @@ static struct task_struct *pick_heavy_task(struct rq *rq)
 	int task_count = 0;
 
 	list_for_each_entry(p, &rq->cfs_tasks, se.group_node) {
-		if (is_boosted_tex_task(p)) {
+		if (tex_task(p)) {
 			heaviest_p = p;
 			break;
 		}
@@ -187,6 +187,34 @@ static struct task_struct *pick_heavy_task(struct rq *rq)
 	return heaviest_p;
 }
 
+static bool ontime_can_migrate(struct task_struct *p, struct ontime_env *env)
+{
+	struct rq *src_rq = env->src_rq, *dst_rq = env->dst_rq;
+
+	if (p->exit_state)
+		return false;
+
+	if (!cpu_active(dst_rq->cpu))
+		return false;
+
+	if (unlikely(src_rq != task_rq(p)))
+		return false;
+
+	if (unlikely(src_rq->cpu != smp_processor_id()))
+		return false;
+
+	if (src_rq->nr_running <= 1)
+		return false;
+
+	if (!cpumask_test_cpu(dst_rq->cpu, p->cpus_ptr))
+		return false;
+
+	if (task_on_cpu(src_rq, p))
+		return false;
+
+	return true;
+}
+
 static int ontime_migration_cpu_stop(void *data)
 {
 	struct ontime_env *env = data;
@@ -196,9 +224,17 @@ static int ontime_migration_cpu_stop(void *data)
 	int ret;
 
 	rq_lock_irq(src_rq, &rf);
+
+	/* Check task can be migrated */
+	if (!ontime_can_migrate(p, env)) {
+		src_rq->active_balance = 0;
+		rq_unlock(src_rq, &rf);
+		goto out_unlock;
+	}
+
 	ret = detach_one_task(src_rq, dst_rq, p);
 	src_rq->active_balance = 0;
-	ems_rq_migrated(dst_rq) = false;
+
 	rq_unlock(src_rq, &rf);
 
 	if (ret) {
@@ -206,9 +242,10 @@ static int ontime_migration_cpu_stop(void *data)
 		trace_ontime_migration(p, ml_uclamp_task_util(p),
 				src_rq->cpu, dst_rq->cpu, "heavy");
 	}
-
 	local_irq_enable();
 
+out_unlock:
+	put_task_struct(p);
 	return 0;
 }
 
@@ -248,6 +285,38 @@ static struct rq *ontime_find_mulligan_rq(struct task_struct *target_p,
 	return dst_rq;
 }
 
+static int ontime_detach_task(struct task_struct *target_p,
+			      struct ontime_env *env)
+{
+	struct rq *src_rq = env->src_rq, *dst_rq = env->dst_rq;
+	int dst_cpu = cpu_of(dst_rq);
+
+	/* Deactivate this task to migrate it */
+	deactivate_task(src_rq, target_p, 0);
+	set_task_cpu(target_p, dst_cpu);
+
+	/* Returning 1 means a task is detached. */
+	return 1;
+}
+
+static int ontime_attach_task(struct task_struct *target_p,
+			      const struct ontime_env *env)
+{
+	struct rq *src_rq = env->src_rq, *dst_rq = env->dst_rq;
+	struct rq_flags rf;
+
+	rq_lock(dst_rq, &rf);
+	activate_task(dst_rq, target_p, 0);
+	check_preempt_curr(dst_rq, target_p, 0);
+	rq_unlock(dst_rq, &rf);
+
+	trace_ontime_migration(target_p, ml_uclamp_task_util(target_p),
+			       cpu_of(src_rq), cpu_of(dst_rq), "mulligan");
+
+	/* Returning 1 means a task is attached. */
+	return 1;
+}
+
 static void ontime_mulligan(void)
 {
 	struct rq *src_rq = this_rq(), *dst_rq;
@@ -256,7 +325,6 @@ static void ontime_mulligan(void)
 	struct ontime_env local_env = { .src_rq = src_rq, .flags = EMS_PF_MULLIGAN };
 	unsigned long flags;
 	unsigned long min_util = ULONG_MAX, task_util;
-	int ret = 0;
 
 	if (!ontime_check_runnable(&local_env, src_rq))
 		return;
@@ -299,18 +367,21 @@ static void ontime_mulligan(void)
 		return;
 	}
 
-	/* Finally, the task can be moved! */
-	ret = detach_one_task(src_rq, dst_rq, target_p);
-
-	raw_spin_rq_unlock(src_rq);
-
-	if (ret) {
-		attach_one_task(dst_rq, target_p);
-		trace_ontime_migration(target_p, ml_uclamp_task_util(target_p),
-			       cpu_of(src_rq), cpu_of(dst_rq), "mulligan");
+	/* Fill ontime_env and check whether the task can be migrated */
+	local_env.dst_rq = dst_rq;
+	local_env.target_task = target_p;
+	if (!ontime_can_migrate(target_p, &local_env)) {
+		raw_spin_rq_unlock_irqrestore(src_rq, flags);
+		return;
 	}
 
-	local_irq_restore(flags);
+	/* Finally, the task can be moved! */
+	ontime_detach_task(target_p, &local_env);
+
+	raw_spin_rq_unlock_irqrestore(src_rq, flags);
+
+	/* Let's give a second chance to the task */
+	ontime_attach_task(target_p, &local_env);
 }
 
 static struct cpu_stop_work __percpu *ontime_work;
@@ -380,13 +451,15 @@ static void ontime_heavy_migration(void)
 		return;
 	}
 
+	get_task_struct(p);
+
 	/* Set environment data */
 	env->dst_rq = cpu_rq(dst_cpu);
+	env->src_rq = rq;
 	env->target_task = p;
 
 	/* Prevent active balance to use stopper for migration */
 	rq->active_balance = 1;
-	ems_rq_migrated(env->dst_rq) = true;
 
 	raw_spin_rq_unlock_irqrestore(rq, flags);
 

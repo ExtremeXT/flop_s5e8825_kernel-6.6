@@ -8,8 +8,6 @@
 #include <linux/pm_qos.h>
 #include <linux/platform_device.h>
 #include <linux/miscdevice.h>
-#include <linux/panic_notifier.h>
-#include <linux/sched/isolation.h>
 
 #include "ems.h"
 
@@ -18,6 +16,10 @@
 #include <trace/events/ems_debug.h>
 
 #include <dt-bindings/soc/samsung/ems.h>
+
+#define MAX_CGROUP_MAP 32
+
+static int cgroup_map[MAX_CGROUP_MAP] = { CGROUP_ROOT };
 
 /******************************************************************************
  * panic handler for scheduler debugging                                      *
@@ -100,25 +102,6 @@ static struct notifier_block ems_panic_nb = {
 	.priority = INT_MIN,
 };
 
-struct pe_list *pe_list;
-static int num_of_list;
-
-struct pe_list *get_pe_list(int index)
-{
-	if (unlikely(!pe_list))
-		return NULL;
-
-	if (index >= num_of_list)
-		return NULL;
-
-	return &pe_list[index];
-}
-
-int get_pe_list_size(void)
-{
-	return num_of_list;
-}
-
 /******************************************************************************
  * IOCTL interface                                                            *
  ******************************************************************************/
@@ -186,18 +169,17 @@ ems_fops_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		struct ems_ioctl_ecs_domain_info __user *user_info;
 		struct ems_ioctl_ecs_domain_info *ecs_domain_info;
 
-		size = sizeof(struct ems_ioctl_ecs_domain_info);
-
-		user_info = (struct ems_ioctl_ecs_domain_info __user *)arg;
-		if (!access_ok(user_info, size)) {
+		ecs_domain_info = kzalloc(sizeof(struct ems_ioctl_ecs_domain_info), GFP_KERNEL);
+		if (!ecs_domain_info) {
+			pr_err("Failed to allocate ecs_domain_info (%s (%d)\n", __func__, __LINE__);
 			ret = -EFAULT;
 			break;
 		}
 
-		ecs_domain_info = kzalloc(size, GFP_KERNEL);
-		if (!ecs_domain_info) {
-			pr_err("EMS: EMS_IOCTL_R_ECS_DOMAIN_INFO alloc failed\n");
-			ret = -ENOMEM;
+		size = sizeof(struct ems_ioctl_ecs_domain_info);
+		user_info = (struct ems_ioctl_ecs_domain_info __user *)arg;
+		if (!access_ok(user_info, size)) {
+			ret = -EFAULT;
 			break;
 		}
 
@@ -212,8 +194,6 @@ ems_fops_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 			pr_warn("EMS: EMS_IOCTL_R_ECS_DOMAIN_INFO doesn't work\n");
 			ret = -EFAULT;
 		}
-
-		kfree(ecs_domain_info);
 
 		break;
 	}
@@ -367,7 +347,6 @@ static int ems_cpufreq_policy_notify_callback(struct notifier_block *nb,
 	cpumask_andnot(cpus_to_visit, cpus_to_visit, policy->related_cpus);
 
 	et_init_table(policy);
-	fv_init_table(policy);
 
 	if (cpumask_empty(cpus_to_visit)) {
 		emstune_ontime_init();
@@ -407,16 +386,35 @@ static void ems_init_cpufreq_notifier(void)
  * common function for ems                                                    *
  ******************************************************************************/
 static const struct sched_class *sched_class_begin;
-int get_sched_class(struct task_struct *p)
+int get_sched_class_idx(const struct sched_class *class)
 {
-	if (is_idle_task(p))
-		return EMS_SCHED_IDLE;
-	else if (dl_prio(p->prio))
-		return EMS_SCHED_DL;
-	else if (rt_prio(p->prio))
-		return EMS_SCHED_RT;
-	else
-		return EMS_SCHED_FAIR;
+	const struct sched_class *c;
+	int class_idx;
+
+	for (c = sched_class_begin, class_idx = 0;
+	     class_idx < NUM_OF_SCHED_CLASS;
+	     c--, class_idx++)
+		if (c == class)
+			break;
+
+	return 1 << class_idx;
+}
+
+void ems_init_cgroup_map(struct cgroup_subsys_state *css)
+{
+	const char *name = css->cgroup->kn->name;
+	int i = 0;
+	int idx = 0;
+
+	/* update cgroup index by name */
+	for (i = 0; i < CGROUP_COUNT; i++) {
+		if (!strcmp(name, task_cgroup_name[i])) {
+			idx = css->id - 1;
+			cgroup_map[idx] = i;
+			pr_info("%s: '%s' cgroup idx=%d -> ems_idx=%d\n", __func__, name, idx, i);
+			break;
+		}
+	}
 }
 
 int cpuctl_task_group_idx(struct task_struct *p)
@@ -427,6 +425,8 @@ int cpuctl_task_group_idx(struct task_struct *p)
 	rcu_read_lock();
 	css = task_css(p, cpu_cgrp_id);
 	idx = css->id - 1;
+	if (idx >= 0 && idx < MAX_CGROUP_MAP)
+		idx = cgroup_map[idx];
 	rcu_read_unlock();
 
 	if (idx >= CGROUP_COUNT)
@@ -437,7 +437,7 @@ int cpuctl_task_group_idx(struct task_struct *p)
 
 const struct cpumask *cpu_coregroup_mask(int cpu)
 {
-	return &cpu_topology[cpu].core_sibling;
+	return &cpu_topology[cpu].cluster_sibling;
 }
 
 struct cpumask slowest_mask;
@@ -486,44 +486,8 @@ static void qjump_rq_list_init(void)
 {
 	int cpu;
 
-	for_each_cpu(cpu, cpu_possible_mask) {
+	for_each_cpu(cpu, cpu_possible_mask)
 		INIT_LIST_HEAD(ems_qjump_list(cpu_rq(cpu)));
-		ems_rq_nr_prio_tex(cpu_rq(cpu)) = 0;
-	}
-}
-
-static void pe_list_init(void)
-{
-	struct device_node *dn, *child;
-	int index = 0;
-
-	dn = of_find_node_by_path("/ems/pe-list");
-	if (!dn) {
-		pr_err("%s: Fail to get pe-list node\n", __func__);
-		return;
-	}
-
-	num_of_list = of_get_child_count(dn);
-	if (num_of_list == 0)
-		return;
-
-	pe_list = kmalloc_array(num_of_list, sizeof(struct pe_list), GFP_KERNEL);
-
-	for_each_child_of_node(dn, child) {
-		struct pe_list *pl = &pe_list[index++];
-		const char *buf[VENDOR_NR_CPUS];
-		int i;
-
-		pl->num_of_cpus = of_property_count_strings(child, "cpus");
-		if (pl->num_of_cpus == 0)
-			continue;
-
-		pl->cpus = kmalloc_array(pl->num_of_cpus, sizeof(struct cpumask), GFP_KERNEL);
-
-		of_property_read_string_array(child, "cpus", buf, pl->num_of_cpus);
-		for (i = 0; i < pl->num_of_cpus; i++)
-			cpulist_parse(buf[i], &pl->cpus[i]);
-	}
 }
 
 static struct kobject *ems_kobj;
@@ -587,22 +551,12 @@ void attach_one_task(struct rq *dst_rq, struct task_struct *p)
 int ems_select_task_rq_rt(struct task_struct *p, int prev_cpu,
 			 int sd_flag, int wake_flag)
 {
-	if (!(sd_flag & SD_BALANCE_FORK))
-		mlt_update_task(p, MLT_STATE_NOCHANGE, sched_clock());
-
-	return frt_select_task_rq_rt(p, prev_cpu, sd_flag, wake_flag);
+	return frt_select_task_rq_rt(p, prev_cpu, sd_flag);
 }
 
 int ems_select_task_rq_fair(struct task_struct *p, int prev_cpu,
 			   int sd_flag, int wake_flag)
 {
-	if (!(sd_flag & SD_BALANCE_FORK))
-		mlt_update_task(p, MLT_STATE_NOCHANGE, sched_clock());
-
-	/* skip calling dynamic_fast_release_cpus from Ontime */
-	if (wake_flag)
-		ecs_enqueue_update(prev_cpu, p);
-
 	return __ems_select_task_rq_fair(p, prev_cpu, sd_flag, wake_flag);
 }
 
@@ -612,6 +566,39 @@ int ems_select_fallback_rq(struct task_struct *p, int target_cpu)
 		return target_cpu;
 
 	return -1;
+}
+
+int ems_can_migrate_task(struct task_struct *p, int dst_cpu)
+{
+	if (!cpu_overutilized(task_cpu(p))) {
+		trace_ems_can_migrate_task(p, dst_cpu, false, "underutilized");
+		return 0;
+	}
+
+	if (!ontime_can_migrate_task(p, dst_cpu)) {
+		trace_ems_can_migrate_task(p, dst_cpu, false, "ontime");
+		return 0;
+	}
+
+	if (!cpumask_test_cpu(dst_cpu, cpus_binding_mask(p))) {
+		trace_ems_can_migrate_task(p, dst_cpu, false, "emstune");
+		return 0;
+	}
+
+	if (tex_task(p)) {
+		trace_ems_can_migrate_task(p, dst_cpu, false, "prio pinning");
+		return 0;
+	}
+
+	if (tex_suppress_task(p) &&
+		cpumask_test_cpu(dst_cpu, cpu_fastest_mask())) {
+		trace_ems_can_migrate_task(p, dst_cpu, false, "suppress task");
+		return 0;
+	}
+
+	trace_ems_can_migrate_task(p, dst_cpu, true, "n/a");
+
+	return 1;
 }
 
 void ems_idle_exit(int cpu, int state)
@@ -624,60 +611,41 @@ void ems_idle_enter(int cpu, int *state)
 	mlt_idle_enter(cpu, *state);
 }
 
-void ems_tick_entry(struct rq *rq)
-{
-	mlt_tick(rq);
-}
-
 void ems_tick(struct rq *rq)
 {
-	mhdvfs();
-
-	halo_tick(rq);
-
 	profile_sched_data();
+
+	mlt_update(cpu_of(rq));
+
+	stt_update(rq, NULL);
 
 	frt_update_available_cpus(rq);
 
-	gsc_update_tick();
-
-	ecs_update();
-
 	monitor_sysbusy();
-
 	somac_tasks();
 
-	tex_update(rq);
-
-	lb_tick(rq);
-
 	ontime_migration();
+	ecs_update();
+
+	gsc_update_tick(rq);
 }
 
 void ems_enqueue_task(struct rq *rq, struct task_struct *p, int flags)
 {
-	mlt_enqueue_task(rq);
-
-	profile_enqueue_task(rq, p);
+	stt_enqueue_task(rq, p);
 
 	tex_enqueue_task(p, cpu_of(rq));
 
 	freqboost_enqueue_task(p, cpu_of(rq), flags);
-
-	if (ems_task_misfited(p))
-		lb_enqueue_misfit_task(p, rq);
 }
 
 void ems_dequeue_task(struct rq *rq, struct task_struct *p, int flags)
 {
-	mlt_dequeue_task(rq);
+	stt_dequeue_task(rq, p);
 
 	tex_dequeue_task(p, cpu_of(rq));
 
 	freqboost_dequeue_task(p, cpu_of(rq), flags);
-
-	if (ems_task_misfited(p))
-		lb_dequeue_misfit_task(p, rq);
 }
 
 void ems_replace_next_task_fair(struct rq *rq, struct task_struct **p_ptr,
@@ -687,26 +655,10 @@ void ems_replace_next_task_fair(struct rq *rq, struct task_struct **p_ptr,
 	tex_replace_next_task_fair(rq, p_ptr, se_ptr, repick, simple, prev);
 }
 
-void ems_check_preempt_wakeup(struct rq *rq, struct task_struct *p,
-		bool *preempt, bool *ignore)
+
+void ems_cpu_cgroup_attach(struct cgroup_taskset *tset)
 {
-	tex_check_preempt_wakeup(rq, p, preempt, ignore);
-}
-
-void ems_do_sched_yield(struct rq *rq)
-{
-	struct task_struct *curr = rq->curr;
-
-	lockdep_assert_held(&rq->__lock);
-
-	tex_do_yield(curr);
-}
-
-/* can_attach has non-zero value, it is not allowed to attach */
-void ems_cpu_cgroup_can_attach(struct cgroup_taskset *tset, int can_attach)
-{
-	if (!can_attach)
-		freqboost_can_attach(tset);
+	freqboost_attach(tset);
 }
 
 /* If EMS allows load balancing, return 0 */
@@ -721,94 +673,25 @@ int ems_load_balance(struct rq *rq)
 	return 0;
 }
 
-void ems_update_misfit_status(struct task_struct *p,
-			struct rq *rq, bool *need_update)
-{
-	lb_update_misfit_status(p, rq, need_update);
-}
-
-void ems_nohz_balancer_kick(struct rq *rq, unsigned int *flag, int *done)
-{
-	lb_nohz_balancer_kick(rq, flag, done);
-}
-
-void ems_can_migrate_task(struct task_struct *p, int dst_cpu, int *can_migrate)
-{
-	lb_can_migrate_task(p, dst_cpu, can_migrate);
-}
-
-void ems_find_busiest_queue(int dst_cpu, struct sched_group *group,
-		struct cpumask *env_cpus, struct rq **busiest, int *done)
-{
-	lb_find_busiest_queue(dst_cpu, group, env_cpus, busiest, done);
-}
-
-extern void ems_newidle_balance(struct rq *this_rq, struct rq_flags *rf,
-					int *pulled_task, int *done)
-{
-	lb_newidle_balance(this_rq, rf, pulled_task, done);
-}
-
 void ems_post_init_entity_util_avg(struct sched_entity *se)
 {
 	ntu_apply(se);
 }
 
-void ems_sched_fork_init(struct task_struct *p)
-{
-	tex_task_init(p);
-	mlt_task_init(p);
-	ems_task_misfited(p) = 0;
-}
-
 void ems_schedule(struct task_struct *prev,
 		struct task_struct *next, struct rq *rq)
 {
+	int state = RUNNING;
+
 	if (prev == next)
 		return;
 
-	slack_timer_cpufreq(rq->cpu,
-		get_sched_class(next) == EMS_SCHED_IDLE,
-		get_sched_class(prev) == EMS_SCHED_IDLE);
+	if (get_sched_class_idx(next->sched_class) == EMS_SCHED_IDLE)
+		state = IDLE_START;
+	else if (get_sched_class_idx(prev->sched_class) == EMS_SCHED_IDLE)
+		state = IDLE_END;
 
-	mlt_task_switch(rq->cpu, prev, next);
-}
-
-void ems_set_task_cpu(struct task_struct *p, unsigned int new_cpu)
-{
-	mlt_task_migration(p, new_cpu);
-}
-
-void ems_set_binder_task(struct task_struct *p, bool sync,
-		struct binder_proc *proc)
-{
-	if (!p)
-		return;
-
-	if ((is_top_app_task(current) && is_rt_task(p->group_leader)) ||
-			(is_top_app_task(p) && is_rt_task(current->group_leader)))
-		ems_binder_task(p) = 1;
-
-	if (p && current->signal &&
-			is_important_task(current))
-		ems_binder_task(p) = 1;
-}
-
-void ems_clear_binder_task(struct task_struct *p)
-{
-	ems_binder_task(p) = 0;
-}
-
-void ems_set_binder_priority(struct binder_transaction *t, struct task_struct *p)
-{
-	if (t && t->need_reply && ems_boosted_tex(current))
-		ems_boosted_tex(p) = 1;
-}
-
-void ems_restore_binder_priority(struct binder_transaction *t, struct task_struct *p)
-{
-	if (t && ems_boosted_tex(p))
-		ems_boosted_tex(p) = 0;
+	mlt_task_switch(rq->cpu, next, state);
 }
 
 /*
@@ -824,7 +707,8 @@ int ems_find_new_ilb(struct cpumask *nohz_idle_cpus_mask)
 {
 	int cpu;
 
-	for_each_cpu_and(cpu, nohz_idle_cpus_mask, housekeeping_cpumask(1 << HK_TYPE_MISC)) {
+	for_each_cpu_and(cpu, nohz_idle_cpus_mask,
+			      housekeeping_cpumask(HK_TYPE_MISC)) {
 		/* ECS doesn't allow the cpu to do idle load balance */
 		if (!ecs_cpu_available(cpu, NULL))
 			continue;
@@ -834,12 +718,6 @@ int ems_find_new_ilb(struct cpumask *nohz_idle_cpus_mask)
 	}
 
 	return nr_cpu_ids;
-}
-
-void ems_arch_set_freq_scale(const struct cpumask *cpus, unsigned long freq,
-				unsigned long max, unsigned long *scale)
-{
-	et_arch_set_freq_scale(cpus, freq, max, scale);
 }
 
 static ssize_t show_sched_topology(struct device *dev,
@@ -879,29 +757,9 @@ static ssize_t show_sched_topology(struct device *dev,
 
 static DEVICE_ATTR(sched_topology, S_IRUGO, show_sched_topology, NULL);
 
-static ssize_t show_pe_list(struct device *dev,
-		struct device_attribute *attr, char *buf)
-{
-	int index, i;
-	int ret = 0;
-
-	for (index = 0; index < num_of_list; index++) {
-		struct pe_list *pl = &pe_list[index];
-
-		ret += snprintf(buf + ret, PAGE_SIZE - ret, "pe_list[%d]: ", index);
-		for (i = 0; i < pl->num_of_cpus; i++)
-			ret += snprintf(buf + ret, PAGE_SIZE - ret, "<%*pbl> ",
-					cpumask_pr_args(&pl->cpus[i]));
-		ret += snprintf(buf + ret, PAGE_SIZE - ret, "\n");
-	}
-
-	return ret;
-}
-
-static DEVICE_ATTR(pe_list, S_IRUGO, show_pe_list, NULL);
-DEFINE_PER_CPU(struct ems_rq_vendor_data, ems_runqueues);
-
 int busy_cpu_ratio = 150;
+
+DEFINE_PER_CPU(struct _rq_avd1, ems_runqueues);
 
 static int ems_probe(struct platform_device *pdev)
 {
@@ -912,30 +770,23 @@ static int ems_probe(struct platform_device *pdev)
 
 	cpumask_speed_init();
 	qjump_rq_list_init();
-	pe_list_init();
 
 	ems_kobj = &pdev->dev.kobj;
-
 	core_init(pdev->dev.of_node);
 	et_init(ems_kobj);
-	mlt_init(ems_kobj, pdev->dev.of_node);
+	mlt_init();
 	ntu_init(ems_kobj);
 	profile_sched_init(ems_kobj);
 	ontime_init(ems_kobj);
-	cpufreq_init();
+	fclamp_init();
 	ego_pre_init(ems_kobj);
 	freqboost_init();
 	frt_init(ems_kobj);
 	ecs_init(ems_kobj);
-	ecs_gov_stage_init(ems_kobj);
-	ecs_gov_dynamic_init(ems_kobj);
 	sysbusy_init(ems_kobj);
+	emstune_init(ems_kobj, pdev->dev.of_node);
+	stt_init(ems_kobj);
 	gsc_init(ems_kobj);
-	emstune_init(ems_kobj, pdev->dev.of_node, &pdev->dev);
-	fv_init(ems_kobj);
-	halo_governor_init(ems_kobj);
-	lb_init();
-	mhdvfs_init(ems_kobj);
 
 	ret = hook_init();
 	if (ret) {
@@ -947,9 +798,6 @@ static int ems_probe(struct platform_device *pdev)
 
 	if (sysfs_create_file(ems_kobj, &dev_attr_sched_topology.attr))
 		pr_warn("failed to create sched_topology\n");
-
-	if (sysfs_create_file(ems_kobj, &dev_attr_pe_list.attr))
-		pr_warn("failed to create pe_list\n");
 
 	if (sysfs_create_link(kernel_kobj, ems_kobj, "ems"))
 		pr_warn("failed to link ems\n");

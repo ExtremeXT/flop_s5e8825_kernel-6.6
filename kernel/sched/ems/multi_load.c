@@ -87,70 +87,34 @@ unsigned long ml_cpu_util(int cpu)
  */
 unsigned long ml_cpu_util_without(int cpu, struct task_struct *p)
 {
-	struct sched_avg *_avg = &cpu_rq(cpu)->cfs.avg;
-	unsigned long cpu_util, cpu_util_est;
+	struct cfs_rq *cfs_rq = &cpu_rq(cpu)->cfs;
+	unsigned int util = READ_ONCE(cfs_rq->avg.util_avg);
 
-	/* Calculate util avg */
-	cpu_util = READ_ONCE(_avg->util_avg);
-	if (cpu == task_cpu(p) && READ_ONCE(p->se.avg.last_update_time)) {
-		unsigned long task_util = ml_task_util(p);
+	/* Task has no contribution or is new */
+	if (cpu != task_cpu(p) || !READ_ONCE(p->se.avg.last_update_time))
+		return util;
 
-		task_util = max(task_util, (unsigned long)1);
-		lsub_positive(&cpu_util, task_util);
-	}
+	/* Discount task's util from CPU's util */
+	lsub_positive(&util, ml_task_util(p));
 
-	/* Calcuate util est */
-	cpu_util_est = READ_ONCE(_avg->util_est);
-	if (task_on_rq_queued(p) || current == p) {
-		unsigned long task_util_est = _ml_task_util_est(p);
-		task_util_est = max(task_util_est, (unsigned long)1);
-		lsub_positive(&cpu_util_est, task_util_est);
-	}
-
-	cpu_util = max(cpu_util, cpu_util_est);
-	return min_t(unsigned long, cpu_util, capacity_cpu_orig(cpu));
+	return min_t(unsigned long, util, capacity_cpu_orig(cpu));
 }
 
 /*
  * ml_cpu_util_with - cpu utilization with waking task
- *
- * When task is queued,
- * 1) task_cpu(p) == cpu
- *    => The contribution is already present on target cpu
- * 2) task_cpu(p) != cpu
- *    => The contribution is not present on target cpu
- *
- * When task is not queued,
- * 3) task_cpu(p) == cpu
- *    => The contribution is already applied to util_avg,
- *       but is not applied to util_est
- * 4) task_cpu(p) != cpu
- *    => The contribution is not present on target cpu
  */
 unsigned long ml_cpu_util_with(struct task_struct *p, int cpu)
 {
-	struct sched_avg *_avg = &cpu_rq(cpu)->cfs.avg;
-	unsigned long cpu_util, cpu_util_est;
+	struct cfs_rq *cfs_rq = &cpu_rq(cpu)->cfs;
+	unsigned long util = READ_ONCE(cfs_rq->avg.util_avg);
 
-	/* Calculate util avg */
-	cpu_util = READ_ONCE(_avg->util_avg);
-	if (cpu != task_cpu(p)) {
-		unsigned long task_util = ml_task_util(p);
+	/* Discount task's util from prev CPU's util */
+	if (cpu == task_cpu(p))
+		lsub_positive(&util, ml_task_util(p));
 
-		cpu_util += max(task_util, (unsigned long)1);
-	}
+	util += max(ml_task_util_est(p), (unsigned long)1);
 
-	/* Calcuate util est */
-	cpu_util_est = READ_ONCE(_avg->util_est);
-	if (task_cpu(p) != cpu || !task_on_rq_queued(p)) {
-		unsigned long task_util_est = _ml_task_util_est(p);
-
-		cpu_util_est += max(task_util_est, (unsigned long)1);
-	}
-
-	cpu_util = max(cpu_util, cpu_util_est);
-
-	return cpu_util;
+	return min(util, capacity_cpu_orig(cpu));
 }
 
 /*
@@ -206,345 +170,133 @@ void ntu_init(struct kobject *ems_kobj)
 /******************************************************************************
  *                             Multi load tracking                            *
  ******************************************************************************/
-struct mlt __percpu *pcpu_mlt;		/* active ratio tracking */
-static struct mlt __percpu *pcpu_mlt_cs;	/* c-state tracking */
+static struct mlt __percpu *pcpu_mlt;
 
-static inline int mlt_move_period(int period, int count)
+static inline void mlt_move_next_period(struct mlt *mlt)
 {
-	return (period + count + MLT_PERIOD_COUNT) % MLT_PERIOD_COUNT;
+	mlt->cur_period = (mlt->cur_period + 1) % MLT_PERIOD_COUNT;
 }
 
-enum track_type {
-	TRACK_TIME,
-	TRACK_IPC,
-	TRACK_MSPC,
-};
-
-static void mlt_update_periods(enum track_type type, struct mlt *mlt,
-				int cur_period, int count, int value)
+static void mlt_update_full_hist(struct track_data *td, int cur_period)
 {
-	int **periods;
 	int i;
 
-	switch (type) {
-	case TRACK_TIME:
-		periods = mlt->periods;
-		break;
-	case TRACK_IPC:
-		periods = mlt->uarch->ipc_periods;
-		break;
-	case TRACK_MSPC:
-		periods = mlt->uarch->mspc_periods;
-		break;
-	}
-
-	while (count--) {
-		cur_period = mlt_move_period(cur_period, 1);
-		for (i = 0; i < mlt->state_count; i++) {
-			if (i == mlt->state)
-				periods[i][cur_period] = value;
-			else
-				periods[i][cur_period] = 0;
-		}
+	for (i = 0; i < td->state_count; i++) {
+		if (i == td->state)
+			td->periods[i][cur_period] = SCHED_CAPACITY_SCALE;
+		else
+			td->periods[i][cur_period] = 0;
 	}
 }
 
-static void mlt_recent_elapsed(enum track_type type,
-				struct mlt *mlt, int cur_period)
+static void mlt_update_hist(struct track_data *td, int cur_period)
 {
 	int i;
-	int **periods;
-	int *recent;
-	u64 *recent_sum;
 
-	switch (type) {
-	case TRACK_TIME:
-		periods = mlt->periods;
-		recent = mlt->recent;
-		recent_sum = mlt->recent_sum;
-		break;
-	case TRACK_IPC:
-		periods = mlt->uarch->ipc_periods;
-		recent = mlt->uarch->ipc_recent;
-		recent_sum = mlt->uarch->inst_ret_sum;
-		break;
-	case TRACK_MSPC:
-		periods = mlt->uarch->mspc_periods;
-		recent = mlt->uarch->mspc_recent;
-		recent_sum = mlt->uarch->mem_stall_sum;
-		break;
-	}
-
-	for (i = 0; i < mlt->state_count; i++)
-		periods[i][cur_period] = recent[i];
-
-	memset(recent_sum, 0, sizeof(u64) * mlt->state_count);
-	memset(recent, 0, sizeof(int) * mlt->state_count);
+	for (i = 0; i < td->state_count; i++)
+		td->periods[i][cur_period] = td->recent[i];
 }
 
-static inline u64 mlt_contrib(u64 value, u64 contrib, u64 total)
+static void mlt_update_recent(struct track_data *td, u64 contrib)
 {
-	if (unlikely(!total))
-		return 0;
-
-	/* multiply by 1024 to minimize dropping decimal place */
-	return div64_u64(value * contrib << SCHED_CAPACITY_SHIFT, total);
-}
-
-static void mlt_update_recent(enum track_type type, struct mlt *mlt,
-				u64 contrib, u64 period_size)
-{
-	int state = mlt->state;
-	int *recent;
-	u64 *recent_sum;
+	int state = td->state;
 
 	if (state < 0)
 		return;
 
-	switch (type) {
-	case TRACK_TIME:
-		recent = mlt->recent;
-		recent_sum = mlt->recent_sum;
-		break;
-	case TRACK_IPC:
-		recent = mlt->uarch->ipc_recent;
-		recent_sum = mlt->uarch->inst_ret_sum;
-		break;
-	case TRACK_MSPC:
-		recent = mlt->uarch->mspc_recent;
-		recent_sum = mlt->uarch->mem_stall_sum;
-		break;
-	}
-
-	recent_sum[state] += contrib;
-	recent[state] = div64_u64(
-		recent_sum[state] << SCHED_CAPACITY_SHIFT, period_size);
+	td->recent_sum[state] += contrib;
+	td->recent[state] = div64_u64(
+		td->recent_sum[state] << SCHED_CAPACITY_SHIFT, MLT_PERIOD_SIZE);
 }
 
-static void __mlt_update(enum track_type type, struct mlt *mlt,
-				int period, int period_count, u64 contrib,
-				u64 remain, u64 period_size, u64 period_value)
+static void mlt_clear_and_update_recent(struct track_data *td, u64 contrib)
 {
+	memset(td->recent_sum, 0, sizeof(u64) * td->state_count);
+	memset(td->recent, 0, sizeof(int) * td->state_count);
+
+	mlt_update_recent(td, contrib);
+}
+
+void mlt_update(int cpu)
+{
+	struct mlt *mlt = per_cpu_ptr(pcpu_mlt, cpu);
+	u64 now = sched_clock();
+	u64 contrib, remain;
+	int period_count;
+
 	/*
-	 * [before]
-	 *           last_updated                                 now
-	 *                 ↓                                       ↓
-	 *                 |<---1,2--->|<-------3------->|<---4--->|
-	 * timeline --|----------------|-----------------|-----------------|-->
-	 *               recent period
-	 *
-	 * Update recent period first(1) and quit sequence if the recent
-	 * period has not elapsed, otherwise store recent period in the period
-	 * history(2). If more than 1 period has elapsed, fill in the elapsed
-	 * period with an appropriate value (running = 1024, idle = 0) and
-	 * store in the period history(3). And store remain time in new recent
-	 * period(4).
-	 *
-	 * [after]
-	 *                                                   last_updated
-	 *                                                         ↓
-	 *                                                         |
-	 * timeline --|----------------|-----------------|-----------------|-->
-	 *                                 last period      recent period
+	 * If now is in recent period, contributer is from last_updated to now.
+	 * Otherwise, it is from last_updated to period_end
+	 * and remaining active time will be reflected in the next step.
 	 */
+	contrib = min(now, mlt->period_start + MLT_PERIOD_SIZE);
+	contrib -= mlt->last_updated;
 
-	/* (1) update recent period */
-	mlt_update_recent(type, mlt, contrib, period_size);
+	/* 1. Apply time to recent period */
+	mlt_update_recent(&mlt->art, contrib);
+	mlt_update_recent(&mlt->cst, contrib);
 
+	/*
+	 * If now has passed recent period, calculate full periods and
+	 * reflect them.
+	 */
+	period_count = div64_u64_rem(now - mlt->period_start, MLT_PERIOD_SIZE, &remain);
 	if (period_count) {
-		int count = period_count;
+		unsigned int count = period_count - 1;
 
-		/* (2) store recent period to period history */
-		period = mlt_move_period(period, 1);
-		mlt_recent_elapsed(type, mlt, period);
-		count--;
+		mlt_move_next_period(mlt);
 
-		/* (3) update fully elapsed period */
-		count = min(count, MLT_PERIOD_COUNT);
-		mlt_update_periods(type, mlt, period, count, period_value);
+		/* 2. Save recent period to period history */
+		mlt_update_hist(&mlt->art, mlt->cur_period);
+		mlt_update_hist(&mlt->cst, mlt->cur_period);
 
-		/* (4) store remain time to recent period */
-		mlt_update_recent(type, mlt, remain, period_size);
-	}
-}
+		/* 3. Update fully elapsed period */
+		count = min_t(unsigned int, count, MLT_PERIOD_COUNT);
+		while (count--) {
+			mlt_move_next_period(mlt);
 
-static void mlt_update_uarch(struct mlt *mlt, int period,
-				int period_count, u64 contrib, u64 remain)
-{
-	struct uarch_data *ud = mlt->uarch;
-	u64 core_cycle, inst_ret, mem_stall;
-	u64 cc_delta, ir_delta, ms_delta, ipc = 0, mspc = 0;
-	u64 total_time;
-	int state = mlt->state;
+			mlt_update_full_hist(&mlt->art, mlt->cur_period);
+			mlt_update_full_hist(&mlt->cst, mlt->cur_period);
+		}
 
-	if (state < 0)
-		return;
-
-	core_cycle = amu_core_cycles();
-	inst_ret = amu_inst_ret();
-	mem_stall = amu_mem_stall();
-
-	cc_delta = core_cycle - ud->last_cycle;
-	ir_delta = inst_ret - ud->last_inst_ret;
-	ms_delta = mem_stall - ud->last_mem_stall;
-
-	if (likely(cc_delta)) {
-		ipc = div64_u64(ir_delta << SCHED_CAPACITY_SHIFT, cc_delta);
-		mspc = div64_u64(ms_delta << SCHED_CAPACITY_SHIFT, cc_delta);
+		/* 4. Apply remain time to recent period */
+		mlt_clear_and_update_recent(&mlt->art, remain);
+		mlt_clear_and_update_recent(&mlt->cst, remain);
 	}
 
-	total_time = contrib + period_count * MLT_PERIOD_SIZE + remain;
+	trace_mlt_update(mlt);
 
-	ud->cycle_sum[state] += mlt_contrib(cc_delta,
-						contrib, total_time);
-
-	__mlt_update(TRACK_IPC, mlt, period, period_count,
-			mlt_contrib(ir_delta, contrib, total_time),
-			mlt_contrib(ir_delta, remain, total_time),
-			ud->cycle_sum[state], ipc);
-
-	__mlt_update(TRACK_MSPC, mlt, period, period_count,
-			mlt_contrib(ms_delta, contrib, total_time),
-			mlt_contrib(ms_delta, remain, total_time),
-			ud->cycle_sum[state], mspc);
-
-	if (period_count) {
-		memset(ud->cycle_sum, 0, sizeof(u64) * mlt->state_count);
-		ud->cycle_sum[state] = mlt_contrib(cc_delta,
-							remain, total_time);
-	}
-
-	ud->last_cycle = core_cycle;
-	ud->last_inst_ret = inst_ret;
-	ud->last_mem_stall = mem_stall;
-}
-
-static void mlt_update(struct mlt *mlt, u64 now)
-{
-	u64 contrib = 0, remain = 0;
-	int period_count = 0;
-
-	if (likely(now > mlt->last_updated)) {
-		contrib = min(now, mlt->period_start + MLT_PERIOD_SIZE);
-		contrib -= mlt->last_updated;
-	}
-
-	if (likely(now > mlt->period_start)) {
-		period_count = div64_u64_rem(now - mlt->period_start,
-				MLT_PERIOD_SIZE, &remain);
-	}
-
-	__mlt_update(TRACK_TIME, mlt, mlt->cur_period, period_count,
-			contrib, remain, MLT_PERIOD_SIZE,
-			SCHED_CAPACITY_SCALE);
-
-	if (mlt->uarch)
-		mlt_update_uarch(mlt, mlt->cur_period,
-				period_count, contrib, remain);
-
-	mlt->cur_period = mlt_move_period(mlt->cur_period, period_count);
 	mlt->period_start += MLT_PERIOD_SIZE * period_count;
 	mlt->last_updated = now;
 }
 
-#define INACTIVE	(-1)
-static inline void mlt_set_state(struct mlt *mlt, int state)
-{
-	if (state == MLT_STATE_NOCHANGE)
-		return;
-
-	mlt->state = state;
-}
-
-static void mlt_update_cstate(int cpu, int next_cstate, u64 now)
-{
-	struct mlt *mlt = per_cpu_ptr(pcpu_mlt_cs, cpu);
-
-	mlt_update(mlt, now);
-	trace_mlt_update_cstate(mlt);
-
-	mlt_set_state(mlt, next_cstate);
-}
-
-static void mlt_update_cpu(int cpu, int next_cgroup, u64 now)
-{
-	struct mlt *mlt = per_cpu_ptr(pcpu_mlt, cpu);
-
-	mlt_update(mlt, now);
-
-	trace_mlt_update_cpu(mlt);
-	if (mlt->uarch) {
-		trace_mlt_update_cpu_ipc(mlt);
-		trace_mlt_update_cpu_mspc(mlt);
-	}
-
-	mlt_set_state(mlt, next_cgroup);
-}
-
-#define task_mlt(p)	(struct mlt *)(&TASK_AVD1_6(p))
-
-void mlt_update_task(struct task_struct *p, int next_state, u64 now)
-{
-	struct mlt *mlt = task_mlt(p);
-	int state = next_state ? 0 : INACTIVE;
-
-	if (unlikely(!mlt->state_count))
-		return;
-
-	mlt_update(mlt, now);
-	trace_mlt_update_task(p, mlt);
-
-	mlt_set_state(mlt, state);
-}
-
 void mlt_idle_enter(int cpu, int cstate)
 {
-	mlt_update_cstate(cpu, cstate, sched_clock());
+	mlt_update(cpu);
+	per_cpu_ptr(pcpu_mlt, cpu)->art.state = -1;
+	per_cpu_ptr(pcpu_mlt, cpu)->cst.state = cstate;
 }
 
 void mlt_idle_exit(int cpu)
 {
-	mlt_update_cstate(cpu, INACTIVE, sched_clock());
+	mlt_update(cpu);
+	per_cpu_ptr(pcpu_mlt, cpu)->art.state = 0;
+	per_cpu_ptr(pcpu_mlt, cpu)->cst.state = -1;
 }
 
-static void mlt_update_nr_run(struct rq *rq);
-void mlt_tick(struct rq *rq)
+void mlt_task_switch(int cpu, struct task_struct *next,
+				int state)
 {
-	u64 now = sched_clock();
+	mlt_update(cpu);
 
-	mlt_update_nr_run(rq);
-
-	mlt_update_cpu(cpu_of(rq), MLT_STATE_NOCHANGE, now);
-
-	if (get_sched_class(rq->curr) != EMS_SCHED_IDLE)
-		mlt_update_task(rq->curr, MLT_STATE_NOCHANGE, now);
-}
-
-void mlt_task_switch(int cpu, struct task_struct *prev,
-				struct task_struct *next)
-{
-	u64 now = sched_clock();
-	int cgroup;
-
-	if (get_sched_class(next) == EMS_SCHED_IDLE)
-		cgroup = INACTIVE;
-	else
-		cgroup = cpuctl_task_group_idx(next);
-
-	mlt_update_cpu(cpu, cgroup, now);
-
-	mlt_update_task(prev, 0, now);
-	mlt_update_task(next, 1, now);
-}
-
-void mlt_task_migration(struct task_struct *p, int new_cpu)
-{
-	struct mlt *mlt = task_mlt(p);
-
-	if (unlikely(!mlt->state_count))
+	/*
+	 * CPU In case of idle entry.
+	 * Since idle entry handler is going to handle mlt, do nothig in here.
+	 */
+	if (state == IDLE_START)
 		return;
 
-	mlt->cpu = new_cpu;
+	per_cpu_ptr(pcpu_mlt, cpu)->art.state = cpuctl_task_group_idx(next);
 }
 
 int mlt_cur_period(int cpu)
@@ -575,66 +327,15 @@ int mlt_period_with_delta(int idx, int delta)
 	return idx;
 }
 
-/* return task's ratio of current period */
-int mlt_task_cur_period(struct task_struct *p)
-{
-	struct mlt *mlt = task_mlt(p);
-	return mlt->cur_period;
-}
-
-int __mlt_get_recent(struct mlt *mlt)
-{
-	int i, value = 0;
-
-	for (i = 0; i < mlt->state_count; i++)
-		value += mlt->recent[i];
-	return value;
-}
-
-int __mlt_get_value(struct mlt *mlt, int target_period)
-{
-	int i, value = 0;
-
-	for (i = 0; i < mlt->state_count; i++)
-		value += mlt->periods[i][target_period];
-
-	return value;
-}
-
-/* return task's ratio of target_period */
-int mlt_task_value(struct task_struct *p, int target_period)
-{
-	struct mlt *mlt = task_mlt(p);
-	return __mlt_get_value(mlt, target_period);
-}
-
-int mlt_task_recent(struct task_struct *p)
-{
-	struct mlt *mlt = task_mlt(p);
-	return __mlt_get_recent(mlt);
-}
-
-/* return task's average ratio of all periods */
-int mlt_task_avg(struct task_struct *p)
-{
-	int i, value = 0;
-
-	for (i = 0; i < MLT_PERIOD_COUNT; i++)
-		value += mlt_task_value(p, i);
-
-	return (value * SCHED_CAPACITY_SCALE) / MLT_PERIOD_SUM;
-}
-
 int mlt_art_value(int cpu, int target_period)
 {
 	struct mlt *mlt = per_cpu_ptr(pcpu_mlt, cpu);
-	return __mlt_get_value(mlt, target_period);
-}
+	int i, value = 0;
 
-int mlt_art_recent(int cpu)
-{
-	struct mlt *mlt = per_cpu_ptr(pcpu_mlt, cpu);
-	return __mlt_get_recent(mlt);
+	for (i = 0; i < mlt->art.state_count; i++)
+		value += mlt->art.periods[i][target_period];
+
+	return value;
 }
 
 int mlt_art_last_value(int cpu)
@@ -642,339 +343,62 @@ int mlt_art_last_value(int cpu)
 	return mlt_art_value(cpu, per_cpu_ptr(pcpu_mlt, cpu)->cur_period);
 }
 
-u64 mlt_art_last_update_time(int cpu)
-{
-	struct mlt *mlt = per_cpu_ptr(pcpu_mlt, cpu);
-	return mlt->last_updated;
-}
-
 int mlt_art_cgroup_value(int cpu, int target_period, int cgroup)
 {
 	struct mlt *mlt = per_cpu_ptr(pcpu_mlt, cpu);
 
-	return mlt->periods[cgroup][target_period];
+	return mlt->art.periods[cgroup][target_period];
 }
 
 int mlt_cst_value(int cpu, int target_period, int cstate)
 {
-	struct mlt *mlt = per_cpu_ptr(pcpu_mlt_cs, cpu);
+	struct mlt *mlt = per_cpu_ptr(pcpu_mlt, cpu);
 
-	return mlt->periods[cstate][target_period];
+	return mlt->cst.periods[cstate][target_period];
 }
 
-static char *cg_name[] = {
-	"root",
-	"fg",
-	"bg",
-	"ta",
-	"rt",
-	"sy",
-	"syb",
-	"n-h",
-	"c-d",
-};
-
-/******************************************************************************
- *                           MULTI LOAD for NR_RUNNING			      *
- ******************************************************************************/
-#define NR_RUN_PERIOD		(4 * NSEC_PER_MSEC)
-
-static struct mlt_nr_run __percpu *mlt_nr_run;		/* nr_run tracking */
-
-int mlt_avg_nr_run(struct rq *rq)
-{
-	int cpu = cpu_of(rq);
-	struct mlt_nr_run *mnr = per_cpu_ptr(mlt_nr_run, cpu);
-	u64 now = sched_clock();
-
-	if ((mnr->last_ctrb_updated + MLT_IDLE_THR_TIME) < now)
-		return 0;
-
-	return mnr->avg_nr_run;
-}
-
-static void mlt_update_nr_run_ctrb(struct rq *rq)
-{
-	int cpu = cpu_of(rq);
-	struct mlt_nr_run *mnr = per_cpu_ptr(mlt_nr_run, cpu);
-	int nr_run = rq->nr_running * NR_RUN_UNIT;
-	u64 now = sched_clock();
-	s64 delta;
-
-	if (unlikely(now < mnr->last_ctrb_updated))
-		return;
-
-	delta = now - mnr->last_ctrb_updated;
-
-	mnr->nr_run_ctrb += (nr_run * delta);
-	mnr->accomulate_time += delta;
-	mnr->last_ctrb_updated = now;
-}
-
-static void mlt_update_nr_run(struct rq *rq)
-{
-	int cpu = cpu_of(rq);
-	struct mlt_nr_run *mnr = per_cpu_ptr(mlt_nr_run, cpu);
-
-	mlt_update_nr_run_ctrb(rq);
-
-	mnr->avg_nr_run = mnr->nr_run_ctrb / mnr->accomulate_time;
-
-	trace_mlt_nr_run_update(cpu, mnr->accomulate_time, mnr->nr_run_ctrb,
-				rq->nr_running, mnr->avg_nr_run);
-
-	mnr->nr_run_ctrb = 0;
-	mnr->accomulate_time = 0;
-}
-
-/* It will be called before increase nr_run */
-void mlt_enqueue_task(struct rq *rq)
-{
-	mlt_update_nr_run_ctrb(rq);
-}
-
-/* It will be called before decrease nr_run */
-void mlt_dequeue_task(struct rq *rq)
-{
-	mlt_update_nr_run_ctrb(rq);
-}
-
-int init_mlt_nr_run(void)
-{
-	int cpu;
-
-	mlt_nr_run = alloc_percpu(struct mlt_nr_run);
-	if (!mlt_nr_run) {
-		pr_err("failed to allocate mlt_nr_run\n");
-		return -ENOMEM;
-	}
-
-	for_each_possible_cpu(cpu) {
-		struct mlt_nr_run *mnr = per_cpu_ptr(mlt_nr_run, cpu);
-		raw_spin_lock_init(&mnr->lock);
-	}
-
-	return 0;
-}
-
-#define MSG_SIZE 9216
-static ssize_t multi_load_read(struct file *file, struct kobject *kobj,
-		struct bin_attribute *attr, char *buf,
-		loff_t offset, size_t size)
-{
-	char *msg = kcalloc(MSG_SIZE, sizeof(char), GFP_KERNEL);
-	ssize_t msg_size, count = 0;
-	int cpu;
-
-	for_each_possible_cpu(cpu) {
-		struct mlt *mlt = per_cpu_ptr(pcpu_mlt, cpu);
-		int group;
-
-		count += sprintf(msg + count, "   CPU%d |   Recent |   Latest                     "
-				"                             Oldest\n", cpu);
-		count += sprintf(msg + count, "---------------------------------------------------"
-				"-----------------------------------\n");
-
-		for (group = 0; group < mlt->state_count; group++) {
-			int p, c;
-
-			if (group == mlt->state)
-				count += sprintf(msg + count, ">> ");
-			else
-				count += sprintf(msg + count, "   ");
-			count += sprintf(msg + count, "%4s | ",  cg_name[group]);
-
-			count += sprintf(msg + count, "%8d | ", mlt->recent[group]);
-
-			for (c = 0; c < MLT_PERIOD_COUNT; c++) {
-				p = mlt_move_period(mlt->cur_period, -c);
-				count += sprintf(msg + count, "%8d", mlt->periods[group][p]);
-			}
-			count += sprintf(msg + count, "\n");
-		}
-		count += sprintf(msg + count, "\n");
-	}
-
-	msg_size = min_t(ssize_t, count, MSG_SIZE);
-	msg_size = memory_read_from_buffer(buf, size, &offset, msg, msg_size);
-
-	kfree(msg);
-
-	return msg_size;
-}
-BIN_ATTR_RO(multi_load, 0);
-
-static int mlt_uarch_data_free(struct uarch_data *ud, int state_count)
+static int mlt_alloc_and_init(struct track_data *td, int state_count)
 {
 	int i;
 
-	if (ud->ipc_periods)
-		for (i = 0; i < state_count; i++)
-			kfree(ud->ipc_periods[i]);
-	if (ud->mspc_periods)
-		for (i = 0; i < state_count; i++)
-			kfree(ud->mspc_periods[i]);
-	kfree(ud->ipc_periods);
-	kfree(ud->mspc_periods);
-	kfree(ud->ipc_recent);
-	kfree(ud->mspc_recent);
-	kfree(ud->cycle_sum);
-	kfree(ud->inst_ret_sum);
-	kfree(ud->mem_stall_sum);
-	kfree(ud);
-
-	return -ENOMEM;
-}
-
-static int mlt_uarch_data_init(struct mlt *mlt)
-{
-	struct uarch_data *ud;
-	int i, state_count = mlt->state_count;
-
-	ud = kzalloc(sizeof(struct uarch_data), GFP_KERNEL);
-	if (!ud)
-		return -ENOMEM;
-
-	ud->ipc_periods = kcalloc(state_count, sizeof(int *), GFP_KERNEL);
-	if (!ud->ipc_periods)
-		return mlt_uarch_data_free(ud, state_count);
-
-	ud->mspc_periods = kcalloc(state_count, sizeof(int *), GFP_KERNEL);
-	if (!ud->mspc_periods)
-		return mlt_uarch_data_free(ud, state_count);
-
-	for (i = 0; i < state_count; i++) {
-		ud->ipc_periods[i] = kcalloc(MLT_PERIOD_COUNT, sizeof(int), GFP_KERNEL);
-		if (!ud->ipc_periods[i])
-			return mlt_uarch_data_free(ud, state_count);
-
-		ud->mspc_periods[i] = kcalloc(MLT_PERIOD_COUNT, sizeof(int), GFP_KERNEL);
-		if (!ud->mspc_periods[i])
-			return mlt_uarch_data_free(ud, state_count);
-	}
-
-	ud->ipc_recent = kcalloc(state_count, sizeof(u64), GFP_KERNEL);
-	if (!ud->ipc_recent)
-		return mlt_uarch_data_free(ud, state_count);
-
-	ud->mspc_recent = kcalloc(state_count, sizeof(u64), GFP_KERNEL);
-	if (!ud->mspc_recent)
-		return mlt_uarch_data_free(ud, state_count);
-
-	ud->cycle_sum = kcalloc(state_count, sizeof(u64), GFP_KERNEL);
-	if (!ud->cycle_sum)
-		return mlt_uarch_data_free(ud, state_count);
-
-	ud->inst_ret_sum = kcalloc(state_count, sizeof(u64), GFP_KERNEL);
-	if (!ud->inst_ret_sum)
-		return mlt_uarch_data_free(ud, state_count);
-
-	ud->mem_stall_sum = kcalloc(state_count, sizeof(u64), GFP_KERNEL);
-	if (!ud->mem_stall_sum)
-		return mlt_uarch_data_free(ud, state_count);
-
-	mlt->uarch = ud;
-
-	return 0;
-}
-
-static int mlt_alloc_and_init(struct mlt *mlt, int cpu,
-				int state_count, u64 now, bool uarch)
-{
-	int i;
-
-	mlt->cpu = cpu;
-	mlt->cur_period = 0;
-	mlt->period_start = now;
-	mlt->last_updated = now;
-	mlt->state = -1;
-	mlt->state_count = state_count;
-
-	mlt->periods = kcalloc(state_count, sizeof(int *), GFP_KERNEL);
-	if (!mlt->periods)
+	td->periods = kcalloc(state_count, sizeof(int *), GFP_KERNEL);
+	if (!td->periods)
 		return -ENOMEM;
 
 	for (i = 0; i < state_count; i++) {
-		mlt->periods[i] = kcalloc(MLT_PERIOD_COUNT,
+		td->periods[i] = kcalloc(MLT_PERIOD_COUNT,
 					sizeof(int), GFP_KERNEL);
-		if (!mlt->periods[i])
+		if (!td->periods[i])
 			goto fail_alloc;
 	}
 
-	mlt->recent = kcalloc(state_count, sizeof(int), GFP_KERNEL);
-	if (!mlt->recent)
+	td->recent_sum = kcalloc(state_count, sizeof(u64), GFP_KERNEL);
+	if (!td->recent_sum)
 		goto fail_alloc;
 
-	mlt->recent_sum = kcalloc(state_count, sizeof(u64), GFP_KERNEL);
-	if (!mlt->recent_sum)
+	td->recent = kcalloc(state_count, sizeof(int), GFP_KERNEL);
+	if (!td->recent)
 		goto fail_alloc;
 
-	if (uarch) {
-		if (mlt_uarch_data_init(mlt))
-			goto fail_alloc;
-	} else
-		mlt->uarch = NULL;
+	td->state = -1;
+	td->state_count = state_count;
 
 	return 0;
 
 fail_alloc:
 	for (i = 0; i < state_count; i++)
-		kfree(mlt->periods[i]);
-	kfree(mlt->periods);
-	kfree(mlt->recent);
-	kfree(mlt->recent_sum);
+		kfree(td->periods[i]);
+	kfree(td->periods);
+	kfree(td->recent_sum);
+	kfree(td->recent);
 
 	return -ENOMEM;
 }
 
-static bool uarch_supported;
-void mlt_task_init(struct task_struct *p)
-{
-	struct mlt *mlt = task_mlt(p);
-	struct mlt *mlt_cpu;
-	int *pos = (int *)mlt;
-
-	memset(mlt, 0, MLT_TASK_SIZE);
-	mlt_cpu = per_cpu_ptr(pcpu_mlt, task_cpu(p));
-
-	mlt->cpu = mlt_cpu->cpu;
-	mlt->cur_period = mlt_cpu->cur_period;
-	mlt->period_start = mlt_cpu->period_start;
-	mlt->last_updated = mlt_cpu->last_updated;
-	mlt->state = -1;
-	mlt->state_count = 1;
-
-	pos += (sizeof(struct mlt) / sizeof(int));
-
-	mlt->periods			= (int **)pos;
-	mlt->periods[0]			= pos + 2;
-	mlt->recent			= pos + 2 + MLT_PERIOD_COUNT;
-	mlt->recent_sum			= (u64 *)(pos + 4 + MLT_PERIOD_COUNT);
-
-	if (!uarch_supported)
-		return;
-
-	mlt->uarch			= (struct uarch_data *)(pos + 6 + MLT_PERIOD_COUNT);
-
-	pos = pos + 6 + MLT_PERIOD_COUNT;
-	pos += (sizeof(struct uarch_data) / sizeof(int));
-
-	mlt->uarch->ipc_periods		= (int **)pos;
-	mlt->uarch->ipc_periods[0]	= pos + 2;
-	mlt->uarch->mspc_periods	= (int **)(pos + 2 + MLT_PERIOD_COUNT);
-	mlt->uarch->mspc_periods[0]	= pos + 4 + MLT_PERIOD_COUNT;
-	mlt->uarch->ipc_recent		= pos + 4 + (MLT_PERIOD_COUNT * 2);
-	mlt->uarch->mspc_recent		= pos + 6 + (MLT_PERIOD_COUNT * 2);
-	mlt->uarch->cycle_sum		= (u64 *)(pos + 8 + (MLT_PERIOD_COUNT * 2));
-	mlt->uarch->inst_ret_sum	= (u64 *)(pos + 10 + (MLT_PERIOD_COUNT * 2));
-	mlt->uarch->mem_stall_sum	= (u64 *)(pos + 12 + (MLT_PERIOD_COUNT * 2));
-}
-
-int mlt_init(struct kobject *ems_kobj, struct device_node *dn)
+int mlt_init(void)
 {
 	int cpu;
 	u64 now;
-	struct task_struct *p;
 
 	pcpu_mlt = alloc_percpu(struct mlt);
 	if (!pcpu_mlt) {
@@ -982,39 +406,19 @@ int mlt_init(struct kobject *ems_kobj, struct device_node *dn)
 		return -ENOMEM;
 	}
 
-	pcpu_mlt_cs = alloc_percpu(struct mlt);
-	if (!pcpu_mlt_cs) {
-		pr_err("failed to allocate mlt for c-state\n");
-		return -ENOMEM;
-	}
-
-	if (of_property_read_bool(dn, "uarch-mlt"))
-		uarch_supported = true;
-
 	now = sched_clock();
 	for_each_possible_cpu(cpu) {
 		struct mlt *mlt = per_cpu_ptr(pcpu_mlt, cpu);
-		struct mlt *mlt_cs = per_cpu_ptr(pcpu_mlt_cs, cpu);
 
-		mlt_alloc_and_init(mlt, cpu, CGROUP_COUNT, now, uarch_supported);
-		mlt_alloc_and_init(mlt_cs, cpu, CSTATE_MAX, now, false);
+		/* Set by default value */
+		mlt->cpu = cpu;
+		mlt->cur_period = 0;
+		mlt->period_start = now;
+		mlt->last_updated = now;
+
+		mlt_alloc_and_init(&mlt->art, CGROUP_COUNT);
+		mlt_alloc_and_init(&mlt->cst, CSTATE_MAX);
 	}
-
-	rcu_read_lock();
-	list_for_each_entry_rcu(p, &init_task.tasks, tasks) {
-		get_task_struct(p);
-		mlt_task_init(p);
-		put_task_struct(p);
-	}
-	rcu_read_unlock();
-
-	if (init_mlt_nr_run()) {
-		pr_err("failed to init mlt avg_nr_run\n");
-		return -ENOMEM;
-	}
-
-	if (sysfs_create_bin_file(ems_kobj, &bin_attr_multi_load))
-		pr_warn("failed to create multi_load\n");
 
 	return 0;
 }

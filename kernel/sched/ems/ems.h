@@ -11,12 +11,13 @@
  * GNU General Public License for more details.
  */
 
-#include <linux/ems.h>
-#include <linux/sched/clock.h>
-#include <linux/sched/cputime.h>
-#include "../kernel/sched/sched.h"
+#ifndef _KERNEL_SCHED_EMS_H
+#define _KERNEL_SCHED_EMS_H
 
-#include "../../../drivers/android/binder_internal.h"
+#include <linux/ems.h>
+
+#include <kernel/sched/sched.h>
+#include <linux/platform_device.h>
 
 enum task_cgroup {
 	CGROUP_ROOT,
@@ -44,93 +45,34 @@ enum task_cgroup {
 #define VENDOR_NR_CPUS		CONFIG_VENDOR_NR_CPUS
 
 /* maximum count of tracking tasks in runqueue */
-#define TRACK_TASK_COUNT	10
+#define TRACK_TASK_COUNT	5
 
-#ifndef WF_ANDROID_VENDOR
-#define WF_ANDROID_VENDOR	0
-#endif
-
-struct ems_rq_vendor_data {
-    u64 data[16];
+struct _rq_avd1 {
+	struct list_head qjump_list;
 };
-extern DEFINE_PER_CPU(struct ems_rq_vendor_data, ems_runqueues);
 
-/*
- * Android vendor data in use
- *
- * rq
- *  - index 0, 1 of data are used by TEX queue jump
- *  - index    6 of data are used by NR_MISFIT
- *  - index    7 of data are used by MIGRATED
- *  - index    8 of data are used by CLUSTER_INDEX
- *
- * task
- *  - index 1     of android_vendor_data1  is used by fallback rq
- *  - index 2     of android_vendor_data1  is used by process flag
- *  - index 3~5   of android_vendor_data1 are used by TEX queue jump
- *  - index 6~45  of android_vendor_data1 are used by MLT
- *  - index 46    of android_vendor_data1  is used by MISFIT
- */
-#define RQ_AVD1_0(rq)     		(per_cpu(ems_runqueues, cpu_of(rq)).data[0])
-#define RQ_AVD1_1(rq)     		(per_cpu(ems_runqueues, cpu_of(rq)).data[1])
-#define RQ_AVD1_5(rq)     		(per_cpu(ems_runqueues, cpu_of(rq)).data[5])
-#define RQ_AVD1_6(rq)     		(per_cpu(ems_runqueues, cpu_of(rq)).data[6])
-#define RQ_AVD1_7(rq)     		(per_cpu(ems_runqueues, cpu_of(rq)).data[7])
-#define RQ_AVD1_8(rq)     		(per_cpu(ems_runqueues, cpu_of(rq)).data[8])
-#define RQ_AVD1_9(rq)     		(per_cpu(ems_runqueues, cpu_of(rq)).data[9])
-#define TASK_AVD1_1(task)		(task->android_vendor_data1[1])
-#define TASK_AVD1_2(task)		(task->android_vendor_data1[2])
-#define TASK_AVD1_3(task)		(task->android_vendor_data1[3])
-#define TASK_AVD1_4(task)		(task->android_vendor_data1[4])
-#define TASK_AVD1_5(task)		(task->android_vendor_data1[5])
-#define TASK_AVD1_6(task)		(task->android_vendor_data1[6])
-#define TASK_AVD1_46(task)		(task->android_vendor_data1[46])
-#define TASK_AVD1_50(task)		(task->android_vendor_data1[50])
-#define TASK_AVD1_51(task)		(task->android_vendor_data1[51])
-#define TASK_AVD1_52(task)		(task->android_vendor_data1[52])
-#define TASK_AVD1_53(task)		(task->android_vendor_data1[53])
-#define TASK_AVD1_54(task)		(task->android_vendor_data1[54])
-#define TASK_AVD1_55(task)		(task->android_vendor_data1[55])
-#define TASK_AVD1_56(task)		(task->android_vendor_data1[56])
-#define TASK_AVD1_57(task)		(task->android_vendor_data1[57])
+extern DEFINE_PER_CPU(struct _rq_avd1, ems_runqueues);
+
+#define cpu_rq_avd(cpu)			(&per_cpu(ems_runqueues, (cpu)))
+#define rq_avd(rq)			(cpu_rq_avd(rq->cpu))
 
 /* support flag-handling for EMS */
-#define EMS_PF_GET(task)		TASK_AVD1_2(task)
-#define EMS_PF_SET(task, value)		(TASK_AVD1_2(task) |= (value))
-#define EMS_PF_CLEAR(task, value)	(TASK_AVD1_2(task) &= ~(value))
+#define EMS_PF_GET(task)		(task->android_vendor_data1[2])
+#define EMS_PF_SET(task, value)		(task->android_vendor_data1[2] |= (value))
+#define EMS_PF_CLEAR(task, value)	(task->android_vendor_data1[2] &= ~(value))
 
 #define EMS_PF_MULLIGAN			0x00000001	/* I'm given a mulligan */
 #define EMS_PF_RUNNABLE_BUSY		0x00000002	/* Picked from runnable busy cpu */
-
 /*
  * Vendor data handling for TEX queue jump
  *
  * rq  's android_vendor_data1 indices 0, 1    are used
  * task's android_vendor_data1 indices 3, 4, 5 are used
  */
-#define ems_qjump_list(rq)		((struct list_head *)&(RQ_AVD1_0(rq)))
-#define ems_qjump_node(task)		((struct list_head *)&(TASK_AVD1_3(task)))
-#define ems_tex_level(task)		(TASK_AVD1_5(task))
-#define ems_tex_last_update(task)	(TASK_AVD1_50(task))
-#define ems_tex_runtime(task)		(TASK_AVD1_51(task))
-#define ems_tex_chances(task)		(TASK_AVD1_52(task))
-#define ems_boosted_tex(task)		(TASK_AVD1_53(task))
-#define ems_binder_task(task)		(TASK_AVD1_54(task))
-#define ems_render(task)		(TASK_AVD1_56(task))
-#define ems_somac_dequeued(rq)		(RQ_AVD1_5(rq))
-#define ems_task_misfited(task)		(TASK_AVD1_46(task))
-#define ems_rq_nr_misfited(rq)		(RQ_AVD1_6(rq))
-#define ems_rq_migrated(rq)		(RQ_AVD1_7(rq))
-#define ems_rq_cluster_idx(rq)		(RQ_AVD1_8(rq))
-#define ems_prio_tex(task)			(TASK_AVD1_55(task))
-#define ems_rq_nr_prio_tex(rq)		(RQ_AVD1_9(rq))
-#define ems_last_waked(task)		(TASK_AVD1_57(task))
 
-#define ems_qjump_list_entry(list)	({						\
-	void *__mptr = (void *)(list);						\
-	(struct task_struct *)(__mptr -							\
-				offsetof(struct task_struct, android_vendor_data1[3]));	\
-})
+#define ems_qjump_list(rq)		((struct list_head *)&(rq_avd(rq)->qjump_list))
+#define ems_qjump_node(task)		((struct list_head *)&(task->android_vendor_data1[3]))
+#define ems_qjump_queued(task)		(task->android_vendor_data1[5])
 
 #define ems_qjump_first_entry(list)	({						\
 	void *__mptr = (void *)(list->next);						\
@@ -147,19 +89,9 @@ struct tp_env {
 	int sched_policy;
 	int cl_sync;
 	int sync;
-	int prev_cpu;
-
-	int task_class;
-	int init_index;
-	int end_index;
-	unsigned long base_cap;
-
-	int reason_of_selection;
 
 	struct cpumask cpus_allowed;
 	struct cpumask fit_cpus;
-	struct cpumask overcap_cpus;
-	struct cpumask migrating_cpus;
 
 	unsigned long weight[VENDOR_NR_CPUS];	/* efficiency weight */
 
@@ -175,24 +107,29 @@ struct tp_env {
 		unsigned long rt_util;
 		unsigned long dl_util;
 		unsigned long nr_running;
-		unsigned long target_util_wo;
-		unsigned long target_util_with;
 		int idle;
 	} cpu_stat[VENDOR_NR_CPUS];
+
+	int idle_cpu_count;
 };
 
 /* cpu selection domain */
 struct cs_domain {
 	struct list_head list;
 	struct cpumask cpus;
+	unsigned long next_freq;
+	unsigned long next_volt;
+	int apply_sp;
 };
 
 /* core */
 enum {
-	NON_IDLE = 0,
-	IDLE_C1,
-	IDLE_C2,
+	RUNNING = 0,
+	IDLE_START,
+	IDLE_END,
 };
+
+extern char *task_cgroup_name[];
 
 extern int ems_select_task_rq_fair(struct task_struct *p,
 		int prev_cpu, int sd_flag, int wake_flag);
@@ -201,114 +138,73 @@ extern int __ems_select_task_rq_fair(struct task_struct *p, int prev_cpu,
 extern int ems_select_task_rq_rt(struct task_struct *p,
 		int prev_cpu, int sd_flag, int wake_flag);
 extern int ems_select_fallback_rq(struct task_struct *p, int target_cpu);
-extern void ems_tick_entry(struct rq *rq);
 extern void ems_tick(struct rq *rq);
+extern int ems_can_migrate_task(struct task_struct *p, int dst_cpu);
 extern void ems_enqueue_task(struct rq *rq, struct task_struct *p, int flags);
 extern void ems_dequeue_task(struct rq *rq, struct task_struct *p, int flags);
 extern void ems_replace_next_task_fair(struct rq *rq, struct task_struct **p_ptr,
 				       struct sched_entity **se_ptr, bool *repick,
 				       bool simple, struct task_struct *prev);
-extern void ems_cpu_cgroup_can_attach(struct cgroup_taskset *tset, int can_attach);
+extern void ems_cpu_cgroup_attach(struct cgroup_taskset *tset);
 extern int ems_load_balance(struct rq *rq);
 extern void ems_post_init_entity_util_avg(struct sched_entity *se);
 extern int ems_find_new_ilb(struct cpumask *nohz_idle_cpus_mask);
-extern void ems_sched_fork_init(struct task_struct *p);
 extern void ems_idle_enter(int cpu, int *state);
 extern void ems_idle_exit(int cpu, int state);
 extern void ems_schedule(struct task_struct *prev, struct task_struct *next, struct rq *rq);
-extern void ems_set_task_cpu(struct task_struct *p, unsigned int new_cpu);
-extern void ems_check_preempt_wakeup(struct rq *rq, struct task_struct *p,
-		bool *preempt, bool *ignore);
-extern void ems_do_sched_yield(struct rq *rq);
 
 extern int core_init(struct device_node *ems_dn);
 extern int hook_init(void);
 
 int find_cpus_allowed(struct tp_env *env);
 
-/* List of process element */
-struct pe_list {
-	struct cpumask *cpus;
-	int num_of_cpus;
-};
-
-extern struct pe_list *get_pe_list(int index);
-extern int get_pe_list_size(void);
-
 /* cpus binding */
 const struct cpumask *cpus_binding_mask(struct task_struct *p);
 
 /* energy table */
 struct energy_state {
-	unsigned long capacity;
-	unsigned long util;
-	unsigned long weight;
 	unsigned long frequency;
+	unsigned long capacity;
 	unsigned long voltage;
 	unsigned long dynamic_power;
 	unsigned long static_power;
-	int idle;
-	int temperature;
-};
-
-struct energy_backup {
-	unsigned long frequency;
-	unsigned long voltage;
-	unsigned long energy;
 };
 
 extern int et_init(struct kobject *ems_kobj);
 extern void et_init_table(struct cpufreq_policy *policy);
-extern unsigned int et_cur_freq_idx(int cpu);
-extern unsigned long et_cur_cap(int cpu);
 extern unsigned long et_max_cap(int cpu);
 extern unsigned long et_max_dpower(int cpu);
 extern unsigned long et_min_dpower(int cpu);
+extern unsigned long et_cap_to_freq(int cpu, unsigned long cap);
 extern unsigned long et_freq_to_cap(int cpu, unsigned long freq);
 extern unsigned long et_freq_to_dpower(int cpu, unsigned long freq);
-extern unsigned long et_freq_to_spower(int cpu, unsigned long freq);
 extern unsigned long et_dpower_to_cap(int cpu, unsigned long power);
+extern unsigned int et_freq_to_volt(int cpu, unsigned int freq);
+extern int et_get_orig_state_with_freq(int cpu, unsigned long freq, struct energy_state *state);
+extern int et_get_state_with_freq(int cpu, unsigned long freq,
+					struct energy_state *state, int dis_buck_share);
 extern void et_update_freq(int cpu, unsigned long freq);
-extern void et_get_orig_state(int cpu, unsigned long freq, struct energy_state *state);
-extern void et_fill_energy_state(struct tp_env *env, struct cpumask *cpus,
-		struct energy_state *states, unsigned long capacity, int dsu_cpu);
-extern unsigned long et_compute_cpu_energy(const struct cpumask *cpus,
-		struct energy_state *states);
-extern unsigned long et_compute_system_energy(const struct list_head *csd_head,
-		struct energy_state *states, int target_cpu, struct energy_backup *backup);
-extern void et_arch_set_freq_scale(const struct cpumask *cpus, unsigned long freq,
-					unsigned long max, unsigned long *scale);
+extern unsigned long et_compute_energy(const struct cpumask *cpus, int target_cpu, unsigned long freq,
+					unsigned long *utils, unsigned long *weights, int apply_sp);
+extern unsigned long et_compute_cpu_energy(int cpu, unsigned long freq,
+					unsigned long util, unsigned long weight);
+extern unsigned long et_compute_system_energy(struct list_head *csd_head,
+					unsigned long *utils, unsigned long *weights,
+					int target_cpu);
 
 /* multi load */
-extern struct mlt __percpu *pcpu_mlt;		/* active ratio tracking */
-
-#define NR_RUN_UNIT		100
-#define NR_RUN_ROUNDS_UNIT	50
-#define NR_RUN_UP_UNIT	99
-extern int mlt_avg_nr_run(struct rq *rq);
-extern void mlt_enqueue_task(struct rq *rq);
-extern void mlt_dequeue_task(struct rq *rq);
-extern void mlt_update_task(struct task_struct *p, int next_state, u64 now);
+extern void mlt_update(int cpu);
 extern void mlt_idle_enter(int cpu, int cstate);
 extern void mlt_idle_exit(int cpu);
-extern void mlt_tick(struct rq *rq);
-extern void mlt_task_switch(int cpu, struct task_struct *prev, struct task_struct *next);
-extern void mlt_task_migration(struct task_struct *p, int new_cpu);
+extern void mlt_task_switch(int cpu, struct task_struct *next, int state);
 extern int mlt_cur_period(int cpu);
 extern int mlt_prev_period(int period);
 extern int mlt_period_with_delta(int idx, int delta);
 extern int mlt_art_value(int cpu, int idx);
-extern int mlt_art_recent(int cpu);
 extern int mlt_art_last_value(int cpu);
 extern int mlt_art_cgroup_value(int cpu, int idx, int cgroup);
 extern int mlt_cst_value(int cpu, int idx, int cstate);
-extern u64 mlt_art_last_update_time(int cpu);
-extern void mlt_task_init(struct task_struct *p);
-extern int mlt_task_value(struct task_struct *p, int idx);
-extern int mlt_task_recent(struct task_struct *p);
-extern int mlt_task_avg(struct task_struct *p);
-extern int mlt_task_cur_period(struct task_struct *p);
-extern int mlt_init(struct kobject *ems_kobj, struct device_node *dn);
+extern int mlt_init(void);
 extern void ntu_apply(struct sched_entity *se);
 extern void ntu_init(struct kobject *ems_kobj);
 extern unsigned long ml_task_util(struct task_struct *p);
@@ -320,11 +216,17 @@ extern unsigned long ml_cpu_util_without(int cpu, struct task_struct *p);
 extern unsigned long ml_cpu_load_avg(int cpu);
 
 #define MLT_PERIOD_SIZE		(4 * NSEC_PER_MSEC)
-#define MLT_PERIOD_COUNT	8
-#define MLT_PERIOD_SUM		(MLT_PERIOD_COUNT * SCHED_CAPACITY_SCALE)
-#define MLT_STATE_NOCHANGE	0xBABE
-#define MLT_TASK_SIZE		(sizeof(u64) * 39)
-#define MLT_IDLE_THR_TIME	(8 * NSEC_PER_MSEC)
+#define MLT_PERIOD_COUNT	40
+
+/* Active Ratio Tracking */
+struct track_data {
+	int     **periods;
+	u64	*recent_sum;
+	int     *recent;
+
+	int	state;
+	int	state_count;
+};
 
 enum {
 	CLKOFF = 0,
@@ -332,45 +234,29 @@ enum {
 	CSTATE_MAX,
 };
 
-struct uarch_data {
-	u64		last_cycle;
-	u64		last_inst_ret;
-	u64		last_mem_stall;
-
-	int		**ipc_periods;
-	int		**mspc_periods;
-	int		*ipc_recent;
-	int		*mspc_recent;
-	u64		*cycle_sum;
-	u64		*inst_ret_sum;
-	u64		*mem_stall_sum;
-};
-
 struct mlt {
-	int		cpu;
+	int			cpu;
+	u64			period_start;
+	u64			last_updated;
 
-	int		cur_period;
-	u64		period_start;
-	u64		last_updated;
+	int			cur_period;
 
-	int		state;
-	int		state_count;
-
-	int		**periods;
-	int		*recent;
-	u64		*recent_sum;
-
-	struct uarch_data *uarch;
+	struct track_data	art;	/* Active Ratio Tracking */
+	struct track_data	cst;	/* C-State Tracking */
 };
 
-struct mlt_nr_run {
-	int		avg_nr_run;
-	u64		accomulate_time;
-	u64		nr_run_ctrb;
-	u64		last_ctrb_updated;
+/* efficiency cpu selection */
+extern int find_best_cpu(struct tp_env *env);
 
-	raw_spinlock_t	lock;
-};
+/*
+ * state
+ */
+extern int stt_init(struct kobject *ems_kobj);
+extern int stt_cluster_state(int cpu);
+extern int stt_heavy_tsk_boost(int cpu);
+extern void stt_update(struct rq *rq, struct task_struct *p);
+extern void stt_enqueue_task(struct rq *rq, struct task_struct *p);
+extern void stt_dequeue_task(struct rq *rq, struct task_struct *p);
 
 /* ontime migration */
 struct ontime_dom {
@@ -390,20 +276,6 @@ extern void ontime_select_fit_cpus(struct task_struct *p, struct cpumask *fit_cp
 extern void ontime_migration(void);
 
 /* cpufreq */
-struct cpufreq_hook_data {
-	int (*func_get_next_cap)(struct tp_env *env, struct cpumask *cpus, int dst_cpu);
-	int (*func_need_slack_timer)(void);
-};
-
-extern void cpufreq_register_hook(int cpu, int (*func_get_next_cap)(struct tp_env *env,
-			struct cpumask *cpus, int dst_cpu),
-		int (*func_need_slack_timer)(void));
-extern void cpufreq_unregister_hook(int cpu);
-extern int cpufreq_init(void);
-
-extern int cpufreq_get_next_cap(struct tp_env *env, struct cpumask *cpus, int dst_cpu);
-extern void slack_timer_cpufreq(int cpu, bool idle_start, bool idle_end);
-
 struct fclamp_data {
 	int freq;
 	int target_period;
@@ -411,45 +283,37 @@ struct fclamp_data {
 	int type;
 };
 
+extern int cpufreq_get_next_cap(struct tp_env *env, struct cpumask *cpus, int dst_cpu, bool apply_clamp);
+extern void cpufreq_register_hook(int (*fn)(struct tp_env *env, struct cpumask *cpus, int dst_cpu, bool clamp));
+extern void cpufreq_unregister_hook(void);
 extern unsigned int fclamp_apply(struct cpufreq_policy *policy, unsigned int orig_freq);
+extern int fclamp_init(void);
 
-/* cpufreq governor */
+/* esg */
+extern int esgov_pre_init(struct kobject *ems_kobj);
 extern int get_gov_next_cap(struct tp_env *env, struct cpumask *cpus, int dst_cpu, bool apply_clamp);
 
 /* ego */
 extern int ego_pre_init(struct kobject *ems_kobj);
 
-/* halo */
-#ifdef CONFIG_CPU_IDLE_GOV_HALO
-extern int halo_governor_init(struct kobject *ems_kobj);
-extern void halo_tick(struct rq *rq);
-#else
-static inline int halo_governor_init(struct kobject *ems_kobj) { return 0; }
-static inline void halo_tick(struct rq *rq) {}
-#endif
-
 /* freqboost */
 extern int freqboost_init(void);
 extern void freqboost_enqueue_task(struct task_struct *p, int cpu, int flags);
 extern void freqboost_dequeue_task(struct task_struct *p, int cpu, int flags);
-extern int freqboost_can_attach(struct cgroup_taskset *tset);
+extern int freqboost_attach(struct cgroup_taskset *tset);
 extern unsigned long freqboost_cpu_boost(int cpu, unsigned long util);
 extern int freqboost_get_task_ratio(struct task_struct *p);
-extern unsigned long heavytask_cpu_boost(int cpu, unsigned long util, int ratio);
+extern unsigned long wakeboost_cpu_boost(int cpu, unsigned long util);
+extern int wakeboost_pending(int cpu);
+extern unsigned long heavytask_cpu_boost(int cpu, unsigned long util);
 
 /* frt */
 extern int frt_init(struct kobject *ems_kobj);
 extern void frt_update_available_cpus(struct rq *rq);
 extern int frt_find_lowest_rq(struct task_struct *task, struct cpumask *lowest_mask);
-extern int frt_select_task_rq_rt(struct task_struct *p, int prev_cpu, int sd_flag, int wake_flags);
+extern int frt_select_task_rq_rt(struct task_struct *p, int prev_cpu, int sd_flag);
 
-/* fvr */
-extern void fv_init_table(struct cpufreq_policy *policy);
-extern int fv_init(struct kobject *ems_kobj);
-extern u64 fv_get_residency(int cpu, int state);
-extern u64 fv_get_exit_latency(int cpu, int state);
-
-/* For ecs governor - stage */
+/* core sparing */
 struct ecs_stage {
 	struct list_head	node;
 
@@ -471,89 +335,24 @@ struct ecs_domain {
 	struct list_head	stage_list;
 };
 
-/* For ecs governor - dynamic */
-struct dynamic_dom {
-	struct list_head	node;
-	unsigned int		id;
-	unsigned int		busy_ratio;
-	struct cpumask		cpus;
-	struct cpumask		default_cpus;
-	struct cpumask		governor_cpus;
-	bool			has_spared_cpu;
-
-	/* raw data */
-	int flag;
-	int nr_cpu;
-	int nr_busy_cpu;
-	int avg_nr_run;
-	int slower_misfit;
-	int active_ratio;
-	unsigned long util;
-	unsigned long cap;
-	int throttle_cnt;
-};
-
-#define ECS_USER_NAME_LEN 	(16)
-struct ecs_governor {
-	char name[ECS_USER_NAME_LEN];
-	struct list_head	list;
-	void (*update)(void);
-	void (*enqueue_update)(int prev_cpu, struct task_struct *p);
-	void (*start)(const struct cpumask *cpus);
-	void (*stop)(void);
-	const struct cpumask *(*get_target_cpus)(void);
-};
-
 extern int ecs_init(struct kobject *ems_kobj);
-extern int ecs_gov_stage_init(struct kobject *ems_kobj);
-extern int ecs_gov_dynamic_init(struct kobject *ems_kobj);
 extern const struct cpumask *ecs_cpus_allowed(struct task_struct *p);
-extern const struct cpumask *ecs_available_cpus(void);
 extern void ecs_update(void);
-extern void ecs_enqueue_update(int prev_cpu, struct task_struct *p);
 extern int ecs_cpu_available(int cpu, struct task_struct *p);
-extern void ecs_governor_register(struct ecs_governor *gov, bool default_gov);
-extern void update_ecs_cpus(void);
-extern struct kobject *ecs_get_governor_object(void);
 
 /*
  * Priority-pinning
  */
-enum {
-	BOOSTED_TEX = 0,
-	BINDER_TEX,
-	PRIO_TEX,
-	NOT_TEX,
-};
-
-#define TEX_WINDOW			(4000000)
-#define TEX_WINDOW_COUNT	(3)
-#define TEX_FULL_WINDOWS	(TEX_WINDOW * TEX_WINDOW_COUNT)
-
-extern bool is_boosted_tex_task(struct task_struct *p);
-extern bool is_important_task(struct task_struct *p);
+extern int tex_task(struct task_struct *p);
+extern int tex_suppress_task(struct task_struct *p);
 extern void tex_enqueue_task(struct task_struct *p, int cpu);
 extern void tex_dequeue_task(struct task_struct *p, int cpu);
 extern void tex_replace_next_task_fair(struct rq *rq, struct task_struct **p_ptr,
 				       struct sched_entity **se_ptr, bool *repick,
 				       bool simple, struct task_struct *prev);
-extern int get_tex_level(struct task_struct *p);
-extern void tex_check_preempt_wakeup(struct rq *rq, struct task_struct *p,
-		bool *preempt, bool *ignore);
-extern void tex_update(struct rq *rq);
-extern void tex_do_yield(struct task_struct *p);
-extern void tex_task_init(struct task_struct *p);
-
-/* Binder */
-extern void ems_set_binder_task(struct task_struct *p, bool sync,
-		struct binder_proc *proc);
-extern void ems_clear_binder_task(struct task_struct *p);
-extern void ems_set_binder_priority(struct binder_transaction *t, struct task_struct *p);
-extern void ems_restore_binder_priority(struct binder_transaction *t, struct task_struct *p);
-
 
 /* EMSTune */
-extern int emstune_init(struct kobject *ems_kobj, struct device_node *dn, struct device *dev);
+extern int emstune_init(struct kobject *ems_kobj, struct device_node *dn);
 extern void emstune_ontime_init(void);
 
 /* emstune - energy table */
@@ -582,9 +381,20 @@ struct emstune_freqboost {
 	int ratio[CGROUP_COUNT][VENDOR_NR_CPUS];
 };
 
+/* emstune - wakeup boost */
+struct emstune_wakeboost {
+	int ratio[CGROUP_COUNT][VENDOR_NR_CPUS];
+};
+
+/* emstune - energy step governor */
+struct emstune_esg {
+	int step[VENDOR_NR_CPUS];
+	int pelt_margin[VENDOR_NR_CPUS];
+};
+
 /* emstune - cpufreq governor parameters */
 struct emstune_cpufreq_gov {
-	int htask_boost[VENDOR_NR_CPUS];
+	int patient_mode[VENDOR_NR_CPUS];
 	int pelt_boost[VENDOR_NR_CPUS];
 	int split_pelt_margin[VENDOR_NR_CPUS];
 	unsigned int split_pelt_margin_freq[VENDOR_NR_CPUS];
@@ -597,11 +407,6 @@ struct emstune_cpufreq_gov {
 	int dis_buck_share[VENDOR_NR_CPUS];
 };
 
-/* emstune - cpuidle governor parameters */
-struct emstune_cpuidle_gov {
-	int expired_ratio[VENDOR_NR_CPUS];
-};
-
 /* emstune - ontime migration */
 struct emstune_ontime {
 	int enabled[CGROUP_COUNT];
@@ -611,8 +416,18 @@ struct emstune_ontime {
 
 /* emstune - priority pinning */
 struct emstune_tex {
+	struct cpumask mask;
+	int qjump;
 	int enabled[CGROUP_COUNT];
 	int prio;
+	int suppress;
+};
+
+/* emstune - stt */
+struct emstune_stt {
+	int htask_enable[CGROUP_COUNT];
+	int htask_cnt;
+	int boost_step;
 };
 
 /* emstune - fclamp */
@@ -654,8 +469,11 @@ struct emstune_ecs {
 	struct list_head domain_list;
 };
 
-struct emstune_ecs_dynamic {
-	int dynamic_busy_ratio[VENDOR_NR_CPUS];
+/* emstune - prefer cpu */
+struct emstune_prefer_cpu {
+	struct cpumask mask[CGROUP_COUNT];
+	unsigned long small_task_threshold;
+	struct cpumask small_task_mask;
 };
 
 /* emstune - new task util */
@@ -663,42 +481,27 @@ struct emstune_ntu {
 	int ratio[CGROUP_COUNT];
 };
 
-struct emstune_support_uclamp {
-	int enabled;
-};
-
-struct emstune_gsc {
-	int enabled[CGROUP_COUNT];
-	unsigned int up_threshold;
-	unsigned int down_threshold;
-};
-
-struct emstune_should_spread {
-	int enabled;
-};
-
 struct emstune_set {
 	int					type;
-	int					cpu_dsu_table_index;
-
+	int					mode;
+	int					level;
 	struct emstune_specific_energy_table	specific_energy_table;
 	struct emstune_sched_policy		sched_policy;
 	struct emstune_active_weight		active_weight;
 	struct emstune_idle_weight		idle_weight;
 	struct emstune_freqboost		freqboost;
+	struct emstune_wakeboost		wakeboost;
+	struct emstune_esg			esg;
 	struct emstune_cpufreq_gov		cpufreq_gov;
-	struct emstune_cpuidle_gov		cpuidle_gov;
 	struct emstune_ontime			ontime;
 	struct emstune_tex			tex;
 	struct emstune_cpus_binding		cpus_binding;
 	struct emstune_frt			frt;
 	struct emstune_ecs			ecs;
-	struct emstune_ecs_dynamic		ecs_dynamic;
+	struct emstune_prefer_cpu		prefer_cpu;
 	struct emstune_ntu			ntu;
+	struct emstune_stt			stt;
 	struct emstune_fclamp			fclamp;
-	struct emstune_support_uclamp	support_uclamp;
-	struct emstune_gsc			gsc;
-	struct emstune_should_spread	should_spread;
 };
 
 struct emstune_mode {
@@ -707,46 +510,19 @@ struct emstune_mode {
 };
 
 extern int emstune_sched_boost(void);
-extern int emstune_support_uclamp(void);
-extern int emstune_should_spread(void);
-
-enum {
-	PROFILE_CPU_IDLE,	/* cpu is not busy */
-	PROFILE_CPU_BUSY,	/* cpu busy */
-};
-
-enum {
-	CPU_UTIL,	/* cpu util */
-	CPU_WRATIO,	/* cpu weighted active ratio */
-	CPU_HTSK,	/* cpu heaviest task */
-	CPU_PROFILE_MAX,
-};
-
-/* Acrive ratio based profile */
-struct cpu_profile {
-	u64	value;	/* util, wratio, htsk */
-	u64	data;	/* busy,   busy,  pid */
-};
 
 /* profile */
 struct system_profile_data {
-	/* util based profile */
 	int			busy_cpu_count;
 	int			heavy_task_count;
 	int			misfit_task_count;
-	int			pd_nr_running;
-	int			ed_ar_avg;
-	int			pd_ar_avg;
 
 	unsigned long		cpu_util_sum;
 	unsigned long		heavy_task_util_sum;
 	unsigned long		misfit_task_util_sum;
 	unsigned long		heaviest_task_util;
 
-	/* active ratio based profile */
-
-	/* cpu profile data */
-	struct cpu_profile	cp[VENDOR_NR_CPUS][CPU_PROFILE_MAX];
+	unsigned long		cpu_util[VENDOR_NR_CPUS];
 };
 
 #define HEAVY_TASK_UTIL_RATIO	(40)
@@ -765,36 +541,7 @@ static inline int is_misfit_task_util(unsigned long util)
 
 extern int profile_sched_init(struct kobject *);
 extern int profile_sched_data(void);
-extern int profile_get_htask_ratio(int cpu);
-extern u64 profile_get_cpu_wratio_busy(int cpu);
-extern void profile_enqueue_task(struct rq *rq, struct task_struct *p);
 extern void get_system_sched_data(struct system_profile_data *);
-
-enum fair_causes {
-	FAIR_ALLOWED_0,
-	FAIR_ALLOWED_1,
-	FAIR_FIT_0,
-	FAIR_FIT_1,
-	FAIR_SYSBUSY,
-	FAIR_EXPRESS,
-	FAIR_ENERGY,
-	FAIR_PERFORMANCE,
-	FAIR_SYNC,
-	FAIR_FAST_TRACK,
-	FAIR_FAILED,
-	END_OF_FAIR_CAUSES,
-};
-
-enum rt_causes {
-	RT_ALLOWED_1,
-	RT_IDLE,
-	RT_RECESSIVE,
-	RT_FAILED,
-	END_OF_RT_CAUSES,
-};
-
-extern void update_fair_stat(int cpu, enum fair_causes);
-extern void update_rt_stat(int cpu, enum rt_causes);
 
 /* Sysbusy */
 struct sysbusy_param {
@@ -823,8 +570,8 @@ static struct sysbusy_param sysbusy_params[] = {
 	},
 	{
 		/* SYSBUSY_STATE2 */
-		.monitor_interval	= 6,
-		.release_duration	= 2,
+		.monitor_interval	= 25,
+		.release_duration	= TICK_SEC * 3,
 		.allowed_next_state	= (1 << SYSBUSY_STATE0) |
 					  (1 << SYSBUSY_STATE3),
 	},
@@ -844,7 +591,7 @@ extern int sysbusy_schedule(struct tp_env *env);
 extern int sysbusy_activated(void);
 extern void somac_tasks(void);
 extern int sysbusy_on_somac(void);
-extern int sysbusy_boost_task(struct task_struct *p);
+extern int is_somac_ready(struct tp_env *env);
 
 /* IOCTL interface */
 #define EMS_IOCTL_MAGIC	'E'
@@ -879,16 +626,6 @@ extern void ecs_ioctl_set_target_domain(unsigned int domain_id);
 extern void ecs_ioctl_set_target_stage(unsigned int stage_id);
 extern void ecs_ioctl_set_stage_threshold(unsigned int threshold);
 
-/* MH DVFS */
-#ifdef CONFIG_MHDVFS
-extern void mhdvfs(void);
-extern void mhdvfs_init(struct kobject *ems_kobj);
-#else
-static inline void mhdvfs(void) { };
-static inline void mhdvfs_init(struct kobject *ems_kobj) { };
-#endif
-
-
 /******************************************************************************
  * common API                                                                 *
  ******************************************************************************/
@@ -921,6 +658,15 @@ static inline struct sched_entity *get_task_entity(struct sched_entity *se)
 	return se;
 }
 
+static inline bool is_dst_allowed(struct task_struct *p, int cpu)
+{
+	if (is_per_cpu_kthread(p) &&
+		(cpu != cpumask_any(p->cpus_ptr)))
+		return false;
+
+	return cpu_active(cpu);
+}
+
 static inline bool can_migrate(struct task_struct *p, int dst_cpu)
 {
 	if (p->exit_state)
@@ -950,11 +696,41 @@ static inline unsigned long ml_uclamp_task_util(struct task_struct *p)
 		     uclamp_eff_value(p, UCLAMP_MIN),
 		     uclamp_eff_value(p, UCLAMP_MAX));
 }
+
+static inline bool ml_uclamp_boosted(struct task_struct *p)
+{
+	return uclamp_eff_value(p, UCLAMP_MIN) > 0;
+}
+
+static inline bool ml_uclamp_latency_sensitive(struct task_struct *p)
+{
+	struct cgroup_subsys_state *css = task_css(p, cpu_cgrp_id);
+	struct task_group *tg;
+
+	if (!css)
+		return false;
+
+	tg = container_of(css, struct task_group, css);
+
+	return tg->latency_sensitive;
+}
+
 #else
 static inline unsigned long ml_uclamp_task_util(struct task_struct *p)
 {
 	return ml_task_util_est(p);
 }
+
+static inline bool ml_uclamp_boosted(struct task_struct *p)
+{
+	return false;
+}
+
+static inline bool uclamp_latency_sensitive(struct task_struct *p)
+{
+	return false;
+}
+
 #endif
 
 extern int busy_cpu_ratio;
@@ -990,141 +766,30 @@ static inline bool is_busy_cpu(int cpu)
 	return __is_busy_cpu(util, runnable, capacity, nr_running);
 }
 
-extern int get_sched_class(struct task_struct *p);
+extern int get_sched_class_idx(const struct sched_class *class);
+extern void ems_init_cgroup_map(struct cgroup_subsys_state *css);
 extern int cpuctl_task_group_idx(struct task_struct *p);
 extern const struct cpumask *cpu_coregroup_mask(int cpu);
 extern const struct cpumask *cpu_slowest_mask(void);
 extern const struct cpumask *cpu_fastest_mask(void);
 extern int send_uevent(char *msg);
 
-extern void gsc_init(struct kobject *ems_kobj);
-extern void gsc_update_tick(void);
-extern bool is_gsc_task(struct task_struct *p);
-
 extern void detach_task(struct rq *src_rq, struct rq *dst_rq, struct task_struct *p);
 extern int detach_one_task(struct rq *src_rq, struct rq *dst_rq, struct task_struct *target);
 extern void attach_task(struct rq *dst_rq, struct task_struct *p);
 extern void attach_one_task(struct rq *dst_rq, struct task_struct *p);
 
-static inline u64 amu_core_cycles(void)
-{
-	return read_sysreg_s(SYS_AMEVCNTR0_CORE_EL0);
-}
+extern void gsc_init(struct kobject *ems_kobj);
+extern void gsc_init_new_task(struct task_struct *p);
+extern void gsc_update_tick(struct rq *rq);
+extern void gsc_task_update_stat(struct task_struct *p, unsigned long prv_util);
+extern void gsc_fit_cpus(struct task_struct *p, struct cpumask *fit_cpus);
+extern int  gsc_activated(struct task_struct *p);
+extern void gsc_task_cgroup_attach(struct cgroup_taskset *tset);
+extern void gsc_flush_task(struct task_struct *p);
 
-static inline u64 amu_const_cycles(void)
-{
-	return read_sysreg_s(SYS_AMEVCNTR0_CONST_EL0);
-}
+/* balance */
+#define SCHED_MIGRATION_COST	500000
+extern void ems_newidle_balance(void *data, struct rq *this_rq, struct rq_flags *rf, int *pulled_task, int *done);
 
-static inline u64 amu_inst_ret(void)
-{
-	return read_sysreg_s(SYS_AMEVCNTR0_INST_RET_EL0);
-}
-
-static inline u64 amu_mem_stall(void)
-{
-	return read_sysreg_s(SYS_AMEVCNTR0_MEM_STALL);
-}
-
-/* Load Balance */
-#define MAX_CLUSTER_NUM		(3)
-static inline void ems_rq_update_nr_misfited(struct rq *rq, bool misfit)
-{
-	int val = misfit ? 1 : -1;
-
-	ems_rq_nr_misfited(rq) += val;
-
-	BUG_ON(ems_rq_nr_misfited(rq) < 0);
-}
-
-#define MARGIN_MIGRATED_SLOWER	1280
-#define MARGIN_MIGRATED_FASETR	1280
-static inline bool ems_task_fits_capacity(struct task_struct *p, unsigned long capacity)
-{
-	unsigned int margin;
-
-	if (capacity_orig_of(task_cpu(p)) > capacity)
-		margin = MARGIN_MIGRATED_SLOWER;
-	else
-		margin = MARGIN_MIGRATED_FASETR;
-
-	return capacity * SCHED_CAPACITY_SCALE > ml_uclamp_task_util(p) * margin;
-}
-
-static inline bool is_small_task(struct task_struct *p)
-{
-	unsigned long util = ml_task_util_est(p);
-	unsigned long threshold = 25; /* FIXME */
-
-	return util < threshold;
-}
-
-static inline bool uclamp_boosted(struct task_struct *p)
-{
-	return uclamp_eff_value(p, UCLAMP_MIN) > 0;
-}
-
-static inline bool uclamp_latency_sensitive(struct task_struct *p)
-{
-    struct task_group *tg = task_group(p);
-
-    if (!tg)
-        return false;
-
-    return tg->latency_sensitive;
-}
-
-static inline bool is_top_app_task(struct task_struct *p)
-{
-	return cpuctl_task_group_idx(p) == CGROUP_TOPAPP;
-}
-
-static inline bool is_rt_task(struct task_struct *p)
-{
-	return p->prio < MAX_RT_PRIO;
-}
-
-static inline bool ems_task_fits_max_cap(struct task_struct *p, int cpu)
-{
-	unsigned long capacity = capacity_orig_of(cpu);
-	unsigned long fastest_capacity;
-	unsigned long slowest_capacity = capacity_orig_of(cpumask_first(cpu_slowest_mask()));
-	unsigned long task_boosted;
-	struct cpumask cpus_allowed;
-
-	cpumask_and(&cpus_allowed, cpu_active_mask, p->cpus_ptr);
-	cpumask_and(&cpus_allowed, &cpus_allowed, cpus_binding_mask(p));
-	if (cpumask_empty(&cpus_allowed))
-		cpumask_copy(&cpus_allowed, p->cpus_ptr);
-	fastest_capacity = capacity_orig_of(cpumask_last(&cpus_allowed));
-
-	if (capacity == fastest_capacity)
-		return true;
-
-	if (capacity == slowest_capacity) {
-		task_boosted = is_boosted_tex_task(p) || sysbusy_boost_task(p)
-				|| (uclamp_boosted(p) && !is_small_task(p));
-		if (task_boosted)
-			return false;
-	}
-	return ems_task_fits_capacity(p, capacity);
-}
-
-extern void ems_update_misfit_status(struct task_struct *p, struct rq *rq, bool *need_update);
-extern void lb_enqueue_misfit_task(struct task_struct *p, struct rq *rq);
-extern void lb_dequeue_misfit_task(struct task_struct *p, struct rq *rq);
-extern void lb_update_misfit_status(struct task_struct *p, struct rq *rq, bool *need_update);
-extern void ems_nohz_balancer_kick(struct rq *rq, unsigned int *flag, int *done);
-extern void lb_nohz_balancer_kick(struct rq *rq, unsigned int *flag, int *done);
-extern void ems_can_migrate_task(struct task_struct *p, int dst_cpu, int *can_migrate);
-extern void lb_can_migrate_task(struct task_struct *p, int dst_cpu, int *can_migrate);
-extern void ems_find_busiest_queue(int dst_cpu, struct sched_group *group,
-		struct cpumask *env_cpus, struct rq **busiest, int *done);
-extern void lb_find_busiest_queue(int dst_cpu, struct sched_group *group,
-		struct cpumask *env_cpus, struct rq **busiest, int *done);
-extern void ems_newidle_balance(struct rq *this_rq, struct rq_flags *rf, int *pulled_task, int *done);
-extern void lb_newidle_balance(struct rq *this_rq, struct rq_flags *rf, int *pulled_task, int *done);
-extern void lb_tick(struct rq *rq);
-extern void lb_init(void);
-extern void ems_arch_set_freq_scale(const struct cpumask *cpus, unsigned long freq,
-		unsigned long max, unsigned long *scale);
+#endif	/* ENDIF _KERNEL_SCHED_EMS_H */
