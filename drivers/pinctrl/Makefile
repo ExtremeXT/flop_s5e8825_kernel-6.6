@@ -84,6 +84,8 @@ obj-$(CONFIG_ARCH_VT8500)	+= vt8500/
 # SAMSUNG pmic pinmux support
 
 obj-$(CONFIG_PINCTRL_S2P) += s2p_pinctrl.o
+obj-$(CONFIG_PINCTRL_SAMSUNG_S2MPM07) += pinctrl-samsung-s2mpm07.o
+obj-$(CONFIG_PINCTRL_SAMSUNG_S2MPS26) += pinctrl-samsung-s2mps26.o
 obj-$(CONFIG_PINCTRL_SAMSUNG_S2MPS28) += s2mps28_pinctrl.o
 obj-$(CONFIG_PINCTRL_SAMSUNG_S2MPM07_9945) += s2mpm07_pinctrl_9945.o
 obj-$(CONFIG_PINCTRL_SAMSUNG_S2SE911) += s2se911_pinctrl.o
