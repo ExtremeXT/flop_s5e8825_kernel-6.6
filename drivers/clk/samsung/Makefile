@@ -29,4 +29,4 @@ obj-$(CONFIG_TESLA_FSD_COMMON_CLK)	+= clk-fsd.o
 
 obj-$(CONFIG_COMPOSITE_CLK_SAMSUNG)     += clk_exynos.o
 clk_exynos-$(CONFIG_COMPOSITE_CLK_SAMSUNG)      += composite.o
-clk_exynos-$(CONFIG_SOC_S5E8825)      += clk-s5e8825.o
+clk_exynos-$(CONFIG_SOC_S5E9925)      += clk-s5e9925.o
