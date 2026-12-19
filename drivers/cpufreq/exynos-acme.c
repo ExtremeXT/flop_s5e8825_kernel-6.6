@@ -162,11 +162,6 @@ static int set_freq(struct exynos_cpufreq_domain *domain,
 	dbg_snapshot_printk("ID %d: %d -> %d (%d)\n",
 		domain->id, domain->old, target_freq, DSS_FLAG_IN);
 
-	if(domain->request_freq == target_freq)
-		return EINVAL;
-
-	domain->request_freq = target_freq;
-
 	if (domain->fast_switch_possible && domain->dvfs_mode == NON_BLOCKING) {
 		err = cal_dfs_set_rate_fast(domain->cal_id, target_freq);
 	}
@@ -262,12 +257,6 @@ static unsigned int exynos_cpufreq_fast_switch(struct cpufreq_policy *policy,
 		return 0;
 
 	raw_spin_lock_irqsave(&domain->fast_switch_update_lock, flags);
-
-	if (domain->request_freq == target_freq){
-		raw_spin_unlock_irqrestore(&domain->fast_switch_update_lock, flags);
-		return target_freq;
-	}
-
 	if (domain->dvfs_mode == NON_BLOCKING) {
 		int ret;
 		unsigned long old = domain->old;
@@ -452,7 +441,7 @@ static int exynos_cpufreq_suspend(struct cpufreq_policy *policy)
 }
 
 static int __exynos_cpufreq_resume(struct cpufreq_policy *policy,
-				struct exynos_cpufreq_domain *domain, bool release_max)
+				struct exynos_cpufreq_domain *domain)
 {
 	if (!domain)
 		return -EINVAL;
@@ -460,20 +449,15 @@ static int __exynos_cpufreq_resume(struct cpufreq_policy *policy,
 	mutex_lock(&domain->lock);
 	mutex_unlock(&domain->lock);
 
-	if (domain->in_suspend && release_max) {
-		freq_qos_update_request(policy->max_freq_req, domain->max_freq);
-	} else {
-		freq_qos_update_request(policy->max_freq_req, domain->max_freq);
-		freq_qos_update_request(policy->min_freq_req, domain->min_freq);
-		domain->in_suspend = false;
-	}
+	freq_qos_update_request(policy->max_freq_req, domain->max_freq);
+	freq_qos_update_request(policy->min_freq_req, domain->min_freq);
 
 	return 0;
 }
 
 static int exynos_cpufreq_resume(struct cpufreq_policy *policy)
 {
-	return __exynos_cpufreq_resume(policy, find_domain(policy->cpu), true);
+	return __exynos_cpufreq_resume(policy, find_domain(policy->cpu));
 }
 
 static int exynos_cpufreq_update_limit(struct cpufreq_policy *policy)
@@ -539,7 +523,6 @@ static int exynos_cpufreq_pm_notifier(struct notifier_block *notifier,
 				cpufreq_cpu_put(policy);
 				return NOTIFY_BAD;
 			}
-			domain->in_suspend = true;
 			cpufreq_cpu_put(policy);
 		}
 		break;
@@ -548,7 +531,7 @@ static int exynos_cpufreq_pm_notifier(struct notifier_block *notifier,
 			policy = cpufreq_cpu_get(cpumask_any(&domain->cpus));
 			if (!policy)
 				continue;
-			if (__exynos_cpufreq_resume(policy, domain, false)) {
+			if (__exynos_cpufreq_resume(policy, domain)) {
 				cpufreq_cpu_put(policy);
 				return NOTIFY_BAD;
 			}
@@ -883,7 +866,7 @@ static void change_dm_table_work(struct work_struct *work)
 static int exynos_cpufreq_mode_update_callback(struct notifier_block *nb,
 		unsigned long val, void *v)
 {
-	cur_type = emstune_cpu_dsu_table_index(v);
+	cur_type = emstune_get_set_type(v);
 
 	schedule_work(&dm_work);
 
@@ -1678,7 +1661,6 @@ static int init_domain(struct exynos_cpufreq_domain *domain,
 	cur_idx = exynos_cpufreq_find_index(domain, domain->old);
 	domain->old = domain->freq_table[cur_idx].frequency;
 
-	domain->in_suspend = false;
 	mutex_init(&domain->lock);
 
 	/*
