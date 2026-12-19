@@ -869,7 +869,7 @@ void abox_dma_hw_params_set(struct device *dev, unsigned int rate,
 	struct snd_pcm_hw_params *params = &data->hw_params;
 	unsigned int buffer_size, format, pwidth;
 
-	abox_dbg(dev, "%s(%u, %u, %u, %u, %u, %d)\n", __func__, rate, width,
+	abox_info(dev, "%s(%u, %u, %u, %u, %u, %d)\n", __func__, rate, width,
 			channels, period_size, periods, packed);
 
 	if (!rate)
@@ -1149,6 +1149,7 @@ int abox_dma_can_stop(struct snd_soc_pcm_runtime *rtd, int stream)
 			SNDRV_PCM_STREAM_CAPTURE : SNDRV_PCM_STREAM_PLAYBACK;
 
 	switch (rtd->dpcm[rdir].state) {
+	case SND_SOC_DPCM_STATE_PREPARE:
 	case SND_SOC_DPCM_STATE_START:
 	case SND_SOC_DPCM_STATE_PAUSED:
 	case SND_SOC_DPCM_STATE_SUSPEND:
@@ -1164,6 +1165,7 @@ int abox_dma_can_start(struct snd_soc_pcm_runtime *rtd, int stream)
 			SNDRV_PCM_STREAM_CAPTURE : SNDRV_PCM_STREAM_PLAYBACK;
 
 	switch (rtd->dpcm[rdir].state) {
+	case SND_SOC_DPCM_STATE_PREPARE:
 	case SND_SOC_DPCM_STATE_START:
 		return 0;
 	default:

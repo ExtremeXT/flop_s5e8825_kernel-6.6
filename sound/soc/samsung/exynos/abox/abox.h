@@ -487,7 +487,6 @@ struct abox_data {
 	void *shm_addr;
 	size_t shm_size;
 	struct abox2host_hndshk_tag *hndshk_tag;
-	int clk_diff_ppb;
 	unsigned int bootargs_offset;
 	unsigned int slogargs_offset;
 	unsigned int if_count;
@@ -549,6 +548,7 @@ struct abox_data {
 	enum calliope_state calliope_state;
 	bool failsafe;
 	bool error;
+	struct work_struct notify_bargein_detect_work;
 	struct notifier_block qos_nb;
 	struct notifier_block pm_nb;
 	struct notifier_block itmon_nb;
@@ -561,7 +561,6 @@ struct abox_data {
 	struct work_struct boot_done_work;
 	struct delayed_work boot_clear_work;
 	struct delayed_work wdt_work;
-	struct delayed_work usb_ipc_work;
 	unsigned long long audio_mode_time;
 	enum audio_mode audio_mode;
 	enum sound_type sound_type;
@@ -959,4 +958,11 @@ static inline unsigned long abox_get_waiting_jiffies(bool coarse)
 	return nsecs_to_jiffies(abox_get_waiting_ns(coarse));
 }
 
+/**
+ * print power usage count
+ * @param[in]	dev		calling device
+ * @param[in]	data		pointer to abox_data structure
+ *
+*/
+extern int abox_print_power_usage(struct device *dev, void *data);
 #endif /* __SND_SOC_ABOX_H */

@@ -75,12 +75,6 @@
 					+ DP_COUNT + DDMA_COUNT + DUAL_COUNT)
 #define UAIF_COUNT			7
 
-#define for_each_link_cpus(link, i, cpu)	\
-	for ((i) = 0;				\
-	     ((i) < link->num_cpus) &&		\
-	     ((cpu) = &link->cpus[i]);		\
-	     (i)++)
-
 static unsigned int baserate = MADERA_BASECLK_48K;
 
 enum FLL_ID { FLL1, FLL2, FLL3, FLLAO };
@@ -400,7 +394,7 @@ static int cs35l41_hw_params(struct snd_pcm_substream *substream,
 	struct snd_soc_card *card = rtd->card;
 	struct snd_soc_dai *codec_dai;
 	unsigned int clk;
-	unsigned int num_codecs = rtd->num_codecs;
+	unsigned int num_codecs = rtd->dai_link->num_codecs;
 	int ret = 0, i;
 
 	/* using bclk for sysclk */
@@ -741,6 +735,7 @@ static int exynos_late_probe(struct snd_soc_card *card)
 	snd_soc_dapm_ignore_suspend(dapm, "DMIC3");
 	snd_soc_dapm_ignore_suspend(dapm, "DMIC4");
 	snd_soc_dapm_ignore_suspend(dapm, "VTS Virtual Output");
+	snd_soc_dapm_ignore_suspend(dapm, "VINPUT_FM");
 	snd_soc_dapm_sync(dapm);
 
 	if (IS_ENABLED(CONFIG_SND_SOC_MADERA)) {
@@ -763,14 +758,14 @@ static int exynos_late_probe(struct snd_soc_card *card)
 	for_each_card_rtds(card, rtd) {
 		for_each_rtd_cpu_dais(rtd, i, dai) {
 			dapm = snd_soc_component_get_dapm(dai->component);
-			if (dai->playback_widget) {
+			if (dai->stream[SNDRV_PCM_STREAM_PLAYBACK].widget) {
 				name = dai->driver->playback.stream_name;
 				dev_dbg(card->dev, "ignore suspend: %s\n",
 						name);
 				snd_soc_dapm_ignore_suspend(dapm, name);
 				snd_soc_dapm_sync(dapm);
 			}
-			if (dai->capture_widget) {
+			if (dai->stream[SNDRV_PCM_STREAM_CAPTURE].widget) {
 				name = dai->driver->capture.stream_name;
 				dev_dbg(card->dev, "ignore suspend: %s\n",
 						name);
@@ -782,14 +777,14 @@ static int exynos_late_probe(struct snd_soc_card *card)
 
 		for_each_rtd_codec_dais(rtd, i, dai) {
 			dapm = snd_soc_component_get_dapm(dai->component);
-			if (dai->playback_widget) {
+			if (dai->stream[SNDRV_PCM_STREAM_PLAYBACK].widget) {
 				name = dai->driver->playback.stream_name;
 				dev_dbg(card->dev, "ignore suspend: %s\n",
 						name);
 				snd_soc_dapm_ignore_suspend(dapm, name);
 				snd_soc_dapm_sync(dapm);
 			}
-			if (dai->capture_widget) {
+			if (dai->stream[SNDRV_PCM_STREAM_CAPTURE].widget) {
 				name = dai->driver->capture.stream_name;
 				dev_dbg(card->dev, "ignore suspend: %s\n",
 						name);
@@ -1755,6 +1750,7 @@ static const struct snd_soc_dapm_widget exynos_widgets[] = {
 	SND_SOC_DAPM_OUTPUT("VTS Virtual Output"),
 	SND_SOC_DAPM_MUX("VTS Virtual Output Mux", SND_SOC_NOPM, 0, 0,
 			&vts_output_mux[0]),
+	SND_SOC_DAPM_INPUT("VINPUT_FM"),
 };
 
 static const struct snd_soc_dapm_route exynos_routes[] = {
@@ -1893,7 +1889,7 @@ static int read_cpu(struct device_node *np, struct device *dev,
 		goto out;
 	}
 
-	ret = snd_soc_of_get_dai_name(np, &cpu->dai_name);
+	ret = snd_soc_of_get_dai_name(np, &cpu->dai_name, 0);
 out:
 	if (ret < 0) {
 		if (cpu)
@@ -2063,14 +2059,15 @@ static int exynos_sound_probe(struct platform_device *pdev)
 		}
 
 		if (strstr(dai->name, "left-amp")) {
-			link->params = madera_amp_params;
+			link->c2c_params = madera_amp_params;
 			drvdata->left_amp_dai = nlink;
 		} else if (strstr(dai->name, "right-amp")) {
-			link->params = madera_amp_params;
+			link->c2c_params = madera_amp_params;
 			drvdata->right_amp_dai = nlink;
 		}
 
-		link->dai_fmt = snd_soc_of_parse_daifmt(dai, NULL, NULL, NULL);
+		link->dai_fmt = snd_soc_daifmt_parse_format(dai, NULL);
+		link->dai_fmt |= snd_soc_daifmt_parse_clock_provider_as_flag(dai, NULL);
 
 		if (++nlink == card->num_links)
 			break;
@@ -2103,6 +2100,8 @@ static int exynos_sound_probe(struct platform_device *pdev)
 
 		link->no_pcm = 1;
 		link->ignore_suspend = 1;
+		link->dpcm_playback = 1;
+		link->dpcm_capture = 1;
 	}
 
 	if (of_property_read_bool(np, "samsung,routing")) {

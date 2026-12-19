@@ -21,4 +21,3 @@ snd-soc-samsung-vts-$(CONFIG_SND_SOC_SAMSUNG_VTS) += vts.o \
 	vts_proc.o
 obj-$(CONFIG_SND_SOC_SAMSUNG_MAILBOX) += snd-soc-samsung-vts-mailbox.o
 obj-$(CONFIG_SND_SOC_SAMSUNG_VTS) += snd-soc-samsung-vts.o
-obj-$(CONFIG_VTS_EXYNOS_KUNIT_TEST) += test/

@@ -49,7 +49,6 @@
 #include <soc/samsung/exynos/exynos-s2mpu.h>
 #include <soc/samsung/exynos/debug-snapshot.h>
 
-
 #include "vts.h"
 #include "vts_res.h"
 #include "vts_log.h"
@@ -80,8 +79,6 @@ static void update_mask_value(void __iomem *sfr,
 #define set_bit(data, offset) ((data) |= (0x1<<(offset)))
 #define set_bits(data, value, offset) ((data) |= ((value)<<(offset)))
 #define check_bit(data, offset)	(((data)>>(offset)) & (0x1))
-
-static BLOCKING_NOTIFIER_HEAD(vts_notifier);
 
 /* For only external static functions */
 static struct vts_data *p_vts_data;
@@ -271,11 +268,6 @@ static int vts_start_ipc_transaction_atomic(
 				data->shared_info->vendor_data[0],
 				data->shared_info->vendor_data[1],
 				data->shared_info->vendor_data[2]);
-			print_hex_dump(KERN_ERR, "vts-fw-log", DUMP_PREFIX_OFFSET, 32, 4, data->sramlog_baseaddr,
-				VTS_SRAM_EVENTLOG_SIZE_MAX, true);
-			print_hex_dump(KERN_ERR, "vts-time-log", DUMP_PREFIX_OFFSET, 32, 4,
-				data->sramlog_baseaddr + VTS_SRAM_EVENTLOG_SIZE_MAX,
-				VTS_SRAM_TIMELOG_SIZE_MAX, true);
 		}
 		if (*state == SEND_MSG_OK || ack_value == (0x1 << msg)) {
 			vts_dev_dbg(dev, "Transaction success Ack_value:0x%x\n",
@@ -848,6 +840,7 @@ int vts_chk_dmic_clk_mode(struct device *dev)
 {
 	struct vts_data *data = dev_get_drvdata(dev);
 	int ret = 0;
+	int syssel_rate_value = 1;
 	u32 values[3] = {0, 0, 0};
 
 	vts_dev_info(dev, "%s state %d %d (%d)\n",
@@ -858,11 +851,13 @@ int vts_chk_dmic_clk_mode(struct device *dev)
 	/* already started recognization mode and dmic_if clk is 3.072MHz*/
 	/* VTS worked + Serial LIF */
 	if (data->clk_path == VTS_CLK_SRC_RCO)
-		data->syssel_rate = 1;
+		syssel_rate_value = 1;
 	else
-		data->syssel_rate = 4;
+		syssel_rate_value = 4;
 
 	if (data->vts_state == VTS_STATE_RECOG_STARTED) {
+		data->syssel_rate = syssel_rate_value;
+
 		/* restart VTS to update mic and clock setting */
 		data->poll_event_type |= EVENT_RESTART|EVENT_READY;
 		wake_up(&data->poll_wait_queue);
@@ -871,6 +866,7 @@ int vts_chk_dmic_clk_mode(struct device *dev)
 	if (data->vts_state == VTS_STATE_RECOG_TRIGGERED) {
 		ret = vts_start_ipc_transaction(dev, data, VTS_IRQ_AP_STOP_COPY,
 			&values, 1, 1);
+		data->syssel_rate = syssel_rate_value;
 		vts_clk_set_rate(dev, data->syssel_rate);
 		if (data->micclk_init_cnt)
 			data->micclk_init_cnt--;
@@ -885,14 +881,15 @@ int vts_chk_dmic_clk_mode(struct device *dev)
 	if (data->vts_rec_state == VTS_REC_STATE_START) {
 		ret = vts_start_ipc_transaction(dev, data,
 			VTS_IRQ_AP_STOP_REC, &values, 1, 1);
+		data->syssel_rate = syssel_rate_value;
 		vts_clk_set_rate(dev, data->syssel_rate);
 		if (data->micclk_init_cnt)
 			data->micclk_init_cnt--;
 		ret = vts_set_dmicctrl(data->pdev, VTS_MICCONF_FOR_RECORD, true);
 		if (ret < 0)
 			vts_dev_err(dev, "%s: MIC control failed\n", __func__);
-		vts_dev_info(dev, "VTS Recoding : Change SYS_SEL : %lu\n",
-			data->syssel_rate);
+		vts_dev_info(dev, "VTS Recoding : Change SYS_SEL : %d\n",
+			syssel_rate_value);
 		ret = vts_start_ipc_transaction(dev, data,
 			VTS_IRQ_AP_START_REC, &values, 1, 1);
 	}
@@ -1003,30 +1000,6 @@ static int set_voicetrigger_value(struct snd_kcontrol *kcontrol,
 	data->target_size = trig_ms;
 	vts_dev_info(component->dev, "SET Voice Trigger Value: %dms\n",
 		data->target_size);
-
-	return 0;
-}
-
-static int get_keyword_length(struct snd_kcontrol *kcontrol,
-	struct snd_ctl_elem_value *ucontrol)
-{
-	struct snd_soc_component *component = snd_soc_kcontrol_component(kcontrol);
-	struct vts_data *data = p_vts_data;
-
-	ucontrol->value.integer.value[0] = data->kw_length;
-	dev_info(component->dev, "get Keyword Length: %d\n", data->kw_length);
-
-	return 0;
-}
-
-static int set_keyword_length(struct snd_kcontrol *kcontrol,
-	struct snd_ctl_elem_value *ucontrol)
-{
-	struct snd_soc_component *component = snd_soc_kcontrol_component(kcontrol);
-	struct vts_data *data = p_vts_data;
-
-	data->kw_length = ucontrol->value.integer.value[0];
-	dev_info(component->dev, "set Keyword Length to: %d\n", data->kw_length);
 
 	return 0;
 }
@@ -1199,10 +1172,6 @@ static const struct snd_kcontrol_new vts_controls[] = {
 		SND_SOC_NOPM,
 		0, 2000, 0,
 		get_voicetrigger_value, set_voicetrigger_value),
-	SOC_SINGLE_EXT("Keyword Length",
-		SND_SOC_NOPM,
-		0, 140800, 0,
-		get_keyword_length, set_keyword_length),
 	SOC_ENUM_EXT("Force Reset", vtsforce_reset_enum,
 		get_vtsforce_reset, set_vtsforce_reset),
 	SOC_SINGLE_EXT("Force Trigger",
@@ -1290,7 +1259,7 @@ int vts_set_dmicctrl(struct platform_device *pdev, int micconf_type, bool enable
 			    || IS_ENABLED(CONFIG_SOC_S5E9925) || IS_ENABLED(CONFIG_SOC_S5E8825)) {
 				clear_bits(ctrl_dmicif, 7, VTS_DMIC_SYS_SEL_OFFSET);
 				set_bits(ctrl_dmicif, data->syssel_rate, VTS_DMIC_SYS_SEL_OFFSET);
-				vts_dev_info(dev, "%s DMIC IF SYS_SEL : %ld\n",
+				vts_dev_info(dev, "%s DMIC IF SYS_SEL : %lu\n",
 					__func__, data->syssel_rate);
 			}
 
@@ -1528,26 +1497,25 @@ static irqreturn_t vts_voice_triggered_handler(int irq, void *dev_id)
 	struct platform_device *pdev = dev_id;
 	struct device *dev = &pdev->dev;
 	struct vts_data *data = platform_get_drvdata(pdev);
-	u32 id[2], score, frame_count;
+	u32 id, score, frame_count;
 
 	vts_dev_info(dev, "%s: enter\n", __func__);
 
 	vts_mailbox_read_shared_register(data->pdev_mailbox,
-					&id[0], 3, 2);
+					&id, 3, 1);
 	vts_ipc_ack(data, 1);
-	frame_count = (u32)(id[0] & GENMASK(15, 0));
-	score = (u32)((id[0] & GENMASK(27, 16)) >> 16);
-	id[0] >>= 28;
-	data->kw_length = id[1];
+	frame_count = (u32)(id & GENMASK(15, 0));
+	score = (u32)((id & GENMASK(27, 16)) >> 16);
+	id >>= 28;
 
-	if (data->mic_ready & (1 << id[0])) {
+	if (data->mic_ready & (1 << id)) {
 		vts_dev_info(dev, "VTS triggered: id = %u, score = %u\n",
-				id[0], score);
-		vts_dev_info(dev, "VTS triggered: frame_count = %u, kw_length: %u\n",
-				 frame_count, data->kw_length);
+				id, score);
+		vts_dev_info(dev, "VTS triggered: frame_count = %u\n",
+				 frame_count);
 
 		/* trigger event should be sent with triggered id */
-		data->poll_event_type |= (EVENT_TRIGGERED|EVENT_READY) + id[0];
+		data->poll_event_type |= (EVENT_TRIGGERED|EVENT_READY) + id;
 		wake_up(&data->poll_wait_queue);
 		__pm_wakeup_event(data->wake_lock, VTS_TRIGGERED_TIMEOUT_MS);
 		data->vts_state = VTS_STATE_RECOG_TRIGGERED;
@@ -3006,33 +2974,6 @@ static int vts_itmon_notifier(struct notifier_block *nb,
 }
 #endif
 
-void vts_bargein_call_notifier(void)
-{
-	struct vts_data *data = p_vts_data;
-	struct platform_device *pdev = data->pdev;
-	struct device *dev = &pdev->dev;
-
-	vts_dev_info(dev, "%s\n", __func__);
-
-	blocking_notifier_call_chain(&vts_notifier, 0, NULL);
-}
-EXPORT_SYMBOL_GPL(vts_bargein_call_notifier);
-
-
-static int vts_bargein_notifier_handler(struct notifier_block *nb,
-	unsigned long action, void *nb_data)
-{
-	struct vts_data *data = container_of(nb, struct vts_data, bargein_nb);
-	struct platform_device *pdev = data->pdev;
-	struct device *dev = &pdev->dev;
-
-	vts_dev_info(dev, "%s: enter\n", __func__);
-	data->poll_event_type |= (EVENT_TRIGGERED|EVENT_READY|EVENT_BARGEIN);
-	wake_up(&data->poll_wait_queue);
-
-	return NOTIFY_DONE;
-}
-
 static int vts_sysevent_ramdump(
 	int enable, const struct sysevent_desc *sysevent)
 {
@@ -3142,19 +3083,11 @@ static int samsung_vts_probe(struct platform_device *pdev)
 
 	/* Model binary memory allocation */
 	data->google_version = 0;
-	result = of_property_read_u32(np, "samsung,max-model-size", (u32*)(&data->sm_info.max_sz));
-	if (result) {
-		vts_dev_info(dev, "%s: get max-model-size error :%d, set default value\n",
-				__func__, result);
-		data->sm_info.max_sz = VTS_MODEL_BIN_MAXSZ;
-	}
-	vts_dev_info(dev, "%s: sound model's max size: 0x%zx\n",
-			__func__, data->sm_info.max_sz);
-
+	data->sm_info.max_sz = VTS_MODEL_BIN_MAXSZ;
 	data->sm_info.actual_sz = 0;
 	data->sm_info.offset = 0;
 	data->sm_loaded = false;
-	data->sm_data = vmalloc(data->sm_info.max_sz);
+	data->sm_data = vmalloc(VTS_MODEL_BIN_MAXSZ);
 	if (!data->sm_data) {
 		vts_dev_err(dev, "%s Failed to allocate Grammar Bin memory\n",
 			__func__);
@@ -3279,23 +3212,6 @@ static int samsung_vts_probe(struct platform_device *pdev)
 		goto error;
 	}
 #endif
-
-#if defined(CONFIG_SOC_S5E8825)
-	data->dmic_ahb0_base = samsung_vts_devm_request_and_map(pdev,
-		"dmic_ahb0", NULL, NULL);
-	if (IS_ERR(data->dmic_ahb0_base)) {
-		result = PTR_ERR(data->dmic_ahb0_base);
-		goto error;
-	}
-
-	data->timer0_base = samsung_vts_devm_request_and_map(pdev,
-		"timer0", NULL, NULL);
-	if (IS_ERR(data->timer0_base)) {
-		result = PTR_ERR(data->timer0_base);
-		goto error;
-	}
-#endif
-
 	data->lpsdgain = 0;
 	data->dmicgain = 0;
 	data->amicgain = 0;
@@ -3338,13 +3254,13 @@ static int samsung_vts_probe(struct platform_device *pdev)
 	data->dmab_log.dev.type = SNDRV_DMA_TYPE_DEV;
 
 	data->dmab_model.area = dmam_alloc_coherent(dev,
-		data->sm_info.max_sz,
+		VTSDRV_MISC_MODEL_BIN_MAXSZ,
 		&data->dmab_model.addr, GFP_KERNEL);
 	if (data->dmab_model.area == NULL) {
 		result = -ENOMEM;
 		goto error;
 	}
-	data->dmab_model.bytes = data->sm_info.max_sz;
+	data->dmab_model.bytes = VTSDRV_MISC_MODEL_BIN_MAXSZ;
 	data->dmab_model.dev.dev = dev;
 	data->dmab_model.dev.type = SNDRV_DMA_TYPE_DEV;
 #if defined(CONFIG_SOC_S5E8825)
@@ -3417,14 +3333,14 @@ static int samsung_vts_probe(struct platform_device *pdev)
 	data->clk_slif_src1 = devm_clk_get_and_prepare(dev, "clk_slif_src1");
 	if (IS_ERR(data->clk_slif_src1)) {
 		result = PTR_ERR(data->clk_slif_src1);
-		vts_dev_warn(dev, "clk_slif_src1(%li)\n", result);
+		vts_dev_warn(dev, "clk_slif_src1(%i)\n", result);
 		data->clk_slif_src1 = NULL;
 	}
 
 	data->clk_slif_src2 = devm_clk_get_and_prepare(dev, "clk_slif_src2");
 	if (IS_ERR(data->clk_slif_src2)) {
 		result = PTR_ERR(data->clk_slif_src2);
-		vts_dev_warn(dev, "clk_slif_src2(%li)\n", result);
+		vts_dev_warn(dev, "clk_slif_src2(%i)\n", result);
 		data->clk_slif_src2 = NULL;
 	}
 
@@ -3528,10 +3444,6 @@ static int samsung_vts_probe(struct platform_device *pdev)
 	data->itmon_nb.notifier_call = vts_itmon_notifier;
 	itmon_notifier_chain_register(&data->itmon_nb);
 #endif
-
-	/* Notifier initialization for barge-in*/
-	data->bargein_nb.notifier_call = vts_bargein_notifier_handler,
-	blocking_notifier_chain_register(&vts_notifier, &data->bargein_nb);
 
 	data->sysevent_dev = NULL;
 	data->sysevent_desc.name = pdev->name;

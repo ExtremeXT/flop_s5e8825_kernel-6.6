@@ -2459,7 +2459,7 @@ config SND_SOC_CS35L41_I2C_E
 	select SND_SOC_CS35L41_E
 
 config SND_SOC_CS35L41_SPI_E
-	tristate "Cirrus Logic CS35L43 CODEC (SPI)"
+	tristate "Cirrus Logic CS35L41 CODEC (SPI)"
 	depends on SPI_MASTER
 	select REGMAP_SPI
 	select SND_SOC_CS35L41_E

@@ -17,7 +17,7 @@
 #include <linux/delay.h>
 #include <linux/kthread.h>
 #include <linux/iommu.h>
-#include <linux/dma/dma-pl330.h>
+#include <soc/samsung/samsung-pdma.h>
 #include <linux/extcon-provider.h>
 #include <sound/samsung/dp_ado.h>
 #include <linux/sysfs.h>
@@ -30,7 +30,8 @@
 #include <linux/switch.h>
 #endif /* CONFIG_SWITCH */
 
-#include "dma.h"
+#include <soc/samsung/exynos-cpupm.h>
+
 #include "dp_dma.h"
 #include "../../../drivers/extcon/extcon.h"
 
@@ -839,6 +840,7 @@ static struct snd_soc_component_driver dp_dma_cmpnt_drv = {
 	.trigger		= dma_trigger,
 	.pointer		= dma_pointer,
 	.mmap			= dma_mmap,
+	.legacy_dai_naming	= true,
 };
 
 static struct snd_soc_dai_driver dp_dma_dai_drv = {

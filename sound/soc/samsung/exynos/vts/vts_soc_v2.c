@@ -119,7 +119,7 @@ u32 vts_set_baaw(void __iomem *sfr_base, u64 base, u32 size)
 			writel(0x14F00, sfr_base + 0x18);
 			writel(0x80000003, sfr_base + 0x1C);
 
-			pr_info("[vts] %s %d 0x%x\n", __func__, __LINE__,
+			pr_info("[vts] %s %d 0x%llx\n", __func__, __LINE__,
 				aligned_base / SZ_4K);
 			/* GUIDE: writel(0x060000, sfr_base + 0x20); */
 			writel(VTS_BAAW_BASE / SZ_4K, sfr_base + 0x20);
@@ -169,7 +169,7 @@ u32 vts_set_baaw(void __iomem *sfr_base, u64 base, u32 size)
 			writel(0x80000003, sfr_base + 0x5C);
 
 			/* DRAM */
-			pr_info("[vts] %s %d 0x%x\n", __func__, __LINE__,
+			pr_info("[vts] %s %d 0x%llx\n", __func__, __LINE__,
 				aligned_base / SZ_4K);
 			/* GUIDE: writel(0x060000, sfr_base + 0x60); */
 			writel(VTS_BAAW_BASE / SZ_4K, sfr_base + 0x60);
@@ -251,14 +251,14 @@ int vts_soc_runtime_resume(struct device *dev)
 	}
 
 	if (data->clk_slif_src) {
-		vts_dev_info(dev, "clk_slif_src bef:%d :%d\n",
+		vts_dev_info(dev, "clk_slif_src bef:%d :%lu\n",
 			clk_val, clk_get_rate(data->clk_slif_src));
 
 		ret = clk_set_rate(data->clk_slif_src, 76800000);
 		if (ret < 0)
 			vts_dev_err(dev, "clk_slif_src: %d\n", ret);
 
-		vts_dev_info(dev, "clk_slif_src aft:%d\n",
+		vts_dev_info(dev, "clk_slif_src aft:%lu\n",
 				clk_get_rate(data->clk_slif_src));
 
 		ret = clk_enable(data->clk_slif_src);
@@ -269,10 +269,10 @@ int vts_soc_runtime_resume(struct device *dev)
 	}
 
 	if (data->clk_slif_src1) {
-		vts_dev_info(dev, "clk_slif_src1 bef:%d :%d\n",
+		vts_dev_info(dev, "clk_slif_src1 bef:%d :%lu\n",
 			clk_val, clk_get_rate(data->clk_slif_src1));
 
-		vts_dev_info(dev, "clk_slif_src1 aft:%d\n",
+		vts_dev_info(dev, "clk_slif_src1 aft:%lu\n",
 				clk_get_rate(data->clk_slif_src1));
 
 		ret = clk_enable(data->clk_slif_src1);
@@ -283,10 +283,10 @@ int vts_soc_runtime_resume(struct device *dev)
 	}
 
 	if (data->clk_slif_src2) {
-		vts_dev_info(dev, "clk_slif_src2 bef:%d :%d\n",
+		vts_dev_info(dev, "clk_slif_src2 bef:%d :%lu\n",
 			clk_val, clk_get_rate(data->clk_slif_src2));
 
-		vts_dev_info(dev, "clk_slif_src2 aft:%d\n",
+		vts_dev_info(dev, "clk_slif_src2 aft:%lu\n",
 				clk_get_rate(data->clk_slif_src2));
 
 		ret = clk_enable(data->clk_slif_src2);
@@ -295,8 +295,7 @@ int vts_soc_runtime_resume(struct device *dev)
 			return ret;
 		}
 	} else {
-		vts_dev_warn(dev, "clk_slif_src2 is null\n",
-			clk_get_rate(data->clk_slif_src2));
+		vts_dev_warn(dev, "clk_slif_src2 is null\n");
 	}
 
 	if (data->clk_dmic_sync) {

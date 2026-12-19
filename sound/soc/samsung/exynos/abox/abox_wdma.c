@@ -108,6 +108,9 @@ static irqreturn_t abox_wdma_ipc_handler(int ipc, void *dev_id,
 	case PCM_PLTDAI_CLOSED:
 		complete(&data->closed);
 		break;
+	case PCM_TX_BARGE_IN_DETECT:
+		schedule_work(&abox_data->notify_bargein_detect_work);
+		break;
 	default:
 		abox_warn(dev, "unknown message: %d\n", pcmtask_msg->msgtype);
 		return IRQ_NONE;

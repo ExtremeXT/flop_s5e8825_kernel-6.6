@@ -106,6 +106,8 @@
 #define DRAM_TIMEOUT_NS			(10000000)
 #define IPC_RETRY			(10)
 
+#define BARGEIN_TRIGGERED_TIMEOUT_MS    (5000)
+
 /* For only external static functions */
 static struct abox_data *p_abox_data;
 
@@ -559,6 +561,19 @@ out:
 	return ret;
 }
 
+//extern void vts_bargein_call_notifier(void);
+
+static void abox_notify_bargein_detect_work_func(struct work_struct *work)
+{
+	struct abox_data *data = container_of(work, struct abox_data, notify_bargein_detect_work);
+	struct device *dev = data->dev;
+
+	dev_info(dev, "%s: bargein detection\n", __func__);
+	//vts_bargein_call_notifier();
+
+	pm_wakeup_event(dev, BARGEIN_TRIGGERED_TIMEOUT_MS);
+}
+
 static bool __abox_ipc_queue_empty(struct abox_data *data)
 {
 	return (data->ipc_queue_end == data->ipc_queue_start);
@@ -751,25 +766,10 @@ bool abox_is_on(void)
 }
 EXPORT_SYMBOL(abox_is_on);
 
-static int abox_correct_pll_rate(struct device *dev,
-		long long src_rate, int diff_ppb)
-{
-	const int unit_ppb = 1000000000;
-	long long correction;
-
-	correction = src_rate * (diff_ppb + unit_ppb);
-	do_div(correction, unit_ppb);
-	abox_dbg(dev, "correct AUD_PLL %dppb: %lldHz -> %lldHz\n",
-			diff_ppb, src_rate, correction);
-
-	return (unsigned long)correction;
-}
-
 int abox_register_bclk_usage(struct device *dev, struct abox_data *data,
 		enum abox_dai dai_id, unsigned int rate, unsigned int channels,
 		unsigned int width)
 {
-	static int correction;
 	unsigned long target_pll, audif_rate;
 	int id = dai_id - ABOX_UAIF0;
 	int ret = 0;
@@ -790,27 +790,8 @@ int abox_register_bclk_usage(struct device *dev, struct abox_data *data,
 	target_pll = ((rate % 44100) == 0) ? AUD_PLL_RATE_HZ_FOR_44100 :
 			AUD_PLL_RATE_HZ_FOR_48000;
 
-	if (data->clk_diff_ppb) {
-		/* run only when correction value is changed */
-		if (correction != data->clk_diff_ppb) {
-			target_pll = abox_correct_pll_rate(dev, target_pll,
-					data->clk_diff_ppb);
-			correction = data->clk_diff_ppb;
-		} else {
-			target_pll = clk_get_rate(data->clk_pll);
-		}
-	}
-
-	if (abs(target_pll - clk_get_rate(data->clk_pll)) >
-			(target_pll / 100000)) {
-		abox_info(dev, "Set AUD_PLL rate: %lu -> %lu\n",
-			clk_get_rate(data->clk_pll), target_pll);
-		ret = clk_set_rate(data->clk_pll, target_pll);
-		if (ret < 0) {
-			abox_err(dev, "AUD_PLL set error=%d\n", ret);
-			return ret;
-		}
-	}
+	abox_info(dev, "current pll_aud: %lu(target: %lu)\n",
+		clk_get_rate(data->clk_pll), target_pll);
 
 	if (data->uaif_max_div <= 16) {
 		/*LSI codec uses 24.576Mhz*/
@@ -1129,11 +1110,6 @@ int abox_request_cpu_gear_sync(struct device *dev, struct abox_data *data,
 	return ret;
 }
 
-void abox_clear_cpu_gear_requests(struct device *dev)
-{
-	abox_qos_clear(dev, ABOX_QOS_AUD);
-}
-
 int abox_request_power(struct device *dev, unsigned int id, const char *name)
 {
 	struct abox_data *data = dev_get_drvdata(dev);
@@ -1156,16 +1132,10 @@ void abox_synchronize_power(void)
 }
 EXPORT_SYMBOL(abox_synchronize_power);
 
-void abox_request_power_autosuspend(struct device *dev, unsigned int id, const char *name)
+void abox_clear_cpu_gear_requests(struct device *dev)
 {
-	struct abox_data *data = dev_get_drvdata(dev);
-
-	abox_request_cpu_gear(dev, data, id, data->cpu_gear_min, name);
-
-	cancel_delayed_work(&data->usb_ipc_work);
-	schedule_delayed_work(&data->usb_ipc_work, HZ * 3); // 3 seconds
+	abox_qos_clear(dev, ABOX_QOS_AUD);
 }
-EXPORT_SYMBOL(abox_request_power_autosuspend);
 
 void abox_clear_mif_requests(struct device *dev)
 {
@@ -2168,17 +2138,6 @@ static void abox_boot_clear_work_func(struct work_struct *work)
 	}
 }
 
-static void abox_usb_ipc_work_func(struct work_struct *work)
-{
-	struct delayed_work *dwork = to_delayed_work(work);
-	struct abox_data *data = container_of(dwork, struct abox_data,
-			usb_ipc_work);
-	struct device *dev = data->dev;
-
-	abox_dbg(dev, "%s\n", __func__);
-	abox_request_cpu_gear(dev, data, 0x7008, 0, "USBOPEN");
-}
-
 static void abox_boot_done_work_func(struct work_struct *work)
 {
 	struct abox_data *data = container_of(work, struct abox_data,
@@ -2339,6 +2298,9 @@ static void abox_system_ipc_handler(struct device *dev,
 			break;
 		}
 		break;
+	case ABOX_RECORD_GEAR:
+		abox_qos_request_fw0(dev, system_msg->param2, system_msg->param1, "");
+		break;
 	case ABOX_REPORT_LOG:
 		area = abox_addr_to_kernel_addr(data, system_msg->param2);
 		ret = abox_log_register_buffer(dev, system_msg->param1, area);
@@ -2469,9 +2431,6 @@ static void abox_system_ipc_handler(struct device *dev,
 		abox_failsafe_report(dev, true);
 		break;
 	}
-	case ABOX_REPORT_CLK_DIFF_PPB:
-		data->clk_diff_ppb = system_msg->param1;
-		break;
 	default:
 		abox_warn(dev, "Redundant system message: %d(%d, %d, %d)\n",
 				system_msg->msgtype, system_msg->param1,
@@ -3183,7 +3142,7 @@ static void abox_parse_extra_firmware(struct abox_data *data)
 				"mixer-control");
 
 		changeable = of_samsung_property_read_bool(dev, child_np,
-				"changable");
+				"changeable");
 
 		efw = devm_kzalloc(dev, sizeof(*efw), GFP_KERNEL);
 		if (!efw)
@@ -3582,7 +3541,7 @@ static int abox_disable(struct device *dev)
 	abox_gic_disable_irq(data->dev_gic);
 	abox_failsafe_report_reset(dev);
 	if (data->debug_mode != DEBUG_MODE_NONE)
-		abox_dbg_dump_suspend(dev, data);
+		abox_dbg_dump_simple(dev, data, "suspend");
 	abox_power_notifier_call_chain(data, false);
 	abox_cleanup(data);
 	abox_set_minimum_stable_qos(data, false);
@@ -3646,7 +3605,7 @@ static int abox_qos_notifier(struct notifier_block *nb,
 	return NOTIFY_DONE;
 }
 
-static int abox_print_power_usage(struct device *dev, void *data)
+int abox_print_power_usage(struct device *dev, void *data)
 {
 	abox_dbg(dev, "%s\n", __func__);
 
@@ -3738,7 +3697,6 @@ int abox_notify_modem_event(enum abox_modem_event event)
 		abox_debug_string_update();
 	}
 #endif
-
 	return NOTIFY_DONE;
 }
 EXPORT_SYMBOL(abox_notify_modem_event);
@@ -4073,11 +4031,11 @@ static int samsung_abox_probe(struct platform_device *pdev)
 	INIT_WORK(&data->restore_data_work, abox_restore_data_work_func);
 	INIT_WORK(&data->boot_done_work, abox_boot_done_work_func);
 	INIT_DEFERRABLE_WORK(&data->boot_clear_work, abox_boot_clear_work_func);
-	INIT_DEFERRABLE_WORK(&data->usb_ipc_work, abox_usb_ipc_work_func);
 	INIT_DELAYED_WORK(&data->wdt_work, abox_wdt_work_func);
 	INIT_LIST_HEAD(&data->firmware_extra);
 	INIT_LIST_HEAD(&data->ipc_actions);
 	INIT_LIST_HEAD(&data->iommu_maps);
+	INIT_WORK(&data->notify_bargein_detect_work, abox_notify_bargein_detect_work_func);
 
 	data->ipc_workqueue = alloc_workqueue("%s", WQ_HIGHPRI | WQ_UNBOUND |
 			WQ_MEM_RECLAIM | WQ_SYSFS, 1, "abox_ipc");
@@ -4374,7 +4332,6 @@ static int samsung_abox_probe(struct platform_device *pdev)
 	abox_info(dev, "debug_mode FILE\n");
 #endif
 #endif
-
 	abox_info(dev, "%s: probe complete\n", __func__);
 	return 0;
 }
