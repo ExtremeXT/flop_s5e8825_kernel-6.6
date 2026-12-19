@@ -16,3 +16,15 @@ config SAMSUNG_SECURE_IOVA
 	tristate "Samsung Secure IOVA Support"
 	help
 	  Support secure device virtual address management for Samsung Exynos SoCs.
+
+config EXYNOS_PCIE_IOMMU
+	tristate "Enable Exynos PCIe IOMMU"
+	depends on PCI_EXYNOS_HOST
+	help
+	  enable IOMMU feature for Exynos PCIe
+
+config EXYNOS_CPIF_IOMMU
+	tristate "Enable Exynos CPIF IOMMU"
+	depends on EXYNOS_MODEM_IF
+	help
+	  enable IOMMU feature for Exynos CPIF
