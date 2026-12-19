@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021 Samsung Electronics Co., Ltd.
+ * Copyright (c) 2018 Samsung Electronics Co., Ltd.
  *		http://www.samsung.com
  *
  * This program is free software; you can redistribute it and/or modify it
@@ -13,106 +13,29 @@
 #include <linux/io.h>
 #include <dt-bindings/soc/samsung/exynos-bts.h>
 
-#include "regs-btss5e8825.h"
+#include "regs-btss5e9925.h"
 #include "bts.h"
 
 /****************************************************************
  *			init ops functions			*
  ****************************************************************/
-
-static int set_drexbts(void __iomem *base, struct bts_stat *stat)
+static void init_trexbts(void __iomem *base)
 {
-	int i;
-	struct drex_stat *drex;
-	struct drex_pf_stat *drex_pf;
+	unsigned int w1;
 
-	if (!base || !stat)
-		return -ENODATA;
-	if(!stat->drex && !stat->drex_pf)
-		return -ENODATA;
+	if (!base)
+		return;
 
-	if (stat->drex_on) {
-		if(stat->drex == NULL)
-			return -ENODATA;
-		drex = stat->drex;
-		__raw_writel(drex->write_flush_config_0, base + WRITE_FLUSH_CONFIG0);
-		__raw_writel(drex->write_flush_config_1, base + WRITE_FLUSH_CONFIG1);
+	/* high [27:24] mid [19:16] threshold */
+	w1 = __raw_readl(base + SCI_CTRL);
+	w1 |= (0xB << HIGH_THRESHOLD_SHIFT) | (0x7 << MID_THRESHOLD_SHIFT);
+	__raw_writel(w1, base + SCI_CTRL);
 
-		for (i = 0; i < MAX_QOS + 1; i++)
-			__raw_writel(drex->drex_timeout[i],
-				base + QOS_TIMER_(i));
+	__raw_writel(0x10101010, base + TH_IMM_R_0);
+	__raw_writel(0x28282828, base + TH_IMM_W_0);
 
-		for (i = 0; i < VC_TIMER_TH_NR; i++)
-			__raw_writel(drex->vc_timer_th[i],
-				base + VC_TIMER_TH_(i));
-
-		__raw_writel(drex->cutoff_con, base + CUTOFF_CONTROL);
-		__raw_writel(drex->brb_cutoff_con, base + BRB_CUTOFF_CONFIG0);
-		__raw_writel(drex->wdbuf_cutoff_con, base + WDBUF_CUTOFF_CONFIG0);
-	}
-
-	if (stat->drex_pf_on) {
-		if(stat->drex_pf == NULL)
-			return -ENODATA;
-		drex_pf = stat->drex_pf;
-		__raw_writel(drex_pf->pf_token_control, base + PF_TOKEN_CONTROL);
-		__raw_writel(drex_pf->pf_token_threshold0, base + PF_TOKEN_THRESHOLD0);
-		__raw_writel(drex_pf->pf_rreq_thrt_con, base + PF_RREQ_THROTTLE_CONTROL);
-		__raw_writel(drex_pf->pf_rreq_thrt_mo_p2, base + PF_RREQ_THROTTLE_MO_P2);
-
-		for (i = 0; i < PF_TIMER_NR; i++)
-			__raw_writel(drex_pf->pf_qos_timer[i],
-				base + PF_QOS_TIMER_(i));
-	}
-
-	return 0;
-}
-
-static int get_drexbts(void __iomem *base, struct bts_stat *stat)
-{
-	int i;
-	struct drex_stat *drex;
-	struct drex_pf_stat *drex_pf;
-	if (!base || !stat)
-		return -ENODATA;
-	if(!stat->drex && !stat->drex_pf)
-		return -ENODATA;
-
-	if (stat->drex_on) {
-		if(stat->drex == NULL)
-			return -ENODATA;
-		drex = stat->drex;
-		drex->write_flush_config_0 = __raw_readl(base + WRITE_FLUSH_CONFIG0);
-		drex->write_flush_config_1 = __raw_readl(base + WRITE_FLUSH_CONFIG1);
-
-		for (i = 0; i < MAX_QOS + 1; i++)
-			drex->drex_timeout[i] =
-			__raw_readl(base + QOS_TIMER_(i));
-
-		for (i = 0; i < VC_TIMER_TH_NR; i++)
-			drex->vc_timer_th[i] =
-				__raw_readl(base + VC_TIMER_TH_(i));
-
-		drex->cutoff_con = __raw_readl(base + CUTOFF_CONTROL);
-		drex->brb_cutoff_con = __raw_readl(base + BRB_CUTOFF_CONFIG0);
-		drex->wdbuf_cutoff_con = __raw_readl(base + WDBUF_CUTOFF_CONFIG0);
-	}
-
-	if (stat->drex_pf_on) {
-		if(stat->drex_pf == NULL)
-			return -ENODATA;
-		drex_pf = stat->drex_pf;
-		drex_pf->pf_token_control = __raw_readl(base + PF_TOKEN_CONTROL);
-		drex_pf->pf_token_threshold0 = __raw_readl(base + PF_TOKEN_THRESHOLD0);
-		drex_pf->pf_rreq_thrt_con = __raw_readl(base + PF_RREQ_THROTTLE_CONTROL);
-		drex_pf->pf_rreq_thrt_mo_p2 = __raw_readl(base + PF_RREQ_THROTTLE_MO_P2);
-
-		for (i = 0; i < PF_TIMER_NR; i++)
-			drex_pf->pf_qos_timer[i] =
-				__raw_readl(base + PF_QOS_TIMER_(i));
-	}
-
-	return 0;
+	__raw_writel(0x10101010, base + TH_HIGH_R_0);
+	__raw_writel(0x28282828, base + TH_HIGH_W_0);
 }
 
 static void init_qmax(void __iomem *base)
@@ -146,6 +69,21 @@ static void init_qmax(void __iomem *base)
 	tmp_reg |= (threshold << 0);
 
 	__raw_writel(tmp_reg, base + QMAX_THRESHOLD_W);
+}
+
+static void init_sci(void __iomem *base)
+{
+	if (!base)
+		return;
+}
+
+static void init_smc(void __iomem *base)
+{
+	if (!base)
+		return;
+
+	/* SchedulerCtrl0 */
+	__raw_writel(0x483F3F10, base);
 }
 
 /****************************************************************
@@ -291,14 +229,32 @@ static int set_ipbts_urgent(void __iomem *base, struct bts_stat *stat)
 	if (stat->qurgent_th_w > MAX_QUTH)
 		stat->qurgent_th_w = MAX_QUTH;
 
-	/* QUrgent */
-	tmp_reg = __raw_readl(base + TIMEOUT);
-	tmp_reg = tmp_reg & ~((MAX_QUTH << TIMEOUT_CNT_R)
-			| (MAX_QUTH << TIMEOUT_CNT_W));
-	tmp_reg = tmp_reg | (stat->qurgent_th_r << TIMEOUT_CNT_R)
-		| (stat->qurgent_th_w << TIMEOUT_CNT_W);
+	/* Read QUrgent */
+	tmp_reg = __raw_readl(base + TIMEOUT_R0);
+	tmp_reg = tmp_reg & ~((MAX_QUTH << TIMEOUT_CNT_VC0)
+			| (MAX_QUTH << TIMEOUT_CNT_VC1)
+			| (MAX_QUTH << TIMEOUT_CNT_VC2)
+			| (MAX_QUTH << TIMEOUT_CNT_VC3));
+	tmp_reg = tmp_reg | (stat->qurgent_th_r << TIMEOUT_CNT_VC0)
+		| (stat->qurgent_th_r << TIMEOUT_CNT_VC1)
+		| (stat->qurgent_th_r << TIMEOUT_CNT_VC2)
+		| (stat->qurgent_th_r << TIMEOUT_CNT_VC3);
 
-	__raw_writel(tmp_reg, base + TIMEOUT);
+	__raw_writel(tmp_reg, base + TIMEOUT_R0);
+
+	/* Write QUrgent */
+	tmp_reg = __raw_readl(base + TIMEOUT_W0);
+	tmp_reg = tmp_reg & ~((MAX_QUTH << TIMEOUT_CNT_VC0)
+			| (MAX_QUTH << TIMEOUT_CNT_VC1)
+			| (MAX_QUTH << TIMEOUT_CNT_VC2)
+			| (MAX_QUTH << TIMEOUT_CNT_VC3));
+
+	tmp_reg = tmp_reg | (stat->qurgent_th_w << TIMEOUT_CNT_VC0)
+		| (stat->qurgent_th_w << TIMEOUT_CNT_VC1)
+		| (stat->qurgent_th_w << TIMEOUT_CNT_VC2)
+		| (stat->qurgent_th_w << TIMEOUT_CNT_VC3);
+
+	__raw_writel(tmp_reg, base + TIMEOUT_W0);
 
 	tmp_reg = __raw_readl(base + CON);
 	tmp_reg = tmp_reg & ~(0xFF << QURGENT_EN);
@@ -318,9 +274,10 @@ static int get_ipbts_urgent(void __iomem *base, struct bts_stat *stat)
 	if (!base || !stat)
 		return -ENODATA;
 
-	tmp_reg = __raw_readl(base + TIMEOUT);
-	stat->qurgent_th_r = (tmp_reg & (MAX_QUTH << TIMEOUT_CNT_R)) >> TIMEOUT_CNT_R;
-	stat->qurgent_th_w = (tmp_reg & (MAX_QUTH << TIMEOUT_CNT_W)) >> TIMEOUT_CNT_W;
+	tmp_reg = __raw_readl(base + TIMEOUT_R0);
+	stat->qurgent_th_r = (tmp_reg & (MAX_QUTH << TIMEOUT_CNT_VC0)) >> TIMEOUT_CNT_VC0;
+	tmp_reg = __raw_readl(base + TIMEOUT_W0);
+	stat->qurgent_th_w = (tmp_reg & (MAX_QUTH << TIMEOUT_CNT_VC0)) >> TIMEOUT_CNT_VC0;
 
 	tmp_reg = __raw_readl(base + CON);
 	stat->qurgent_on = (tmp_reg & (0xFF << QURGENT_EN)) >> QURGENT_EN;
@@ -511,6 +468,286 @@ static int get_ipbts(void __iomem *base, struct bts_stat *stat)
 }
 
 /****************************************************************
+ *			sci bts ops functions			*
+ ****************************************************************/
+static int set_sci_mo(void __iomem *base, struct bts_stat *stat)
+{
+	unsigned int tmp_reg = 0;
+
+	/* Set HurryLevel3MOR/W on heavy scenario */
+	if (!base || !stat)
+		return -ENODATA;
+
+	if (!stat->stat_on)
+		return 0;
+
+	/* CRPxPort0QoSControl Set */
+	tmp_reg = __raw_readl(base + CRP0_P0_CTRL);
+	tmp_reg &= ~(0xFF << 16);
+	tmp_reg |= (0x88 << 16);
+
+	__raw_writel(tmp_reg, base + CRP0_P0_CTRL);
+	__raw_writel(tmp_reg, base + CRP1_P0_CTRL);
+	__raw_writel(tmp_reg, base + CRP2_P0_CTRL);
+	__raw_writel(tmp_reg, base + CRP3_P0_CTRL);
+
+	/* CRPxPort1QoSControl Set */
+	tmp_reg = __raw_readl(base + CRP0_P1_CTRL);
+	tmp_reg &= ~(0xFF << 16);
+	tmp_reg |= (0x88 << 16);
+
+	__raw_writel(tmp_reg, base + CRP0_P1_CTRL);
+	__raw_writel(tmp_reg, base + CRP1_P1_CTRL);
+	__raw_writel(tmp_reg, base + CRP2_P1_CTRL);
+	__raw_writel(tmp_reg, base + CRP3_P1_CTRL);
+
+	return 0;
+}
+
+static int set_scibts(void __iomem *base, struct bts_stat *stat)
+{
+	int ret = 0;
+
+	if (!base || !stat)
+		return -ENODATA;
+
+	if (!stat->stat_on)
+		return 0;
+
+	ret = set_sci_mo(base, stat);
+	if (ret) {
+		pr_err("set_scibts_mo failed! ret=%d\n", ret);
+		return ret;
+	}
+
+	return ret;
+}
+
+
+static int set_scicpubts_mo(void __iomem *base, struct bts_stat *stat)
+{
+	unsigned int tmp_reg = 0;
+
+	if (!base || !stat)
+		return -ENODATA;
+
+	if (stat->rmo > MAX_MO || !stat->rmo)
+		stat->rmo = MAX_MO;
+
+	if (stat->wmo > MAX_MO || !stat->wmo)
+		stat->wmo = MAX_MO;
+
+	/*
+	 * CRP_CTL3_X (0~3)
+	 * MaxOutstandingPort0Rd	[7:0]	(cpu use 0/1/2/3)
+	 * MaxOutstandingPort0Wr	[15:8]	(cpu use 0/1/2/3)
+	 * MaxOutstandingPort1Rd	[23:16]	(gpu use 0/1/2/3)
+	 * MaxOutstandingPort1Wr	[31:24]	(gpu use 0/1/2/3)
+	 */
+	tmp_reg = __raw_readl(base);
+
+	tmp_reg &= ~(0xFF << RMO_PORT_0 | 0xFF << WMO_PORT_0);
+	tmp_reg = tmp_reg | (stat->rmo << RMO_PORT_0 | stat->wmo << WMO_PORT_0);
+
+	__raw_writel(tmp_reg, base);
+
+	return 0;
+}
+
+static int get_scicpubts_mo(void __iomem *base, struct bts_stat *stat)
+{
+	unsigned int tmp_reg = 0;
+	unsigned int tmp_reg_r = 0;
+	unsigned int tmp_reg_w = 0;
+
+	if (!base || !stat)
+		return -ENODATA;
+
+	tmp_reg = __raw_readl(base);
+
+	tmp_reg_r = (tmp_reg & (0xFF << RMO_PORT_0)) >> RMO_PORT_0;
+	tmp_reg_w = (tmp_reg & (0xFF << WMO_PORT_0)) >> WMO_PORT_0;
+
+	stat->rmo = tmp_reg_r;
+	stat->wmo = tmp_reg_w;
+
+	return 0;
+}
+
+static int set_scigpubts_mo(void __iomem *base, struct bts_stat *stat)
+{
+	unsigned int tmp_reg = 0;
+
+	if (!base || !stat)
+		return -ENODATA;
+
+	if (stat->rmo > MAX_MO || !stat->rmo)
+		stat->rmo = MAX_MO;
+
+	if (stat->wmo > MAX_MO || !stat->wmo)
+		stat->wmo = MAX_MO;
+
+	/*
+	 * CRP_CTL3_X (Olympus 0~3)
+	 * MaxOutstandingPort0Rd	[7:0]	(Olympus cpu use 0/3, not use 1/2)
+	 * MaxOutstandingPort0Wr	[15:8]	(Olympus cpu use 0/3, not use 1/2)
+	 * MaxOutstandingPort1Rd	[23:16]	(Olympus gpu use 0/1/2/3)
+	 * MaxOutstandingPort1Wr	[31:24]	(Olympus gpu use 0/1/2/3)
+	 */
+	tmp_reg = __raw_readl(base);
+
+	tmp_reg &= ~(0xFF << RMO_PORT_1 | 0xFF << WMO_PORT_1);
+	tmp_reg = tmp_reg | (stat->rmo << RMO_PORT_1 | stat->wmo << WMO_PORT_1);
+
+	__raw_writel(tmp_reg, base);
+
+	return 0;
+}
+
+static int get_scigpubts_mo(void __iomem *base, struct bts_stat *stat)
+{
+	unsigned int tmp_reg = 0;
+	unsigned int tmp_reg_r = 0;
+	unsigned int tmp_reg_w = 0;
+
+	if (!base || !stat)
+		return -ENODATA;
+
+	tmp_reg = __raw_readl(base);
+
+	tmp_reg_r = (tmp_reg & (0xFF << RMO_PORT_1)) >> RMO_PORT_1;
+	tmp_reg_w = (tmp_reg & (0xFF << WMO_PORT_1)) >> WMO_PORT_1;
+
+	stat->rmo = tmp_reg_r;
+	stat->wmo = tmp_reg_w;
+
+	return 0;
+}
+
+static int set_scigpubts_qos(void __iomem *base, struct bts_stat *stat)
+{
+	unsigned int tmp_reg = 0;
+	void __iomem *qos_base = NULL;
+
+	if (!stat)
+		return -ENODATA;
+
+	qos_base = stat->qos_va_base;
+
+	if (!qos_base)
+		return 0;
+
+	/* QoS on */
+	if (stat->arqos || stat->awqos) { /* on */
+		tmp_reg = __raw_readl(qos_base + CORE_QOS_EN);
+		tmp_reg = tmp_reg | (0x1 << SCIQOS_EN);
+		__raw_writel(tmp_reg, qos_base + CORE_QOS_EN);
+	} else {
+		/* QoS off */
+		tmp_reg = __raw_readl(qos_base + CORE_QOS_EN);
+		tmp_reg = tmp_reg & ~(0x1 << SCIQOS_EN);
+		__raw_writel(tmp_reg, qos_base + CORE_QOS_EN);
+	}
+
+	if (stat->arqos > SCIMAX_QOS)
+		stat->arqos = SCIMAX_QOS;
+
+	if (stat->awqos > SCIMAX_QOS)
+		stat->awqos = SCIMAX_QOS;
+
+	/* AxQoS value */
+	tmp_reg = __raw_readl(qos_base);
+	tmp_reg = tmp_reg & ~((SCIMAX_QOS << SCIQOS_W)| (SCIMAX_QOS << SCIQOS_R));
+	tmp_reg = tmp_reg | (stat->arqos << SCIQOS_R) | (stat->awqos << SCIQOS_W);
+
+	__raw_writel(tmp_reg, qos_base);
+
+	return 0;
+}
+
+static int get_scigpubts_qos(void __iomem *base, struct bts_stat *stat)
+{
+	unsigned int tmp_reg = 0;
+	unsigned int tmp_reg_r = 0;
+	unsigned int tmp_reg_w = 0;
+	void __iomem *qos_base = NULL;
+
+	if (!stat)
+		return -ENODATA;
+
+	qos_base = stat->qos_va_base;
+
+	if (!qos_base)
+		return 0;
+
+	tmp_reg = __raw_readl(qos_base + CORE_QOS_EN);
+	tmp_reg = (tmp_reg & (0x1 << SCIQOS_EN)) >> SCIQOS_EN;
+
+	if (tmp_reg)
+		stat->bypass = false;
+	else
+		stat->bypass = true;
+
+	tmp_reg_w = __raw_readl(qos_base);
+	tmp_reg_w = (tmp_reg_w & (SCIMAX_QOS << SCIQOS_W)) >> SCIQOS_W;
+
+	tmp_reg_r = __raw_readl(qos_base);
+	tmp_reg_r = (tmp_reg_r & (SCIMAX_QOS << SCIQOS_R)) >> SCIQOS_R;
+
+	stat->arqos = tmp_reg_r;
+	stat->awqos = tmp_reg_w;
+
+	return 0;
+}
+
+static int set_scigpubts(void __iomem *base, struct bts_stat *stat)
+{
+	int ret = 0;
+
+	if (!base || !stat)
+		return -ENODATA;
+
+	if (!stat->stat_on)
+		return 0;
+
+	ret = set_scigpubts_qos(base, stat);
+	if (ret) {
+		pr_err("%s[%d] failed! ret=%d\n", __func__, __LINE__, ret);
+		return ret;
+	}
+
+	ret = set_scigpubts_mo(base, stat);
+	if (ret) {
+		pr_err("%s[%d] failed! ret=%d\n", __func__, __LINE__, ret);
+		return ret;
+	}
+
+	return ret;
+}
+
+static int get_scigpubts(void __iomem *base, struct bts_stat *stat)
+{
+	int ret = 0;
+
+	if (!base || !stat)
+		return -ENODATA;
+
+	ret = get_scigpubts_qos(base, stat);
+	if (ret) {
+		pr_err("%s[%d] failed! ret=%d\n", __func__, __LINE__, ret);
+		return ret;
+	}
+
+	ret = get_scigpubts_mo(base, stat);
+	if (ret) {
+		pr_err("%s[%d] failed! ret=%d\n", __func__, __LINE__, ret);
+		return ret;
+	}
+
+	return 0;
+}
+
+/****************************************************************
  *			register ops functions			*
  ****************************************************************/
 int register_btsops(struct bts_info *info)
@@ -536,7 +773,7 @@ int register_btsops(struct bts_info *info)
 		info->ops->get_blocking = get_ipbts_blocking;
 		break;
 	case TREX_BTS:
-		info->ops->init_bts = NULL;
+		info->ops->init_bts = init_trexbts;
 		info->ops->set_bts = NULL;
 		info->ops->get_bts = NULL;
 		info->ops->set_qos = NULL;
@@ -562,7 +799,46 @@ int register_btsops(struct bts_info *info)
 		info->ops->get_blocking = NULL;
 		break;
 	case SCI_BTS:
+		info->ops->init_bts = init_sci;
+		info->ops->set_bts = set_scibts;
+		info->ops->get_bts = NULL;
+		info->ops->set_qos = NULL;
+		info->ops->get_qos = NULL;
+		info->ops->set_mo = set_sci_mo;
+		info->ops->get_mo = NULL;
+		info->ops->set_urgent = NULL;
+		info->ops->get_urgent = NULL;
+		info->ops->set_blocking = NULL;
+		info->ops->get_blocking = NULL;
+		break;
+	case SCI_CPU_BTS:
 		info->ops->init_bts = NULL;
+		info->ops->set_bts = set_scicpubts_mo;
+		info->ops->get_bts = get_scicpubts_mo;
+		info->ops->set_qos = NULL;
+		info->ops->get_qos = NULL;
+		info->ops->set_mo = set_scicpubts_mo;
+		info->ops->get_mo = get_scicpubts_mo;
+		info->ops->set_urgent = NULL;
+		info->ops->get_urgent = NULL;
+		info->ops->set_blocking = NULL;
+		info->ops->get_blocking = NULL;
+		break;
+	case SCI_GPU_BTS:
+		info->ops->init_bts = NULL;
+		info->ops->set_bts = set_scigpubts;
+		info->ops->get_bts = get_scigpubts;
+		info->ops->set_qos = set_scigpubts_qos;
+		info->ops->get_qos = get_scigpubts_qos;
+		info->ops->set_mo = set_scigpubts_mo;
+		info->ops->get_mo = get_scigpubts_mo;
+		info->ops->set_urgent = NULL;
+		info->ops->get_urgent = NULL;
+		info->ops->set_blocking = NULL;
+		info->ops->get_blocking = NULL;
+		break;
+	case SMC_BTS:
+		info->ops->init_bts = init_smc;
 		info->ops->set_bts = NULL;
 		info->ops->get_bts = NULL;
 		info->ops->set_qos = NULL;
@@ -574,20 +850,7 @@ int register_btsops(struct bts_info *info)
 		info->ops->set_blocking = NULL;
 		info->ops->get_blocking = NULL;
 		break;
-	case SMC_BTS:
 	case DREX_BTS:
-		info->ops->init_bts = NULL;
-		info->ops->set_bts = set_drexbts;
-		info->ops->get_bts = get_drexbts;
-		info->ops->set_qos = NULL;
-		info->ops->get_qos = NULL;
-		info->ops->set_mo = NULL;
-		info->ops->get_mo = NULL;
-		info->ops->set_urgent = NULL;
-		info->ops->get_urgent = NULL;
-		info->ops->set_blocking = NULL;
-		info->ops->get_blocking = NULL;
-		break;
 	case INTERNAL_BTS:
 		info->ops->init_bts = NULL;
 		info->ops->set_bts = NULL;
