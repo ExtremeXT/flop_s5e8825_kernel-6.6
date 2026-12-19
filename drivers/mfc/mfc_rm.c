@@ -1491,7 +1491,6 @@ int mfc_rm_instance_init(struct mfc_dev *dev, struct mfc_ctx *ctx)
 	struct mfc_core *core;
 	int num_qos_steps;
 	int i, ret;
-	enum mfc_fw_status fw_status;
 
 	mfc_ctx_debug_enter();
 
@@ -1516,8 +1515,7 @@ int mfc_rm_instance_init(struct mfc_dev *dev, struct mfc_ctx *ctx)
 				goto err_inst_init;
 		}
 
-		fw_status = ctx->is_drm ? core->fw.drm_status : core->fw.status;
-		if (!(fw_status & MFC_CTX_ALLOC)) {
+		if (!(core->fw.status & MFC_CTX_ALLOC)) {
 			ret = mfc_alloc_common_context(core, ctx->is_drm);
 			if (ret)
 				goto err_inst_init;
@@ -1559,13 +1557,6 @@ int mfc_rm_instance_init(struct mfc_dev *dev, struct mfc_ctx *ctx)
 		num_qos_steps = core->core_pdata->num_default_qos_steps;
 	mfc_mem_vmem_alloc(core->dev, (void *)&ctx->mfc_qos_portion,
 		sizeof(unsigned int) * num_qos_steps, "qos_portion");
-
-	mfc_ctx_info("%s instance init complete: fw MFC v%x, %02xyy %02xmm %02xdd\n",
-				 ctx->type == MFCINST_ENCODER ? "enc": "dec",
-				 mfc_core_get_mfc_version(),
-				 mfc_core_get_fw_ver_year(),
-				 mfc_core_get_fw_ver_month(),
-				 mfc_core_get_fw_ver_date());
 
 err_inst_init:
 	mfc_release_corelock_ctx(ctx);

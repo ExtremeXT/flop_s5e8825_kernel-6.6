@@ -44,6 +44,13 @@
 #if IS_ENABLED(CONFIG_EXYNOS_MEMORY_LOGGER)
 #include <soc/samsung/exynos/memlogger.h>
 #endif
+#if IS_ENABLED(CONFIG_EXYNOS_IMGLOADER)
+#include <soc/samsung/exynos/imgloader.h>
+#endif
+#if IS_ENABLED(CONFIG_EXYNOS_SYSTEM_EVENT)
+#include <soc/samsung/exynos/sysevent.h>
+#include <soc/samsung/exynos/sysevent_notif.h>
+#endif
 #if IS_ENABLED(CONFIG_EXYNOS_S2MPU)
 #include <soc/samsung/exynos/exynos-s2mpu.h>
 #endif
@@ -1088,6 +1095,7 @@ struct mfc_platdata {
 	unsigned int iova_threshold;
 	unsigned int idle_clk_ctrl;
 	unsigned int qos_ctrl_level;
+	unsigned int int_freq_fw_verify;
 
 	unsigned int memlog_size;
 	unsigned int memlog_sfr_size;
@@ -1543,7 +1551,6 @@ struct mfc_dev {
 	int num_core;
 	int num_subsystem;
 	int fw_date;
-	int fw_changed_info;
 	size_t fw_rmem_offset;
 
 	struct device		*device;
@@ -1728,7 +1735,10 @@ struct mfc_core {
 	bool continue_clock_on;
 	bool sleep;
 	bool shutdown;
-
+#if IS_ENABLED(CONFIG_EXYNOS_IMGLOADER)
+	/* Exynos Image Loader */
+	struct imgloader_desc   mfc_imgloader_desc;
+#endif
 	/* Internal buffers */
 	struct mfc_fw		fw;
 	struct mfc_special_buf	fw_buf;
@@ -1855,6 +1865,12 @@ struct mfc_core {
 	struct notifier_block itmon_nb;
 #endif
 	int itmon_notified;
+
+#if IS_ENABLED(CONFIG_EXYNOS_SYSTEM_EVENT)
+	/* System Event */
+	struct sysevent_desc sysevent_desc;
+	struct sysevent_device *sysevent_dev;
+#endif
 
 	/* S2MPU fault */
 #if IS_ENABLED(CONFIG_EXYNOS_S2MPU)

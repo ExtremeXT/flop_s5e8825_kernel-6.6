@@ -16,9 +16,9 @@
 #include "base/mfc_common.h"
 
 void mfc_core_run_cache_flush(struct mfc_core *core, int is_drm,
-		enum mfc_do_cache_flush do_cache_flush, int drm_switch, int reg_clear);
+		enum mfc_do_cache_flush do_cache_flush, int drm_switch);
 
-int mfc_core_run_init_hw(struct mfc_core *core, int is_drm);
+int mfc_core_run_init_hw(struct mfc_core *core);
 void mfc_core_run_deinit_hw(struct mfc_core *core);
 void mfc_core_run_hwapg_reset(struct mfc_core *core);
 

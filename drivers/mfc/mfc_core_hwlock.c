@@ -545,7 +545,7 @@ static int __mfc_nal_q_just_run(struct mfc_core *core, struct mfc_core_ctx *core
 			/* enable NAL QUEUE */
 			if (drm_switch)
 				mfc_core_run_cache_flush(core, ctx->is_drm,
-						MFC_CACHEFLUSH, drm_switch, 0);
+						MFC_CACHEFLUSH, drm_switch);
 
 			if (IS_NO_INFOLOG(ctx))
 				mfc_debug(2, "[NALQ] start NAL QUEUE\n");
@@ -839,7 +839,7 @@ int mfc_core_just_run(struct mfc_core *core, int new_ctx_index)
 	if (!MFC_FEATURE_SUPPORT(dev, dev->pdata->drm_switch_predict)
 			|| dev->debugfs.drm_predict_disable) {
 		if (drm_switch)
-			mfc_core_run_cache_flush(core, ctx->is_drm, MFC_CACHEFLUSH, drm_switch, 0);
+			mfc_core_run_cache_flush(core, ctx->is_drm, MFC_CACHEFLUSH, drm_switch);
 	} else {
 		/* If Normal <-> Secure switch, check if cache flush was done */
 		if (drm_switch) {
@@ -849,7 +849,7 @@ int mfc_core_just_run(struct mfc_core *core, int new_ctx_index)
 			mfc_core_run_cache_flush(core, ctx->is_drm,
 					core->last_cmd_has_cache_flush ?
 					MFC_NO_CACHEFLUSH : MFC_CACHEFLUSH,
-					drm_switch, 0);
+					drm_switch);
 		}
 
 		/*

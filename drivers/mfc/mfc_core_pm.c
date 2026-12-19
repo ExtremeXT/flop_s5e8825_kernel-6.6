@@ -18,6 +18,7 @@
 
 #include "mfc_core_hw_reg_api.h"
 
+#include "base/mfc_sysevent.h"
 #include "base/mfc_qos.h"
 
 void mfc_core_pm_init(struct mfc_core *core)
@@ -54,7 +55,7 @@ void mfc_core_protection_on(struct mfc_core *core, int pending_check)
 	}
 
 	spin_lock_irqsave(&core->pm.clklock, flags);
-	mfc_core_debug(3, "Begin: enable protection\n");
+	mfc_core_debug(2, "Begin: enable protection\n");
 
 	if (atomic_read(&core->pm.protect_ref)) {
 		mfc_core_err("IP protection is already enabled\n");
@@ -74,7 +75,7 @@ void mfc_core_protection_on(struct mfc_core *core, int pending_check)
 
 	atomic_inc(&core->pm.protect_ref);
 	MFC_TRACE_CORE("protection\n");
-	mfc_core_debug(3, "End: enable protection\n");
+	mfc_core_info("End: enable protection\n");
 	spin_unlock_irqrestore(&core->pm.clklock, flags);
 
 	/* RISC_ON is required because the MFC was reset */
@@ -114,7 +115,7 @@ void mfc_core_protection_off(struct mfc_core *core, int pending_check)
 	 * because the MFC core can continuously run during clock on
 	 */
 	spin_lock_irqsave(&core->pm.clklock, flags);
-	mfc_core_debug(3, "Begin: disable protection\n");
+	mfc_core_debug(2, "Begin: disable protection\n");
 
 	if (!atomic_read(&core->pm.protect_ref)) {
 		mfc_core_err("IP protection is already disabled\n");
@@ -133,7 +134,7 @@ void mfc_core_protection_off(struct mfc_core *core, int pending_check)
 	}
 
 	atomic_dec(&core->pm.protect_ref);
-	mfc_core_debug(3, "End: disable protection\n");
+	mfc_core_info("End: disable protection\n");
 	MFC_TRACE_CORE("un-protection\n");
 	spin_unlock_irqrestore(&core->pm.clklock, flags);
 
@@ -241,6 +242,10 @@ void mfc_core_pm_clock_off(struct mfc_core *core, bool qos_update)
 
 int mfc_core_pm_power_on(struct mfc_core *core)
 {
+#if IS_ENABLED(CONFIG_EXYNOS_SYSTEM_EVENT)
+	struct sysevent_desc *desc = &core->sysevent_desc;
+	void *retval = NULL;
+#endif
 	int ret;
 
 	MFC_TRACE_CORE("++ Power on\n");
@@ -250,6 +255,16 @@ int mfc_core_pm_power_on(struct mfc_core *core)
 		call_dop(core, dump_and_stop_debug_mode, core);
 		goto err_power_on;
 	}
+
+#if IS_ENABLED(CONFIG_EXYNOS_SYSTEM_EVENT)
+	if (core->sysevent_dev) {
+		retval = sysevent_get(desc->name);
+		if (IS_ERR(retval)) {
+			mfc_core_err("sysevent_get is failed in %s\n", desc->name);
+			mfc_core_sysevent_desc_deinit(core);
+		}
+	}
+#endif
 
 #ifdef CONFIG_MFC_USE_BUS_DEVFREQ
 	if (core->dev->pdata->idle_clk_ctrl) {
@@ -314,6 +329,11 @@ int mfc_core_pm_power_off(struct mfc_core *core)
 		call_dop(core, dump_and_stop_debug_mode, core);
 		return ret;
 	}
+
+#if IS_ENABLED(CONFIG_EXYNOS_SYSTEM_EVENT)
+	if (core->sysevent_dev)
+		sysevent_put((void *)core->sysevent_dev);
+#endif
 
 	atomic_dec(&core->pm.pwr_ref);
 

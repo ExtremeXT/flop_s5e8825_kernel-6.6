@@ -11,6 +11,9 @@
  */
 
 #include <soc/samsung/exynos-smc.h>
+#if IS_ENABLED(CONFIG_EXYNOS_IMGLOADER)
+#include <soc/samsung/exynos/imgloader.h>
+#endif
 
 #include "mfc_core_ops.h"
 
@@ -53,12 +56,7 @@ static int __mfc_core_prot_firmware(struct mfc_core *core)
 
 		/* Request buffer Secure-DVA set */
 		core->drm_fw_prot->chunk_count = core->drm_fw_buf.sgt->orig_nents;
-
-		if (core->dev->pdata->dma_bit_mask == MFC_MIN_BITMASK)
-			core->drm_fw_prot->dma_addr = core->drm_fw_buf.daddr;
-		else
-			core->drm_fw_prot->dma_addr = (core->drm_fw_buf.daddr >> 4);
-
+		core->drm_fw_prot->dma_addr = core->drm_fw_buf.daddr;
 		core->drm_fw_prot->protect_id = EXYNOS_SECBUF_VIDEO_FW_PROT_ID;
 		core->drm_fw_prot->chunk_size = core->drm_fw_buf.size;
 		core->drm_fw_prot->paddr = core->drm_fw_buf.paddr;
@@ -70,18 +68,24 @@ static int __mfc_core_prot_firmware(struct mfc_core *core)
 		dma_sync_single_for_device(core->dev->cache_op_dev, protdesc_daddr,
 				sizeof(struct mfc_buffer_prot_info), DMA_TO_DEVICE);
 
+		/* INT freq lock for FW verification */
+		mfc_qos_int_operate(core, 1);
+
 		/* Request buffer protection for DRM F/W */
-		ret = exynos_smc(SMC_DRM_PPMP_MFCFW_PROT, protdesc_phys,
-				core->id * PROT_MFC1, 0);
+		ret = exynos_smc(SMC_DRM_PPMP_MFCFW_PROT, protdesc_phys, core->id * PROT_MFC1, 0);
 		if (ret != DRMDRV_OK) {
 			mfc_core_err("failed MFC DRM F/W prot(%#x)\n", ret);
 			call_dop(core, dump_and_stop_debug_mode, core);
+			mfc_qos_int_operate(core, 0);
 			kfree(core->drm_fw_prot);
 			core->drm_fw_prot = NULL;
 			return -EACCES;
 		} else {
-			mfc_core_debug(2, "DRM F/W region protected\n");
+			MFC_TRACE_CORE("F/W protected\n");
+			mfc_core_info("DRM F/W region protected\n");
 		}
+
+		mfc_qos_int_operate(core, 0);
 	}
 
 	mfc_core_change_fw_state(core, 1, MFC_FW_PROTECTED, 1);
@@ -104,11 +108,13 @@ static void __mfc_core_unprot_firmware(struct mfc_core *core)
 
 	/* Request buffer unprotection for DRM F/W */
 	protdesc_phys = virt_to_phys(core->drm_fw_prot);
-	ret = exynos_smc(SMC_DRM_PPMP_MFCFW_UNPROT, protdesc_phys,
-			core->id * PROT_MFC1, 0);
+	ret = exynos_smc(SMC_DRM_PPMP_MFCFW_UNPROT, protdesc_phys, core->id * PROT_MFC1, 0);
 	if (ret != DRMDRV_OK) {
 		mfc_core_err("failed MFC DRM F/W unprot(%#x)\n", ret);
 		call_dop(core, dump_and_stop_debug_mode, core);
+	} else {
+		MFC_TRACE_CORE("F/W unprotected\n");
+		mfc_core_info("DRM F/W region unprotected\n");
 	}
 
 	kfree(core->drm_fw_prot);
@@ -120,35 +126,24 @@ static void __mfc_core_unprot_firmware(struct mfc_core *core)
 #endif
 
 #if IS_ENABLED(CONFIG_EXYNOS_S2MPU)
-int __mfc_verify_fw(struct mfc_core *core, struct mfc_special_buf *fw_buf)
+int __mfc_verify_fw(struct mfc_core *core, unsigned int fw_id,
+		phys_addr_t fw_phys_base, size_t fw_bin_size, size_t fw_mem_size)
 {
 	uint64_t ret64 = 0;
 
-#if IS_ENABLED(CONFIG_EXYNOS_PPMPU_FAIL_DETECTOR)
-	if (fw_buf->buftype == MFCBUF_DRM_FW) {
-			mfc_core_change_fw_state(core, 1, MFC_FW_VERIFIED, 1);
-		return 0;
-	}
-#endif
-
 	/* Request F/W verification. This must be requested after power on */
-	ret64 = exynos_verify_subsystem_fw(fw_buf->name, 0,
-				fw_buf->paddr, core->fw.fw_size, fw_buf->size);
+	ret64 = exynos_verify_subsystem_fw(core->name, fw_id,
+				fw_phys_base, fw_bin_size, fw_mem_size);
 	if (ret64) {
 		mfc_core_err("Failed F/W verification, ret=%llu\n", ret64);
 		return -EIO;
 	}
 
-	ret64 = exynos_request_fw_stage2_ap(fw_buf->name);
+	ret64 = exynos_request_fw_stage2_ap(core->name);
 	if (ret64) {
 		mfc_core_err("Failed F/W verification to S2MPU, ret=%llu\n", ret64);
 		return -EIO;
 	}
-
-	if (fw_buf->buftype == MFCBUF_NORMAL_FW)
-		mfc_core_change_fw_state(core, 0, MFC_FW_VERIFIED, 1);
-	else
-		mfc_core_change_fw_state(core, 1, MFC_FW_VERIFIED, 1);
 
 	return 0;
 }
@@ -173,11 +168,9 @@ static void __mfc_core_init(struct mfc_core *core, struct mfc_ctx *ctx)
 	if (core->has_llc && (core->llc_on_status == 0))
 		mfc_llc_enable(core);
 
-	if (core->dev->pdata->nal_q_entry_size) {
-		core->nal_q_handle = mfc_core_nal_q_create(core);
-		if (core->nal_q_handle == NULL)
-			mfc_core_err("[NALQ] Can't create nal q\n");
-	}
+	core->nal_q_handle = mfc_core_nal_q_create(core);
+	if (core->nal_q_handle == NULL)
+		mfc_core_err("[NALQ] Can't create nal q\n");
 
 	if (dev->debugfs.perf_boost_mode)
 		mfc_qos_perf_boost_enable(core);
@@ -260,60 +253,17 @@ static int __mfc_core_deinit(struct mfc_core *core, struct mfc_ctx *ctx)
 		core->num_drm_inst--;
 	core->num_inst--;
 
-	/* Last normal instance */
-	if (!ctx->is_drm && ((core->num_inst - core->num_drm_inst) == 0)) {
-		/*
-		 * This is to cache flush the normal FW that will disappear(un-load)
-		 * for the next DRM operation after normal FW + HW operation.
-		 * But if curr_core_ctx_is_drm is already DRM,
-		 * there is no need to do it because DRM instance has already operated.
-		 */
-		if (!core->curr_core_ctx_is_drm) {
-			core->curr_core_ctx = ctx->num;
-			mfc_core_pm_clock_on(core, 0);
-			mfc_core_run_cache_flush(core, ctx->is_drm, MFC_CACHEFLUSH, 0, 0);
-			mfc_core_pm_clock_off(core, 0);
-		}
-		mfc_core_change_fw_state(core, 0, MFC_FW_INITIALIZED, 0);
-
-#if IS_ENABLED(CONFIG_EXYNOS_S2MPU)
-		mfc_release_verify_fw(core, &core->fw_buf);
-#endif
-
-		mfc_core_change_fw_state(core, 0, MFC_FW_LOADED, 0);
-	}
-
-	/* Last DRM instance */
-	if (ctx->is_drm && (core->num_drm_inst == 0)) {
-		/*
-		 * This is to cache flush the DRM FW that will disappear(un-load)
-		 * for the next normal operation after DRM FW + HW operation.
-		 * But if curr_core_ctx_is_drm is already normal,
-		 * there is no need to do it because normal instance has already operated.
-		 */
-		if (core->curr_core_ctx_is_drm) {
-			core->curr_core_ctx = ctx->num;
-			mfc_core_pm_clock_on(core, 0);
-			mfc_core_run_cache_flush(core, ctx->is_drm, MFC_CACHEFLUSH, 0, 0);
-			mfc_core_pm_clock_off(core, 0);
-			mfc_core_protection_off(core, 1);
-		}
-
-		mfc_core_change_fw_state(core, 1, MFC_FW_INITIALIZED, 0);
-
-#if IS_ENABLED(CONFIG_EXYNOS_S2MPU)
-		mfc_release_verify_fw(core, &core->drm_fw_buf);
-#endif
-
-#if IS_ENABLED(CONFIG_EXYNOS_CONTENT_PATH_PROTECTION)
-		__mfc_core_unprot_firmware(core);
-#endif
-		mfc_core_change_attribute(core, 0);
-		mfc_core_change_fw_state(core, 1, MFC_FW_LOADED, 0);
-	}
-
 	if (core->num_inst == 0) {
 		mfc_core_run_deinit_hw(core);
+
+#if IS_ENABLED(CONFIG_EXYNOS_IMGLOADER)
+		imgloader_shutdown(&core->mfc_imgloader_desc);
+#endif
+
+		mfc_core_change_fw_state(core, 0, MFC_FW_INITIALIZED, 0);
+		mfc_core_change_fw_state(core, 0, MFC_FW_LOADED, 0);
+		mfc_core_change_fw_state(core, 1, MFC_FW_INITIALIZED, 0);
+		mfc_core_change_fw_state(core, 1, MFC_FW_LOADED, 0);
 
 		if (core->dev->debugfs.perf_boost_mode)
 			mfc_qos_perf_boost_disable(core);
@@ -328,6 +278,10 @@ static int __mfc_core_deinit(struct mfc_core *core, struct mfc_ctx *ctx)
 
 		if (core->dev->debugfs.dbg_enable)
 			mfc_release_dbg_info_buffer(core);
+
+#if IS_ENABLED(CONFIG_EXYNOS_CONTENT_PATH_PROTECTION)
+		__mfc_core_unprot_firmware(core);
+#endif
 
 		if (core->nal_q_handle)
 			mfc_core_nal_q_destroy(core, core->nal_q_handle);
@@ -459,39 +413,27 @@ int __mfc_core_instance_init(struct mfc_core *core, struct mfc_ctx *ctx)
 		fw_status = core->fw.status;
 	}
 
-	if (!(fw_status & MFC_FW_LOADED)) {
+	if (core->num_inst == 1) {
 		ret = mfc_request_load_firmware(core, fw_buf);
 		if (ret)
 			goto err_fw_load;
-	}
-
-#if IS_ENABLED(CONFIG_EXYNOS_S2MPU)
-	if (!(fw_status & MFC_FW_VERIFIED)) {
-		ret = __mfc_verify_fw(core, fw_buf);
-		if (ret < 0)
-			goto err_verify_fw;
-	}
-#endif
 
 #if IS_ENABLED(CONFIG_EXYNOS_CONTENT_PATH_PROTECTION)
-	if (ctx->is_drm && !(fw_status & MFC_FW_PROTECTED)) {
 		ret = __mfc_core_prot_firmware(core);
 		if (ret)
 			goto err_fw_prot;
-	}
 #endif
 
-	if (!(fw_status & MFC_FW_INITIALIZED)) {
 		core->curr_core_ctx = ctx->num;
 		core->preempt_core_ctx = MFC_NO_INSTANCE_SET;
+		mfc_core_change_attribute(core, ctx->is_drm);
 
-		ret = mfc_core_run_init_hw(core, ctx->is_drm);
+		ret = mfc_core_run_init_hw(core);
 		if (ret)
 			goto err_init_hw;
-	}
 
-	if (core->num_inst == 1)
 		__mfc_core_init(core, ctx);
+	}
 
 	return 0;
 
@@ -502,10 +444,8 @@ err_init_hw:
 
 err_fw_prot:
 #endif
-#if IS_ENABLED(CONFIG_EXYNOS_S2MPU)
-	mfc_release_verify_fw(core, fw_buf);
-
-err_verify_fw:
+#if IS_ENABLED(CONFIG_EXYNOS_IMGLOADER)
+	imgloader_shutdown(&core->mfc_imgloader_desc);
 #endif
 	mfc_core_change_fw_state(core, ctx->is_drm, MFC_FW_LOADED, 0);
 
@@ -772,7 +712,7 @@ void mfc_core_instance_cache_flush(struct mfc_core *core, struct mfc_ctx *ctx)
 	mfc_core_pm_clock_on(core, 0);
 	mfc_core_run_cache_flush(core, ctx->is_drm,
 			core->last_cmd_has_cache_flush ? MFC_NO_CACHEFLUSH : MFC_CACHEFLUSH,
-			drm_switch, 0);
+			drm_switch);
 	mfc_core_pm_clock_off(core, 0);
 }
 
@@ -1109,18 +1049,108 @@ int mfc_core_request_work(struct mfc_core *core, enum mfc_request_work work,
 	return 0;
 }
 
-#if IS_ENABLED(CONFIG_EXYNOS_S2MPU)
-int mfc_release_verify_fw(struct mfc_core *core, struct mfc_special_buf *fw_buf)
+#if IS_ENABLED(CONFIG_EXYNOS_IMGLOADER)
+int mfc_imgloader_mem_setup(struct imgloader_desc *desc, const u8 *fw_data, size_t fw_size,
+	phys_addr_t *fw_phys_base, size_t *fw_bin_size, size_t *fw_mem_size)
 {
-	/* release the permission for fw region */
-	exynos_s2mpu_release_fw_stage2_ap(fw_buf->name, 0);
+	struct mfc_core *core = (struct mfc_core *)desc->dev->driver_data;
+	int ret = 0;
 
-	mfc_core_debug(2, "[F/W] release verify fw\n");
-	if (strncmp(core->fw_buf.name, fw_buf->name, MFC_NUM_SPECIAL_BUF_NAME) == 0)
-		mfc_core_change_fw_state(core, 0, MFC_FW_VERIFIED, 0);
-	else
-		mfc_core_change_fw_state(core, 1, MFC_FW_VERIFIED, 0);
+	mfc_core_debug_enter();
+
+	ret = mfc_load_firmware(core, fw_data, fw_size);
+	if (ret)
+		return ret;
+
+	*fw_phys_base = core->fw_buf.paddr;
+	*fw_bin_size = fw_size;
+	*fw_mem_size = core->fw_buf.size;
+
+	mfc_core_debug_leave();
 
 	return 0;
 }
+
+int mfc_imgloader_verify_fw(struct imgloader_desc *desc, phys_addr_t fw_phys_base,
+	size_t fw_bin_size, size_t fw_mem_size)
+{
+	struct mfc_core *core = (struct mfc_core *)desc->dev->driver_data;
+	int ret = 0;
+
+	mfc_core_debug_enter();
+
+	mfc_core_debug(2, "power on\n");
+	ret = mfc_core_pm_power_on(core);
+	if (ret) {
+		mfc_core_err("Failed block power on, ret=%d\n", ret);
+		return ret;
+	}
+#if IS_ENABLED(CONFIG_EXYNOS_S2MPU)
+	ret = __mfc_verify_fw(core, desc->fw_id, fw_phys_base, fw_bin_size, fw_mem_size);
+#endif
+	if (ret)
+		mfc_core_pm_power_off(core);
+
+	mfc_core_debug_leave();
+
+	return ret;
+}
+
+int mfc_imgloader_blk_pwron(struct imgloader_desc *desc)
+{
+	struct mfc_core *core = (struct mfc_core *)desc->dev->driver_data;
+	int ret = 0;
+
+	mfc_core_debug_enter();
+
+	if (!mfc_core_get_pwr_ref_cnt(core)) {
+		mfc_core_debug(2, "power on\n");
+		ret = mfc_core_pm_power_on(core);
+		if (ret) {
+			mfc_core_err("Failed block power on, ret=%d\n", ret);
+			return ret;
+		}
+	}
+
+	mfc_core_debug_leave();
+
+	return 0;
+}
+
+int mfc_imgloader_deinit_image(struct imgloader_desc *desc)
+{
+	struct mfc_core *core = (struct mfc_core *)desc->dev->driver_data;
+
+	mfc_core_debug_enter();
+
+	if (mfc_core_get_pwr_ref_cnt(core)) {
+		mfc_core_debug(2, "power off\n");
+		mfc_core_pm_power_off(core);
+	}
+
+	mfc_core_debug_leave();
+
+	return 0;
+}
+
+int mfc_imgloader_shutdown(struct imgloader_desc *desc)
+{
+	struct mfc_core *core = (struct mfc_core *)desc->dev->driver_data;
+
+	mfc_core_debug(2, "[F/W] release verify fw\n");
+
+	mfc_core_change_fw_state(core, 0, MFC_FW_VERIFIED, 0);
+	mfc_core_change_fw_state(core, 1, MFC_FW_VERIFIED, 0);
+
+	return 0;
+}
+
+struct imgloader_ops mfc_imgloader_ops = {
+	.mem_setup = mfc_imgloader_mem_setup,
+	.verify_fw = mfc_imgloader_verify_fw,
+	.blk_pwron = mfc_imgloader_blk_pwron,
+	.deinit_image = mfc_imgloader_deinit_image,
+	.shutdown = mfc_imgloader_shutdown,
+};
+
 #endif

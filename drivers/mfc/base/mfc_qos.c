@@ -1235,6 +1235,34 @@ void mfc_qos_ctrl_worker(struct work_struct *work)
 	mutex_unlock(&core->qos_mutex);
 }
 
+void mfc_qos_int_operate(struct mfc_core *core, int enable)
+{
+	struct mfc_platdata *pdata = core->dev->pdata;
+	int freq_int = pdata->int_freq_fw_verify;
+
+	mfc_core_debug_enter();
+
+	if (!freq_int) {
+		mfc_core_debug(2, "[QoS] no need to request INT min freq\n");
+		return;
+	}
+
+	mutex_lock(&core->qos_mutex);
+
+	if (enable) {
+		exynos_pm_qos_add_request(&core->qos_req_int, PM_QOS_DEVICE_THROUGHPUT, freq_int);
+		MFC_TRACE_CORE("QoS add - int:%d\n", freq_int);
+		mfc_core_debug(2, "[QoS] QoS add - int:%d\n", freq_int);
+	} else {
+		exynos_pm_qos_remove_request(&core->qos_req_int);
+		MFC_TRACE_CORE("QoS remove - int\n");
+		mfc_core_debug(2, "[QoS] QoS remove - int\n");
+	}
+
+	mutex_unlock(&core->qos_mutex);
+	mfc_core_debug_leave();
+}
+
 void __mfc_qos_on_idle(struct mfc_core *core)
 {
 	struct mfc_ctx *ctx;

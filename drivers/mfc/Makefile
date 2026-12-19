@@ -26,7 +26,7 @@ exynos_mfc-y += plugin/mfc_plugin_perf_measure.o plugin/mfc_plugin_reg_api.o
 #Common base layer
 exynos_mfc-y += base/mfc_rate_calculate.o base/mfc_queue.o base/mfc_utils.o
 exynos_mfc-y += base/mfc_buf.o base/mfc_meminfo.o base/mfc_mem.o
-exynos_mfc-y += base/mfc_qos.o base/mfc_memlog.o base/mfc_llc.o base/mfc_batch.o
+exynos_mfc-y += base/mfc_qos.o base/mfc_memlog.o base/mfc_llc.o base/mfc_batch.o base/mfc_sysevent.o
 
 # test
 obj-$(CONFIG_MFC_EXYNOS_KUNIT_TEST) += test/

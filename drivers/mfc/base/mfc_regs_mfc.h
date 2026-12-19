@@ -669,9 +669,6 @@
 /* 0xF028: MFC_REG_MFC_VERSION */
 #define MFC_REG_MFC_VER_MASK				0xFFFFFFFF
 #define MFC_REG_MFC_VER_SHFT				0
-/* bits of [8:4] can be changed if there is minor change between EVT0 and EVT1. */
-#define MFC_REG_MFC_VER_MAJOR_MASK			0xFFFFFE0F
-#define MFC_REG_MFC_VER_MINOR_MASK			0x000001F0
 
 /* 0xF02C: MFC_REG_DBG_INFO_ENABLE */
 #define MFC_REG_DBG_INFO_ENABLE_SHIFT			0

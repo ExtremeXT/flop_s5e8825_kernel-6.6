@@ -40,8 +40,7 @@ int mfc_alloc_metadata_buffer(struct mfc_ctx *ctx);
 void mfc_release_metadata_buffer(struct mfc_ctx *ctx);
 
 int mfc_alloc_firmware(struct mfc_core *core);
-int mfc_load_firmware(struct mfc_core *core, struct mfc_special_buf *fw_buf,
-		const u8 *fw_data, size_t fw_size);
+int mfc_load_firmware(struct mfc_core *core, const u8 *fw_data, size_t fw_size);
 int mfc_request_load_firmware(struct mfc_core *core, struct mfc_special_buf *fw_buf);
 int mfc_release_firmware(struct mfc_core *core);
 

@@ -46,6 +46,7 @@
 #include "base/mfc_common.h"
 #include "base/mfc_meminfo.h"
 #include "base/mfc_memlog.h"
+#include "base/mfc_sysevent.h"
 
 #include "base/mfc_queue.h"
 #include "base/mfc_utils.h"
@@ -553,6 +554,46 @@ static const struct mfc_core_ops mfc_core_ops = {
 	.request_work = mfc_core_request_work,
 };
 
+#if IS_ENABLED(CONFIG_EXYNOS_IMGLOADER)
+extern struct imgloader_ops mfc_imgloader_ops;
+
+static int __mfc_core_imgloader_desc_init_each(struct platform_device *pdev,
+		struct mfc_core *core, struct imgloader_desc *desc)
+{
+	int ret;
+
+	desc->dev = &pdev->dev;
+	desc->owner = THIS_MODULE;
+	desc->ops = &mfc_imgloader_ops;
+	desc->fw_name = MFC_FW_NAME;
+	desc->fw_id = 0;
+
+	ret = imgloader_desc_init(desc);
+	if (ret)
+		mfc_core_info("[MEMINFO][F/W] MFC FW(%s) imgloader init failed\n", desc->name);
+	else
+		mfc_core_info("[MEMINFO][F/W] MFC FW(%s) imgloader init\n", desc->name);
+
+	return ret;
+}
+
+static int __mfc_core_imgloader_desc_init(struct platform_device *pdev, struct mfc_core *core)
+{
+	int ret;
+
+	/* Normal firmware */
+	core->mfc_imgloader_desc.name = core->name;
+	ret = __mfc_core_imgloader_desc_init_each(pdev, core, &core->mfc_imgloader_desc);
+
+	return ret;
+}
+
+static void __mfc_core_imgloader_desc_deinit(struct mfc_core *core)
+{
+	imgloader_desc_release(&core->mfc_imgloader_desc);
+}
+#endif
+
 #ifdef CONFIG_MFC_USE_ITMON
 static int __mfc_itmon_notifier(struct notifier_block *nb, unsigned long action,
 				void *nb_data)
@@ -817,13 +858,18 @@ static int mfc_core_probe(struct platform_device *pdev)
 	}
 
 	mfc_alloc_firmware(core);
+#if IS_ENABLED(CONFIG_EXYNOS_IMGLOADER)
+	ret = __mfc_core_imgloader_desc_init(pdev, core);
+	if (ret)
+		goto err_alloc_debug;
+#endif
 
 	core->logging_data = devm_kzalloc(&pdev->dev, sizeof(struct mfc_debug),
 			GFP_KERNEL);
 	if (!core->logging_data) {
 		dev_err(&pdev->dev, "no memory for logging data\n");
 		ret = -ENOMEM;
-		goto err_alloc_debug;
+		goto err_imgloader;
 	}
 
 #ifdef CONFIG_MFC_USE_ITMON
@@ -835,11 +881,16 @@ static int mfc_core_probe(struct platform_device *pdev)
 	core->mfc_s2mpu_nb.subsystem = core->fw_buf.name;
 	core->mfc_s2mpu_nb.notifier_call = __mfc_core_s2mpu_fault_notifier;
 	exynos_s2mpu_notifier_call_register(&core->mfc_s2mpu_nb);
-#if !IS_ENABLED(CONFIG_EXYNOS_PPMPU_FAIL_DETECTOR)
+
 	core->mfc_s2mpu_nb_drm.subsystem = core->drm_fw_buf.name;
 	core->mfc_s2mpu_nb_drm.notifier_call = __mfc_core_s2mpu_fault_notifier;
 	exynos_s2mpu_notifier_call_register(&core->mfc_s2mpu_nb_drm);
 #endif
+
+#if IS_ENABLED(CONFIG_EXYNOS_SYSTEM_EVENT)
+	ret = mfc_core_sysevent_desc_init(pdev, core);
+	if (ret)
+		goto err_imgloader;
 #endif
 
 #if IS_ENABLED(CONFIG_MFC_USE_COREDUMP)
@@ -851,6 +902,10 @@ static int mfc_core_probe(struct platform_device *pdev)
 
 	return 0;
 
+err_imgloader:
+#if IS_ENABLED(CONFIG_EXYNOS_IMGLOADER)
+	__mfc_core_imgloader_desc_deinit(core);
+#endif
 err_alloc_debug:
 	iommu_unregister_device_fault_handler(&pdev->dev);
 err_sysmmu_fault_handler:
@@ -891,6 +946,9 @@ static int mfc_core_remove(struct platform_device *pdev)
 	mfc_core_info("++%s remove\n", core->name);
 
 	mfc_mem_vmem_free(core->dev, &core->dbg_info.addr, "dbg_info");
+#if IS_ENABLED(CONFIG_EXYNOS_SYSTEM_EVENT)
+	mfc_core_sysevent_desc_deinit(core);
+#endif
 	iommu_unregister_device_fault_handler(&pdev->dev);
 	if (timer_pending(&core->meerkat_timer))
 		del_timer(&core->meerkat_timer);
@@ -915,6 +973,9 @@ static int mfc_core_remove(struct platform_device *pdev)
 	release_mem_region(core->mfc_mem->start, resource_size(core->mfc_mem));
 	mfc_core_pm_final(core);
 	mfc_core_deinit_memlog(core);
+#if IS_ENABLED(CONFIG_EXYNOS_IMGLOADER)
+	__mfc_core_imgloader_desc_deinit(core);
+#endif
 
 	mfc_core_info("--%s remove\n", core->name);
 	return 0;
