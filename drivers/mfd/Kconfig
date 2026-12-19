@@ -2375,6 +2375,28 @@ config MFD_S2P
 	  additional drivers must be enabled in order to use the functionality
 	  of the device
 
+config MFD_S2MPS25
+	tristate "SAMSUNG Electronics S2MPS25 PMIC Series Support for s5e9925"
+	depends on I2C=y
+	select MFD_CORE
+	select REGULATOR
+	help
+	  Support for the Samsung Electronics MFD series.
+	  This driver provides common support for accessing the device,
+	  additional drivers must be enabled in order to use the functionality
+	  of the device
+
+config MFD_S2MPS26
+	tristate "SAMSUNG Electronics S2MPS26 PMIC Series Support for s5e9925"
+	depends on I2C=y
+	select MFD_CORE
+	select REGULATOR
+	help
+	  Support for the Samsung Electronics MFD series.
+	  This driver provides common support for accessing the device,
+	  additional drivers must be enabled in order to use the functionality
+	  of the device
+
 config MFD_S2MPS27
 	tristate "SAMSUNG Electronics S2MPS27 PMIC Series Support for s5e9945"
 	depends on I2C=y

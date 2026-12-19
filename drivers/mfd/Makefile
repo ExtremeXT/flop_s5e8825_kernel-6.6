@@ -293,12 +293,16 @@ obj-$(CONFIG_MFD_S2P)			+= s2p_mfd.o
 s2p_mfd-$(CONFIG_MFD_S2P)		+= s2p_core.o s2p_irq.o s2p_handle_irq.o
 
 # SoC PMIC
+obj-$(CONFIG_MFD_S2MPS25)		+= s2mps25_mfd.o
+s2mps25_mfd-$(CONFIG_MFD_S2MPS25)	+= s2mps25_core.o s2mps25_irq.o
+obj-$(CONFIG_MFD_S2MPS26)		+= s2mps26_mfd.o
+s2mps26_mfd-$(CONFIG_MFD_S2MPS26)	+= s2mps26_core.o s2mps26_notifier.o
 obj-$(CONFIG_MFD_S2MPS27)		+= s2mps27_mfd.o
 s2mps27_mfd-$(CONFIG_MFD_S2MPS27)	+= s2mps27_core.o s2mps27_irq.o
 obj-$(CONFIG_MFD_S2MPS28)		+= s2mps28_mfd.o
 s2mps28_mfd-$(CONFIG_MFD_S2MPS28)	+= s2mps28_core.o s2mps28_irq.o
 obj-$(CONFIG_MFD_S2MPM07)		+= s2mpm07_mfd.o
-s2mpm07_mfd-$(CONFIG_MFD_S2MPM07)	+= s2mpm07_core.o s2mpm07_irq.o
+s2mpm07_mfd-$(CONFIG_MFD_S2MPM07)	+= s2mpm07_core.o
 
 obj-$(CONFIG_MFD_S2SE910)		+= s2se910_mfd.o
 s2se910_mfd-$(CONFIG_MFD_S2SE910)	+= s2se910_core.o s2se910_irq.o
