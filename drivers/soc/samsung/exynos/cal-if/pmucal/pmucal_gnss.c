@@ -1,5 +1,5 @@
-#include "include/pmucal_gnss.h"
-#include "include/pmucal_rae.h"
+#include <soc/samsung/pmucal/pmucal_gnss.h>
+#include <soc/samsung/pmucal/pmucal_rae.h>
 
 /**
  *  pmucal_gnss_init - init gnss.

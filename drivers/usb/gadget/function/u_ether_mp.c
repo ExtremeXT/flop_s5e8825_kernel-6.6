@@ -592,7 +592,6 @@ static netdev_tx_t mp_eth_start_xmit(struct sk_buff *skb,
 	struct usb_ep		*in;
 	u16			cdc_filter;
 	unsigned long	tx_timeout;
-	bool eth_supports_multi_frame = 0;
 
 	if (g_rndis_mp.en_timer) {
 		hrtimer_cancel(&g_rndis_mp.tx_timer);
@@ -603,7 +602,6 @@ static netdev_tx_t mp_eth_start_xmit(struct sk_buff *skb,
 	if (dev->port_usb) {
 		in = dev->port_usb->in_ep;
 		cdc_filter = dev->port_usb->cdc_filter;
-		eth_supports_multi_frame = dev->port_usb->supports_multi_frame;
 	} else {
 		in = NULL;
 		cdc_filter = 0;
@@ -676,7 +674,7 @@ static netdev_tx_t mp_eth_start_xmit(struct sk_buff *skb,
 			/* Multi frame CDC protocols may store the frame for
 			 * later which is not a dropped frame.
 			 */
-			if (eth_supports_multi_frame)
+			if (dev->port_usb->supports_multi_frame)
 				goto multiframe;
 			goto drop;
 		}
@@ -688,17 +686,6 @@ static netdev_tx_t mp_eth_start_xmit(struct sk_buff *skb,
 
 	if (skb) {
 		if (g_rndis_mp.multi_pkt_xfer) {
-			if (unlikely(!req->buf ||
-				     req->length > g_rndis_mp.tx_req_bufsize ||
-				     skb->len > g_rndis_mp.tx_req_bufsize - req->length)) {
-				dev_kfree_skb_any(skb);
-				req->length = 0;
-				spin_lock_irqsave(&dev->req_lock, flags);
-				g_rndis_mp.tx_skb_hold_count = 0;
-				spin_unlock_irqrestore(&dev->req_lock, flags);
-				dev->net->stats.tx_dropped++;
-				goto multiframe;
-			}
 			memcpy(req->buf + req->length, skb->data, skb->len);
 			req->length = req->length + skb->len;
 			length = req->length;
@@ -963,8 +950,8 @@ struct eth_dev *mp_gether_setup_name(struct usb_gadget *g,
 		free_netdev(net);
 		dev = ERR_PTR(status);
 	} else {
-		DBG(dev, "MAC %pM\n", net->dev_addr);
-		DBG(dev, "HOST MAC %pM\n", dev->host_mac);
+		INFO(dev, "MAC %pM\n", net->dev_addr);
+		INFO(dev, "HOST MAC %pM\n", dev->host_mac);
 
 		/*
 		 * two kinds of host-initiated state changes:
@@ -1052,8 +1039,8 @@ int mp_gether_register_netdev(struct net_device *net)
 		dev_dbg(&g->dev, "register_netdev failed, %d\n", status);
 		return status;
 	} else {
-		DBG(dev, "HOST MAC %pM\n", dev->host_mac);
-		DBG(dev, "MAC %pM\n", dev->dev_mac);
+		INFO(dev, "HOST MAC %pM\n", dev->host_mac);
+		INFO(dev, "MAC %pM\n", dev->dev_mac);
 
 		/* two kinds of host-initiated state changes:
 		 *  - iff DATA transfer is active, carrier is "on"

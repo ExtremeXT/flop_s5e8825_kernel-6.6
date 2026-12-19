@@ -140,14 +140,9 @@ static int s6e3hab_prepare(struct drm_panel *panel)
 
 static int s6e3hab_set_brightness(struct exynos_panel *exynos_panel, u16 br)
 {
-	u16 brightness = br;
-/* Below Byte swap logic is not required based on DRM-KMS kernel v6.6
- *
- *
- * */
-/*	brightness = (br & 0xff) << 8 | br >> 8; */
+	u16 brightness;
 
-
+	brightness = (br & 0xff) << 8 | br >> 8;
 	return exynos_dcs_set_brightness(exynos_panel, brightness);
 }
 
@@ -440,8 +435,6 @@ const struct exynos_panel_desc samsung_s6e3hab = {
 	.data_lane_cnt = 4,
 	.max_brightness = 1023, /* TODO check */
 	.dft_brightness = 511, /* TODO check */
-	.width_mm = 75,
-	.height_mm = 165,
 	.modes = s6e3hab_mode,
 	.num_modes = ARRAY_SIZE(s6e3hab_mode),
 	.lp_modes = s6e3hab_lp_mode,

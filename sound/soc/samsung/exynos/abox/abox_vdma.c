@@ -574,6 +574,20 @@ static irqreturn_t abox_vdma_ipc_handler(int ipc_id, void *dev_id,
 	case PCM_PLTDAI_ACK:
 		/* Ignore ack request and always send ack IPC to firmware. */
 		break;
+	case PCM_PLTDAI_REGISTER:
+	{
+		struct PCMTASK_HARDWARE *hardware;
+		struct device *dev_abox = dev_id;
+		struct abox_data *data = dev_get_drvdata(dev_abox);
+		void *area;
+		phys_addr_t addr;
+
+		hardware = &pcmtask_msg->param.hardware;
+		area = abox_addr_to_kernel_addr(data, hardware->addr);
+		addr = abox_addr_to_phys_addr(data, hardware->addr);
+		abox_vdma_register(dev_abox, id, stream, area, addr, hardware);
+		break;
+	}
 	default:
 		return IRQ_NONE;
 	}
@@ -686,6 +700,61 @@ void abox_vdma_register_work_func(struct work_struct *work)
 }
 
 static DECLARE_WORK(abox_vdma_register_work, abox_vdma_register_work_func);
+
+int abox_vdma_register(struct device *dev, int id, int stream,
+		void *area, phys_addr_t addr,
+		const struct PCMTASK_HARDWARE *pcm_hardware)
+{
+	struct abox_vdma_info *info = abox_vdma_get_info(id);
+	struct abox_vdma_rtd *rtd = abox_vdma_get_rtd(info, stream);
+	struct snd_dma_buffer *buffer = &rtd->buffer;
+	struct snd_pcm_hardware *hardware = &rtd->hardware;
+
+	if (!info || !rtd)
+		return -EINVAL;
+
+	if (buffer->dev.type)
+		return -EEXIST;
+
+	abox_info(dev, "%s(%d, %s, %d, %u)\n", __func__, id, pcm_hardware->name,
+			stream, pcm_hardware->buffer_bytes_max);
+
+	info->id = id;
+	info->legacy = true;
+	strncpy(info->name, pcm_hardware->name, sizeof(info->name) - 1);
+
+	rtd->iova = pcm_hardware->addr;
+
+	buffer->dev.type = SNDRV_DMA_TYPE_DEV;
+	buffer->dev.dev = dev;
+	buffer->area = area;
+	buffer->addr = addr;
+	buffer->bytes = pcm_hardware->buffer_bytes_max;
+
+	hardware->info = SNDRV_PCM_INFO_INTERLEAVED
+			| SNDRV_PCM_INFO_BLOCK_TRANSFER
+			| SNDRV_PCM_INFO_MMAP
+			| SNDRV_PCM_INFO_MMAP_VALID
+			| SNDRV_PCM_INFO_NO_PERIOD_WAKEUP;
+	hardware->formats = width_range_to_bits(pcm_hardware->width_min,
+			pcm_hardware->width_max);
+	hardware->rates = (pcm_hardware->rate_max > 192000) ?
+			SNDRV_PCM_RATE_KNOT : snd_pcm_rate_range_to_bits(
+			pcm_hardware->rate_min, pcm_hardware->rate_max);
+	hardware->rate_min = pcm_hardware->rate_min;
+	hardware->rate_max = pcm_hardware->rate_max;
+	hardware->channels_min = pcm_hardware->channels_min;
+	hardware->channels_max = pcm_hardware->channels_max;
+	hardware->buffer_bytes_max = pcm_hardware->buffer_bytes_max;
+	hardware->period_bytes_min = pcm_hardware->period_bytes_min;
+	hardware->period_bytes_max = pcm_hardware->period_bytes_max;
+	hardware->periods_min = pcm_hardware->periods_min;
+	hardware->periods_max = pcm_hardware->periods_max;
+
+	schedule_work(&abox_vdma_register_work);
+
+	return 0;
+}
 
 struct device *abox_vdma_register_component(struct device *dev,
 		int id, const char *name,
@@ -866,4 +935,11 @@ void abox_vdma_init(struct device *dev_abox)
 			abox_err(dev_abox, "vdma(%d) register failed: %ld\n",
 					i, PTR_ERR(pdev));
 	}
+#ifdef TEST
+	abox_vdma_register(dev_abox, 102, SNDRV_PCM_STREAM_PLAYBACK, test_buf,
+			virt_to_phys(test_buf), &test_hardware);
+	abox_vdma_register(dev_abox, 102, SNDRV_PCM_STREAM_CAPTURE, test_buf,
+			virt_to_phys(test_buf), &test_hardware);
+	schedule_delayed_work(&test_work, HZ * 5);
+#endif
 }

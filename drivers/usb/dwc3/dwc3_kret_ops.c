@@ -9,15 +9,10 @@
 #include <linux/irq.h>
 #include <linux/irqdesc.h>
 #include <linux/sched.h>
-#include <linux/usb/composite.h>
 #include "core.h"
 #include "gadget.h"
 #include "dwc3-exynos.h"
 #include "exynos-otg.h"
-
-#if	IS_ENABLED(CONFIG_SEC_USB_CB)
-#include <linux/usb/sec_usb_cb.h>
-#endif
 
 #include <linux/platform_device.h>
 #include "../host/xhci.h"
@@ -34,6 +29,8 @@ extern int otg_connection;
 #ifdef CONFIG_SND_EXYNOS_USB_AUDIO_GIC
 extern struct usb_hcd *exynos_main_hcd;
 extern struct usb_hcd *exynos_shared_hcd;
+#endif
+#ifdef CONFIG_SND_EXYNOS_USB_AUDIO_GIC
 extern int xhci_exynos_pm_state;
 extern int exynos_usb_scenario_info(void);
 #endif
@@ -43,7 +40,6 @@ struct kprobe_data {
 	void *x0;
 	void *x1;
 	void *x2;
-	int x3;
 };
 
 static int entry___dwc3_set_mode(struct kretprobe_instance *ri,
@@ -161,6 +157,7 @@ static int entry_dwc3_gadget_pullup(struct kretprobe_instance *ri,
 
 	pr_info("%s on=%d, pullups_connected=%d\n", __func__, is_on, dwc->pullups_connected);
 
+#if IS_ENABLED(CONFIG_SOC_S5E8855)
 	/*
 	 * Avoid unnecessary DWC3 core wake-ups If the Exynos configuration
 	 * is not completed.
@@ -169,9 +166,9 @@ static int entry_dwc3_gadget_pullup(struct kretprobe_instance *ri,
 		pr_info("%s exynos setup is not done: vbus_state =%d!!\n",
 				__func__, g_dwc3_exynos->vbus_state);
 
-		regs->regs[1] = 0;
-		g_dwc3_exynos->force_pullup = true;
-	}
+			regs->regs[1] = 0;
+		}
+#endif
 
 	if (is_on == true)
 		__irq_apply_affinity_hint(dwc->irq_gadget, cpumask_of(0x1), true);
@@ -312,158 +309,6 @@ static int exit_usb_gadget_connect_locked(struct kretprobe_instance *ri,
 	return 0;
 }
 
-static int entry_configfs_composite_setup(struct kretprobe_instance *ri,
-				   struct pt_regs *regs)
-{
-	struct usb_gadget *gadget = (struct usb_gadget *)regs->regs[0];
-	const struct usb_ctrlrequest *ctrl = (const struct usb_ctrlrequest *)regs->regs[1];
-	struct usb_composite_dev *cdev;
-	struct usb_function		*f = NULL;
-	struct usb_configuration *c = NULL;
-
-	cdev = get_gadget_data(gadget);
-	if (!cdev) {
-		pr_info("usb: cdev is NULL\n");
-		return 0;
-	}
-
-	if (cdev->config) {
-		list_for_each_entry(f, &cdev->config->functions, list)
-			if (!strcmp(f->name, "ss_mon")) {
-				if (f->req_match && !f->req_match(f, ctrl, true))
-					f->setup(f, ctrl);
-			}
-	} else {
-		list_for_each_entry(c, &cdev->configs, list)
-			list_for_each_entry(f, &c->functions, list)
-			if (!strcmp(f->name, "ss_mon")) {
-				if (f->req_match && !f->req_match(f, ctrl, true))
-					f->setup(f, ctrl);
-			}
-	}
-	return 0;
-}
-
-static int entry___dwc3_gadget_ep_enable(struct kretprobe_instance *ri,
-				   struct pt_regs *regs)
-{
-	struct dwc3_ep *dep = (struct dwc3_ep *)regs->regs[0];
-	unsigned int action = (unsigned int)regs->regs[1];
-	struct dwc3		*dwc = dep->dwc;
-
-	/* DWC3_DEPCFG_ACTION_MODIFY is only done during CONNDONE */
-	if (action == DWC3_DEPCFG_ACTION_MODIFY && dep->number == 1) {
-
-		pr_info("usb: dwc3_gadget_conndone_interrupt (%d)\n", dwc->speed);
-		switch (dwc->speed) {
-		case DWC3_DSTS_SUPERSPEED_PLUS:
-#if defined(CONFIG_USB_NOTIFY_PROC_LOG) && IS_ENABLED(CONFIG_SEC_USB_CB)
-			store_usblog_notify_cb(SEC_CB_USBSTATE,
-				(void *)"USB_STATE=ENUM:CONNDONE:PSS", NULL);
-#endif
-			break;
-		case DWC3_DSTS_SUPERSPEED:
-#if defined(CONFIG_USB_NOTIFY_PROC_LOG) && IS_ENABLED(CONFIG_SEC_USB_CB)
-			store_usblog_notify_cb(SEC_CB_USBSTATE,
-				(void *)"USB_STATE=ENUM:CONNDONE:SS", NULL);
-#endif
-			break;
-		case DWC3_DSTS_HIGHSPEED:
-#if defined(CONFIG_USB_NOTIFY_PROC_LOG) && IS_ENABLED(CONFIG_SEC_USB_CB)
-			store_usblog_notify_cb(SEC_CB_USBSTATE,
-				(void *)"USB_STATE=ENUM:CONNDONE:HS", NULL);
-#endif
-			break;
-		case DWC3_DSTS_FULLSPEED:
-#if defined(CONFIG_USB_NOTIFY_PROC_LOG) && IS_ENABLED(CONFIG_SEC_USB_CB)
-			store_usblog_notify_cb(SEC_CB_USBSTATE,
-				(void *)"USB_STATE=ENUM:CONNDONE:FS", NULL);
-#endif
-			break;
-		}
-	}
-	return 0;
-}
-
-static int entry_dwc3_gadget_reset_interrupt(struct kretprobe_instance *ri,
-				   struct pt_regs *regs)
-{
-	struct dwc3 *dwc = (struct dwc3 *)regs->regs[0];
-
-#if	IS_ENABLED(CONFIG_USB_CONFIGFS_F_SS_MON_GADGET) && IS_ENABLED(CONFIG_SEC_USB_CB)
-	usb_reset_notify_cb(dwc->gadget);
-#endif
-	pr_info("usb: dwc3_gadget_reset_interrupt (Speed:%d)\n", dwc->gadget->speed);
-	return 0;
-}
-
-static int entry_dwc3_gadget_vbus_draw(struct kretprobe_instance *ri,
-				   struct pt_regs *regs)
-{
-#if	IS_ENABLED(CONFIG_USB_CONFIGFS_F_SS_MON_GADGET) && IS_ENABLED(CONFIG_SEC_USB_CB)
-	struct usb_gadget *gadget = (struct usb_gadget *)regs->regs[0];
-#endif
-	unsigned int mA = (unsigned int)regs->regs[1];
-
-	switch (mA) {
-	case 2:
-#if	IS_ENABLED(CONFIG_USB_CONFIGFS_F_SS_MON_GADGET) && IS_ENABLED(CONFIG_SEC_USB_CB)
-		if ((gadget->state == USB_STATE_ADDRESS) || (gadget->state == USB_STATE_CONFIGURED))
-			pr_info("usb: pd usb configured : skip suspend notification\n");
-		else {
-			pr_info("usb: dwc3_gadget_vbus_draw: suspend\n");
-			make_suspend_current_event_cb();
-		}
-#endif
-		break;
-	case 100:
-		break;
-	case 500:
-		break;
-	case 900:
-		break;
-	default:
-		break;
-	}
-	return 0;
-}
-
-static int entry_dwc3_gadget_run_stop(struct kretprobe_instance *ri,
-				   struct pt_regs *regs)
-{
-	struct dwc3 *dwc = (struct dwc3 *)regs->regs[0];
-	struct kprobe_data *data = (struct kprobe_data *)ri->data;
-	int is_on = (int)regs->regs[1];
-
-	data->x0 = dwc;
-	data->x3 = is_on;
-	pr_info("usb: dwc3_gadget_run_stop : is_on = %d\n", is_on);
-
-	return 0;
-}
-
-static int exit_dwc3_gadget_run_stop(struct kretprobe_instance *ri,
-				   struct pt_regs *regs)
-{
-	unsigned long long retval = regs_return_value(regs);
-	struct kprobe_data *data = (struct kprobe_data *)ri->data;
-#if	IS_ENABLED(CONFIG_USB_CONFIGFS_F_SS_MON_GADGET) && IS_ENABLED(CONFIG_SEC_USB_CB)
-	struct dwc3 *dwc = data->x0;
-#endif
-	int is_on;
-
-	is_on = data->x3;
-#if	IS_ENABLED(CONFIG_USB_CONFIGFS_F_SS_MON_GADGET) && IS_ENABLED(CONFIG_SEC_USB_CB)
-	vbus_session_notify_cb(dwc->gadget, is_on, retval);
-#endif
-	if (retval) {
-		pr_info("usb: dwc3_gadget_run_stop : dwc3_gadget %s failed (%lld)\n",
-			is_on ? "ON" : "OFF", retval);
-	}
-
-	return 0;
-}
-
 static int entry_xhci_bus_suspend(struct kretprobe_instance *ri,
 					struct pt_regs *regs)
 {
@@ -501,7 +346,9 @@ static int exit_xhci_bus_suspend(struct kretprobe_instance *ri,
 	} else {
 		main_hcd = 0;
 #ifdef CONFIG_EXYNOS_USBDRD_PHY30
+#ifdef CONFIG_SND_EXYNOS_USB_AUDIO_GIC
 		__pm_relax(shared_hcd_wakelock);
+#endif
 #endif
 	}
 
@@ -542,7 +389,9 @@ static int entry_xhci_bus_resume(struct kretprobe_instance *ri,
 	} else {
 		main_hcd = 0;
 #ifdef CONFIG_EXYNOS_USBDRD_PHY30
+#ifdef CONFIG_SND_EXYNOS_USB_AUDIO_GIC
 		__pm_stay_awake(shared_hcd_wakelock);
+#endif
 #endif
 	}
 
@@ -586,71 +435,6 @@ static int entry_usb_stor_disconnect(struct kretprobe_instance *ri,
 	return 0;
 }
 
-#ifdef CONFIG_ANDROID_USB_CONFIGFS_UEVENT
-static int entry_android_work(struct kretprobe_instance *ri,
-				struct pt_regs *regs)
-{
-	struct work_struct *data = (struct work_struct *)regs->regs[0];
-	struct kprobe_data *kret_data = (struct kprobe_data *)ri->data;
-	char *disconnected_strs[2] = { "USB_STATE=DISCONNECTED", NULL };
-	char *connected_strs[2] = { "USB_STATE=CONNECTED", NULL };
-	char *configured_strs[2] = { "USB_STATE=CONFIGURED", NULL };
-	bool disconnected = false;
-	bool connected = false;
-	bool configured = false;
-	struct android_uevent_opts *opts = container_of(data,
-			struct android_uevent_opts, work);
-
-	kret_data->x0 = data;
-
-	if (!opts || !opts->dev)
-		return 0;
-
-	if (!opts->configured && opts->connected && opts->sw_connected) {
-		pr_info("usb: %s: send usb connected uevent when usb reconnect by reset\n", __func__);
-		opts->sw_connected = false;
-	}
-
-	if (opts->connected != opts->sw_connected) {
-		if (opts->connected)
-			connected = true;
-		else
-			disconnected = true;
-	}
-	if (opts->configured)
-		configured = true;
-
-	if (connected)
-		pr_info("[%s] sent uevent %s\n", __func__, connected_strs[0]);
-
-	if (configured)
-		pr_info("[%s] sent uevent %s\n", __func__, configured_strs[0]);
-
-	if (disconnected)
-		pr_info("[%s] sent uevent %s\n", __func__, disconnected_strs[0]);
-
-	return 0;
-}
-
-static int exit_android_work(struct kretprobe_instance *ri,
-                            struct pt_regs *regs)
-{
-    struct kprobe_data *kret_data = (struct kprobe_data *)ri->data;
-    struct work_struct *data = kret_data->x0;
-    struct android_uevent_opts *opts;
-
-    if (!data)
-        return 0;
-
-    opts = container_of(data, struct android_uevent_opts, work);
-
-    if (opts->configured)
-        pr_info("%s: USB_STATE=CONFIGURED\n", __func__);
-
-    return 0;
-}
-#endif
-
 #define ENTRY_EXIT(name) {\
 	.handler = exit_##name,\
 	.entry_handler = entry_##name,\
@@ -683,16 +467,8 @@ static struct kretprobe dwc3_kret_probes[] = {
 #if IS_ENABLED(CONFIG_SOC_S5E8855)
 	ENTRY_EXIT(dwc3_send_gadget_ep_cmd),
 #endif
-	ENTRY(configfs_composite_setup),
-	ENTRY(dwc3_gadget_reset_interrupt),
-	ENTRY(__dwc3_gadget_ep_enable),
-	ENTRY_EXIT(dwc3_gadget_run_stop),
-	ENTRY(dwc3_gadget_vbus_draw),
 	ENTRY(storage_probe),
 	ENTRY(usb_stor_disconnect),
-#ifdef CONFIG_ANDROID_USB_CONFIGFS_UEVENT
-	ENTRY_EXIT(android_work),
-#endif
 };
 
 int dwc3_kretprobe_init(void)
@@ -703,7 +479,8 @@ int dwc3_kretprobe_init(void)
 	for (i = 0; i < ARRAY_SIZE(dwc3_kret_probes); i++) {
 		ret = register_kretprobe(&dwc3_kret_probes[i]);
 		if (ret < 0) {
-			pr_err("register_kretprobe failed, dwc3_kret_probes[%d], returned %d\n", i, ret);
+			pr_err("register_kretprobe failed, returned %d\n", ret);
+			return ret;
 		}
 	}
 

@@ -25,10 +25,12 @@
 #include <linux/mm.h>
 #include <asm/cacheflush.h>
 
-#include <soc/samsung/mcu_ipc.h>
+#include "mcu_ipc.h"
 #include "modem_prj.h"
 #include "include/circ_queue.h"
+#if IS_ENABLED(CONFIG_LINK_DEVICE_WITH_SBD_ARCH)
 #include "include/sbd.h"
+#endif
 #include "include/sipc5.h"
 #include "include/legacy.h"
 #include "link_rx_pktproc.h"
@@ -224,8 +226,10 @@ struct mem_link_device {
 	/* Boot link device */
 	struct legacy_link_device legacy_link_dev;
 
+#if IS_ENABLED(CONFIG_LINK_DEVICE_WITH_SBD_ARCH)
 	/* sbd link device */
 	struct sbd_link_device sbd_link_dev;
+#endif
 
 	/**
 	 * GPIO#, MBOX#, IRQ# for IPC
@@ -305,8 +309,10 @@ struct mem_link_device {
 	struct mst_buff_head msb_log;
 
 	struct hrtimer tx_timer;
+#if IS_ENABLED(CONFIG_LINK_DEVICE_WITH_SBD_ARCH)
 	struct hrtimer sbd_tx_timer;
 	struct hrtimer sbd_print_timer;
+#endif
 #if IS_ENABLED(CONFIG_CP_PKTPROC_UL)
 	struct hrtimer pktproc_tx_timer;
 #endif
@@ -433,8 +439,10 @@ struct mem_link_device {
 		container_of(ld, struct mem_link_device, link_dev)
 #define ld_to_mem_link_device(ld) \
 		container_of(ld, struct mem_link_device, link_dev)
+#if IS_ENABLED(CONFIG_LINK_DEVICE_WITH_SBD_ARCH)
 #define sbd_to_mem_link_device(sl) \
 		container_of(sl, struct mem_link_device, sbd_link_dev)
+#endif
 
 #define MEM_IPC_MAGIC		0xAA
 #define MEM_CRASH_MAGIC		0xDEADDEAD
@@ -827,8 +835,10 @@ void pktproc_ul_q_stop(struct pktproc_queue_ul *q);
 int pktproc_ul_q_check_busy(struct pktproc_queue_ul *q);
 #endif
 
+#if IS_ENABLED(CONFIG_LINK_DEVICE_WITH_SBD_ARCH)
 void sbd_txq_stop(struct sbd_ring_buffer *rb);
 int sbd_txq_check_busy(struct sbd_ring_buffer *rb);
+#endif
 
 void txq_stop(struct mem_link_device *mld, struct legacy_ipc_device *dev);
 int txq_check_busy(struct mem_link_device *mld, struct legacy_ipc_device *dev);

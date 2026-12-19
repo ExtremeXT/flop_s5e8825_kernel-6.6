@@ -1,6 +1,6 @@
-#include "include/pmucal_system.h"
-#include "include/pmucal_rae.h"
-#include "include/pmucal_powermode.h"
+#include <soc/samsung/pmucal/pmucal_system.h>
+#include <soc/samsung/pmucal/pmucal_rae.h>
+#include <soc/samsung/pmucal/pmucal_powermode.h>
 #include <soc/samsung/exynos/debug-snapshot.h>
 
 unsigned int pmucal_sys_powermode[NUM_SYS_POWERDOWN] = {0xffffffff, };

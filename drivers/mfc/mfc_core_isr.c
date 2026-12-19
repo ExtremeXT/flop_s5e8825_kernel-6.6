@@ -2505,7 +2505,8 @@ static int __mfc_irq_ctx(struct mfc_core *core, struct mfc_ctx *ctx,
 		 * In __mfc_handle_frame(), driver can release dpb(main view) so that driver can
 		 * re-use the dpb.
 		 */
-		if (core_ctx->state == MFCINST_RUNNING || core_ctx->state == MFCINST_ABORT) {
+		if (core_ctx->state == MFCINST_RUNNING || core_ctx->state == MFCINST_ABORT ||
+				core_ctx->state == MFCINST_FINISHING) {
 			if (((mfc_get_err(err) >= MFC_REG_ERR_FRAME_CONCEAL) &&
 					(mfc_get_err(err) <= MFC_REG_ERR_WARNINGS_END)) ||
 					IS_SUB_VIEW_ERROR(ctx, err))

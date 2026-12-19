@@ -68,6 +68,9 @@ EXPORT_SYMBOL_GPL(usb3_portsc);
 bool g_vbus_active;
 EXPORT_SYMBOL_GPL(g_vbus_active);
 
+bool is_b_sess_user;
+EXPORT_SYMBOL_GPL(is_b_sess_user);
+
 static int usb_idle_ip_index;
 
 /* -------------------------------------------------------------------------- */
@@ -104,6 +107,7 @@ static const struct of_device_id exynos_dwc3_match[] = {
 };
 MODULE_DEVICE_TABLE(of, exynos_dwc3_match);
 
+#if IS_ENABLED(CONFIG_DEBUG_SNAPSHOT)
 static int exynos_usb_panic_handler(struct notifier_block *nb,
 		unsigned long act, void *data)
 {
@@ -117,7 +121,7 @@ static int exynos_usb_panic_handler(struct notifier_block *nb,
 		return -ENOENT;
 	}
 
-	if (!pm_runtime_status_suspended(exynos->dwc->dev))
+	if (!pm_runtime_suspended(exynos->dwc->dev))
 		ret = dwc3_exynos_reg_dump(exynos);
 	else
 		pr_info("%s: USB block power is off, skipping SFR dump\n", __func__);
@@ -126,7 +130,9 @@ static int exynos_usb_panic_handler(struct notifier_block *nb,
 		pr_info("%s: error return %d\n", __func__, ret);
 	return 0;
 }
+#endif
 
+#if IS_ENABLED(CONFIG_EXYNOS_ITMON) || IS_ENABLED(CONFIG_EXYNOS_ITMON_V2)
 static int exynos_usb_itmon_handler(struct notifier_block *nb,
 		unsigned long act, void *data)
 {
@@ -140,7 +146,7 @@ static int exynos_usb_itmon_handler(struct notifier_block *nb,
 		return -ENOENT;
 	}
 
-	if (!pm_runtime_status_suspended(exynos->dwc->dev))
+	if (!pm_runtime_suspended(exynos->dwc->dev))
 		ret = dwc3_exynos_reg_dump(exynos);
 	else
 		pr_info("%s: USB block power is off, skipping SFR dump\n", __func__);
@@ -149,6 +155,7 @@ static int exynos_usb_itmon_handler(struct notifier_block *nb,
 		pr_info("%s: error return %d\n", __func__, ret);
 	return 0;
 }
+#endif
 
 inline u32 dwc3_exynos_readl(void __iomem *base, u32 offset)
 {
@@ -508,29 +515,6 @@ int dwc3_exynos_core_init(struct dwc3 *dwc, struct dwc3_exynos *exynos)
 
 	dwc3_exynos_writel(dwc->regs, DWC3_GCTL, reg);
 
-	/*
-	 * For 26MHz reference clock, the GFLADJ decrement value results in a
-	 * fractional ratio when deriving the 240/480MHz internal timing. Without
-	 * enabling GFLADJ[31] (PLS1), the controller uses only the integer
-	 * decrement value, leading to slightly longer USB frame intervals.
-	 * Enable PLS1 to allow fractional adjustment (alternating decrement),
-	 * which improves frame timing accuracy and aligns SOF generation closer
-	 * to the required 1ms interval
-	 * This fixes protocol errors (-EPROTO / -71) observed with certain USB
-	 * audio devices (e.g., Sony MDR headset) that are sensitive to frame
-	 * timing accuracy.
-	 */
-	if (sclk == 26000000) {
-		pr_info("%s: sclk :%d Hz\n", __func__, sclk);
-		reg = dwc3_exynos_readl(dwc->regs, DWC3_GFLADJ);
-
-		if (!(reg & DWC3_GFLADJ_240MHZDECR_PLS1)) {
-			pr_info("%s: Update PLS1 if using sclk :%d Hz\n", __func__, sclk);
-			reg |= DWC3_GFLADJ_240MHZDECR_PLS1;
-			dwc3_exynos_writel(dwc->regs, DWC3_GFLADJ, reg);
-		}
-	}
-
 	pr_info("%s GUCTL: 0x%08x\n", __func__, dwc3_exynos_readl(dwc->regs, DWC3_GUCTL));
 	pr_info("%s GFLADJ: 0x%08x\n", __func__, dwc3_exynos_readl(dwc->regs, DWC3_GFLADJ));
 
@@ -635,7 +619,7 @@ int dwc3_exynos_set_sclk_clock(struct device *dev)
 		dev_info(dev, "sclk_rate from dts node is %d\n", sclk_rate);
 	}else {
 		dev_info(dev, "sclk_rate is not defined...Use default value(19.2Mhz)\n");
-		sclk_rate = 19500000;
+		sclk_rate = 19200000;
 	}
 	dev_info(dev, "Set USB Source clock to %d hz\n", sclk_rate);
 	clk_set_rate(exynos->sclk_clock, sclk_rate);
@@ -688,7 +672,6 @@ int dwc3_exynos_id_event(struct device *dev, int state)
 	if (!exynos)
 		return -ENOENT;
 
-	exynos->id_active = !state;
 	if (!exynos->usb_data_enabled) {
 		dev_info(exynos->dev, "skip the notification due to USB enumeration disabled\n");
 		return NOTIFY_OK;
@@ -744,6 +727,7 @@ int dwc3_exynos_vbus_event(struct device *dev, bool vbus_active)
 	mutex_lock(&fsm->lock);
 	if (fsm->b_sess_vld != vbus_active) {
 		fsm->b_sess_vld = vbus_active;
+		is_b_sess_user = false;
 		schedule_work(&rsw->work);
 	} else {
 		dev_err(dev, "%s: vbus state is unmatched!! \

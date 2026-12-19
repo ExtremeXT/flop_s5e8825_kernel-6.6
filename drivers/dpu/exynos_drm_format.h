@@ -15,7 +15,8 @@
 
 #include <linux/types.h>
 #include <linux/kernel.h>
-#include <linux/videodev2_exynos_media.h>   //TBD , 8825_FVC //depend on scaler
+#include <linux/videodev2_exynos_media.h>
+#include <drm/drm_framebuffer.h>
 
 #define DPU_UNDEF_BITS_DEPTH		0x0
 #define has_all_bits(bits, mask)	(((bits) & (mask)) == (bits))

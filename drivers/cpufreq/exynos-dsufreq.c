@@ -857,4 +857,3 @@ module_platform_driver(exynos_dsufreq_driver);
 MODULE_SOFTDEP("pre: exynos-acme");
 MODULE_DESCRIPTION("Exynos DSUFreq drvier");
 MODULE_LICENSE("GPL");
-

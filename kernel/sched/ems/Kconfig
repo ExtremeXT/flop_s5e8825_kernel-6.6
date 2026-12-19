@@ -21,11 +21,3 @@ config SCHED_EMS_TUNE
 	default n
 	help
 	  This option supports tuner for Exynos mobile scheduler.
-
-config CPU_IDLE_GOV_HALO
-        bool "Halo CPU IDLE Governor"
-        depends on SCHED_EMS
-        default n
-        help
-          This option supports idle selection for Exynos Mobile scheduler.
-

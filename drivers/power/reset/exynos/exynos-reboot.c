@@ -18,6 +18,8 @@
 #include <linux/reboot.h>
 #include <linux/reset/exynos/exynos-reset.h>
 #include <soc/samsung/exynos/exynos-soc.h>
+#include <soc/samsung/exynos/debug-snapshot.h>
+
 #include <asm/proc-fns.h>
 
 #define SPMI_VGPIO_RX_0 0
@@ -179,7 +181,7 @@ static void exynos_reboot_parse(void *cmd)
 	}
 }
 
-int exynos_restart_handler(struct notifier_block *this,
+static int exynos_restart_handler(struct notifier_block *this,
 				unsigned long mode, void *cmd)
 {
 	if (exynos_reboot_ops.acpm_reboot)
@@ -199,7 +201,6 @@ int exynos_restart_handler(struct notifier_block *this,
 
 	return NOTIFY_DONE;
 }
-EXPORT_SYMBOL_GPL(exynos_restart_handler);
 
 static struct notifier_block exynos_restart_nb = {
 	.notifier_call = exynos_restart_handler,

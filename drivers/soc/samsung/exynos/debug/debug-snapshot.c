@@ -31,13 +31,6 @@
 #include "printk_ringbuffer.h"
 #include "debug-snapshot-s3c2410-wdt.h"
 
-#if IS_ENABLED(CONFIG_SEC_PM_DEBUG)
-#include <linux/uaccess.h>
-#include <linux/proc_fs.h>
-
-static bool sec_log_full;
-#endif
-
 #define DSS_VERSION	2
 #define DSS_MAGIC	0x0D550D55
 #define DSS_BL_MAGIC	0x1234ABCD
@@ -503,9 +496,6 @@ void dbg_snapshot_hook_logger(const char *buf, size_t size,
 		if (id == DSS_ITEM_KERNEL_ID)
 			dbg_snapshot_set_val_offset(1, DSS_OFFSET_CHECK_EOB);
 		item->curr_ptr = item->head_ptr;
-#if IS_ENABLED(CONFIG_SEC_PM_DEBUG)
-		sec_log_full = true;
-#endif
 	}
 
 	/*  save the address of last_buf to physical address */
@@ -1096,60 +1086,6 @@ static struct console dss_console = {
 	.index = -1,
 };
 
-#if IS_ENABLED(CONFIG_SEC_PM_DEBUG)
-static ssize_t sec_log_read_all(struct file *file, char __user *buf,
-				size_t len, loff_t *offset)
-{
-	loff_t pos = *offset;
-	ssize_t count;
-	size_t size;
-	struct dbg_snapshot_item *item = &dss_items[DSS_ITEM_KERNEL_ID];
-
-	if (sec_log_full)
-		size = item->entry.size;
-	else
-		size = (size_t)(item->curr_ptr - item->head_ptr);
-
-	if (pos >= size)
-		return 0;
-
-	count = min(len, size);
-
-	if ((pos + count) > size)
-		count = size - pos;
-
-	if (copy_to_user(buf, item->head_ptr + pos, count))
-		return -EFAULT;
-
-	*offset += count;
-
-	return count;
-}
-
-static const struct proc_ops sec_log_proc_ops = {
-	.proc_read = sec_log_read_all,
-};
-
-static void sec_log_init(void)
-{
-	struct proc_dir_entry *entry;
-	struct dbg_snapshot_item *item = &dss_items[DSS_ITEM_KERNEL_ID];
-
-	if (!item->head_ptr)
-		return;
-
-	entry = proc_create("sec_log", 0440, NULL, &sec_log_proc_ops);
-	if (!entry) {
-		pr_err("%s: failed to create proc entry\n", __func__);
-		return;
-	}
-
-	proc_set_size(entry, item->entry.size);
-}
-#else
-static inline void sec_log_init(void) {}
-#endif /* CONFIG_SEC_PM_DEBUG */
-
 #define TEMP_KERNEL_LOG_BUF_NUM		(DSS_NR_CPUS)
 static u64 kmsg_seq;
 static u64 kmsg_dropped;
@@ -1443,8 +1379,6 @@ static int dbg_snapshot_probe(struct platform_device *pdev)
 		dev_err(dss_desc.dev, "fail to register debug-snapshot sysfs\n");
 
 	dbg_snapshot_set_version();
-
-	sec_log_init();
 
 #if IS_ENABLED(CONFIG_TRACEPOINTS) && IS_ENABLED(CONFIG_ANDROID_VENDOR_HOOKS)
 	if (register_trace_android_rvh_arm64_serror_panic(exynos_arm64_serror_panic_rvh, NULL))

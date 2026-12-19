@@ -39,8 +39,3 @@ config SND_SOC_SAMSUNG_VTS_V2_1
 	default n if SND_SOC_SAMSUNG_VTS_VERSION < 0x20100
 	default y if SND_SOC_SAMSUNG_VTS_VERSION >= 0x20100 \
 		&& SND_SOC_SAMSUNG_VTS_VERSION < 0x30000
-config VTS_EXYNOS_KUNIT_TEST
-	tristate "KUnit tests for VTS" if !KUNIT_ALL_TESTS
-	depends on KUNIT
-	depends on SND_SOC_SAMSUNG_VTS
-	default KUNIT_ALL_TESTS

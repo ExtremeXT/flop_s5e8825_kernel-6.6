@@ -57,9 +57,6 @@ struct exynos_hdr {
 
 	const struct exynos_hdr_funcs *funcs;
 	bool initialized;
-#ifdef CONFIG_DRM_MCD_HDR
-	bool enable;
-#endif
 };
 
 #if IS_ENABLED(CONFIG_DRM_SAMSUNG_HDR)

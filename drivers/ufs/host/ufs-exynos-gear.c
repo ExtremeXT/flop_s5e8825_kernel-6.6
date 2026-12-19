@@ -15,6 +15,7 @@
 #include "ufs-cal-if.h"
 #include "ufs-exynos.h"
 #include "ufs-vs-regs.h"
+#include "ufs-exynos-gear.h"
 #if IS_ENABLED(CONFIG_EXYNOS_CPUPM)
 #include <soc/samsung/exynos-cpupm.h>
 #endif

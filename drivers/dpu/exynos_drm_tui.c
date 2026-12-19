@@ -259,7 +259,7 @@ int exynos_atomic_enter_tui(void)
 	ret = drm_atomic_commit(new_state);
 	if (ret < 0)
 		goto err_new_state;
-#if IS_ENABLED(CONFIG_EXYNOS_PM_QOS) || IS_ENABLED(CONFIG_EXYNOS_PM_QOS_MODULE)
+
 	/* shoule set the default disp clock for tui */
 	if (IS_ENABLED(CONFIG_EXYNOS_BTS) && (!(op_mode & MIPI_DSI_MODE_VIDEO))) {
 		if (exynos_pm_qos_request_active(&exynos_crtc->bts->int_qos))
@@ -283,7 +283,7 @@ int exynos_atomic_enter_tui(void)
 			DRM_DEV_ERROR(dev->dev, "disp qos setting error\n");
 		}
 	}
-#endif
+
 	DPU_EVENT_LOG("TUI_ENTER", exynos_crtc, 0, "resolution[%ux%u] mode[%s]",
 			res_info.xres, res_info.yres, res_info.mode ?
 			"Video" : "Command");

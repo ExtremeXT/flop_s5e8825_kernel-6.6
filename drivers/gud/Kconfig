@@ -1,4 +1,4 @@
 #
 # Mobicore Configuration
 #
-source "drivers/gud/gud-s5e8825/Kconfig"
+source "$(KCONFIG_EXT_SOC_PREFIX)drivers/gud/gud-s5e9925/Kconfig"

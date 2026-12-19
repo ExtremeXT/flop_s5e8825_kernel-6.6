@@ -13,6 +13,7 @@
 #include <linux/module.h>
 
 #include "dma-buf-container.h"
+#include "heap_private.h"
 
 #define MAX_BUFCON_BUFS 64
 #define MAX_BUFCON_SRC_BUFS (MAX_BUFCON_BUFS - 1)
@@ -41,18 +42,17 @@ static int dmabuf_container_get_user_data(unsigned int cmd, void __user *arg,
 	}
 
 	if (ret) {
-		pr_err("%s: failed to read data from user\n", __func__);
+		perr("failed to read data from user");
 		return -EFAULT;
 	}
 
 	if ((count < 1) || (count > MAX_BUFCON_SRC_BUFS)) {
-		pr_err("%s: invalid buffer count %u\n", __func__, count);
+		perr("invalid buffer count %u", count);
 		return -EINVAL;
 	}
 
 	if (copy_from_user(fds, ufds, sizeof(fds[0]) * count)) {
-		pr_err("%s: failed to read %u dma_bufs from user\n",
-		       __func__, count);
+		perr("failed to read %u dma_bufs from user", count);
 		return -EFAULT;
 	}
 
@@ -66,7 +66,7 @@ static int dmabuf_container_put_user_data(unsigned int cmd, void __user *arg,
 	int ret;
 
 	if (fd < 0) {
-		pr_err("%s: failed to get new fd\n", __func__);
+		perr("failed to get new fd");
 		return fd;
 	}
 
@@ -84,8 +84,7 @@ static int dmabuf_container_put_user_data(unsigned int cmd, void __user *arg,
 	}
 
 	if (ret) {
-		pr_err("%s: failed to store dmabuf_container fd to user\n",
-		       __func__);
+		perr("failed to store dmabuf_container fd to user");
 
 		put_unused_fd(fd);
 		return ret;
@@ -105,7 +104,7 @@ static int dmabuf_container_put_user_data(unsigned int cmd, void __user *arg,
  * @dmabufs:	dmabuf array representing each buffers
  */
 struct dma_buf_container {
-	struct sg_table	table;
+	struct samsung_dma_buffer *buffer;
 	int		count;
 	u64		dmabuf_mask;
 	struct dma_buf	*dmabufs[];
@@ -121,39 +120,25 @@ static void dmabuf_container_put_dmabuf(struct dma_buf_container *container)
 
 static void dmabuf_container_dma_buf_release(struct dma_buf *dmabuf)
 {
-	dmabuf_container_put_dmabuf(dmabuf->priv);
+	struct samsung_dma_buffer *buffer = dmabuf->priv;
+	struct dma_buf_container *container = buffer->priv;
 
-	kfree(dmabuf->priv);
-}
+	samsung_heap_dma_buf_release(dmabuf);
 
-static struct sg_table *dmabuf_container_map_dma_buf(
-				    struct dma_buf_attachment *attachment,
-				    enum dma_data_direction direction)
-{
-	struct dma_buf_container *container = attachment->dmabuf->priv;
-
-	return &container->table;
-}
-
-static void dmabuf_container_unmap_dma_buf(struct dma_buf_attachment *attach,
-					   struct sg_table *table,
-					   enum dma_data_direction direction)
-{
-}
-
-static int dmabuf_container_mmap(struct dma_buf *dmabuf,
-				 struct vm_area_struct *vma)
-{
-	pr_err("%s: dmabuf container does not support mmap\n", __func__);
-
-	return -EACCES;
+	dmabuf_container_put_dmabuf(container);
+	kfree(container);
 }
 
 static struct dma_buf_ops dmabuf_container_dma_buf_ops = {
-	.map_dma_buf = dmabuf_container_map_dma_buf,
-	.unmap_dma_buf = dmabuf_container_unmap_dma_buf,
+	.map_dma_buf = samsung_heap_map_dma_buf,
+	.unmap_dma_buf = samsung_heap_unmap_dma_buf,
+	.begin_cpu_access = samsung_heap_dma_buf_begin_cpu_access,
+	.end_cpu_access = samsung_heap_dma_buf_end_cpu_access,
+	.vmap = samsung_heap_vmap,
+	.vunmap = samsung_heap_vunmap,
+	.mmap = samsung_heap_mmap,
+	.get_flags = samsung_heap_dma_buf_get_flags,
 	.release = dmabuf_container_dma_buf_release,
-	.mmap = dmabuf_container_mmap,
 };
 
 static bool is_dmabuf_container(struct dma_buf *dmabuf)
@@ -163,7 +148,9 @@ static bool is_dmabuf_container(struct dma_buf *dmabuf)
 
 static struct dma_buf_container *get_container(struct dma_buf *dmabuf)
 {
-	return dmabuf->priv;
+	struct samsung_dma_buffer *buffer = dmabuf->priv;
+
+	return buffer->priv;
 }
 
 static int get_dma_buf_count(struct dma_buf *dmabuf)
@@ -184,35 +171,62 @@ static struct dma_buf *__dmabuf_container_get_buffer(struct dma_buf *dmabuf,
 
 static struct dma_buf *dmabuf_container_export(struct dma_buf_container *bufcon)
 {
-	DEFINE_DMA_BUF_EXPORT_INFO(exp_info);
-	unsigned long size = 0;
-	int i;
-
-	for (i = 0; i < bufcon->count; i++)
-		size += bufcon->dmabufs[i]->size;
+	DEFINE_SAMSUNG_DMA_BUF_EXPORT_INFO(exp_info, "dmabuf-container");
+	struct dma_buf *dmabuf;
 
 	exp_info.ops = &dmabuf_container_dma_buf_ops;
-	exp_info.size = size;
+	exp_info.size = bufcon->buffer->len;
 	exp_info.flags = O_RDWR;
-	exp_info.priv = bufcon;
+	exp_info.priv = bufcon->buffer;
 
-	return dma_buf_export(&exp_info);
+	dmabuf = dma_buf_export(&exp_info);
+	if (IS_ERR(dmabuf)) {
+		perrfn("failed to export buffer (ret: %ld)", PTR_ERR(dmabuf));
+		return dmabuf;
+	}
+
+	bufcon->buffer->i_node = file_inode(dmabuf->file)->i_ino;
+	atomic_long_add(dmabuf->size, &bufcon->buffer->heap->total_bytes);
+	dmabuf_trace_alloc(dmabuf);
+
+	return dmabuf;
 }
+
+void dup_container_sg_table(struct dma_buf_container *container)
+{
+	struct scatterlist *sg, *new_sg;
+	int i, j;
+
+	new_sg = container->buffer->sg_table.sgl;
+
+	for (i = 0; i < container->count; i++) {
+		struct samsung_dma_buffer *buffer = container->dmabufs[i]->priv;
+
+		for_each_sgtable_sg(&buffer->sg_table, sg, j) {
+			sg_set_page(new_sg, sg_page(sg), sg->length, sg->offset);
+			new_sg = sg_next(new_sg);
+		}
+	}
+}
+
+static struct samsung_dma_heap dmabuf_container_heap;
 
 static struct dma_buf *create_dmabuf_container(struct dma_buf *bufs[],
 					       int count)
 {
+	struct samsung_dma_buffer *buffer;
 	struct dma_buf_container *container;
 	struct dma_buf *merged;
-	int total = 0;
-	int i, j, nelem = 0;
+	int ret, total = 0;
+	int i, j, nents = 0, nelem = 0;
+	unsigned long flags, container_flags;
+	unsigned long size = 0;
 
 	for (i = 0; i < count; i++)
 		total += get_dma_buf_count(bufs[i]);
 
 	if (total > MAX_BUFCON_BUFS) {
-		pr_err("%s: too many (%u) dmabuf merge request\n",
-		       __func__, total);
+		perr("too many (%u) dmabuf merge request", total);
 		return ERR_PTR(-EINVAL);
 	}
 
@@ -228,17 +242,73 @@ static struct dma_buf *create_dmabuf_container(struct dma_buf *bufs[],
 
 	container->count = nelem;
 
+	dma_buf_get_flags(container->dmabufs[0], &container_flags);
+
+	if (dma_heap_flags_protected(container_flags)) {
+		ret = -EINVAL;
+
+		perr("dmabuf container for protected buffer is not allowed");
+		goto err_flags;
+	}
+
+	for (i = 0; i < container->count; i++) {
+		struct dma_buf *dmabuf = container->dmabufs[i];
+		struct samsung_dma_buffer *buf = dmabuf->priv;
+
+		dma_buf_get_flags(dmabuf, &flags);
+
+		if (container_flags != flags) {
+			ret = -EINVAL;
+
+			perr("flags in container are not the same %lu %lu",
+			     container_flags, flags);
+			goto err_flags;
+		}
+
+		nents += buf->sg_table.orig_nents;
+		size += dmabuf->size;
+	}
+
+	buffer = samsung_dma_buffer_alloc(&dmabuf_container_heap, size);
+	if (IS_ERR(buffer)) {
+		ret = PTR_ERR(buffer);
+
+		goto err_flags;
+	}
+	buffer->flags = container_flags;
+	buffer->priv = container;
+
+	container->buffer = buffer;
+
+	if (sg_alloc_table(&buffer->sg_table, nents, GFP_KERNEL)) {
+		ret = -ENOMEM;
+
+		goto err_buffer_alloc;
+	}
+	dup_container_sg_table(container);
+
 	merged = dmabuf_container_export(container);
 	if (IS_ERR(merged)) {
-		pr_err("%s: failed to export dmabuf container.\n", __func__);
-		dmabuf_container_put_dmabuf(container);
-		kfree(container);
+		ret = PTR_ERR(merged);
+
+		perr("failed to export dmabuf container");
+		goto err_export;
 	}
 
 	return merged;
+
+err_export:
+	sg_free_table(&buffer->sg_table);
+err_buffer_alloc:
+	samsung_dma_buffer_free(buffer);
+err_flags:
+	dmabuf_container_put_dmabuf(container);
+	kfree(container);
+
+	return ERR_PTR(ret);
 }
 
-static struct dma_buf *dmabuf_container_create(int fds[], int count)
+struct dma_buf *dmabuf_container_create(int fds[], int count)
 {
 	struct dma_buf *bufs[MAX_BUFCON_SRC_BUFS];
 	struct dma_buf *merged;
@@ -248,8 +318,7 @@ static struct dma_buf *dmabuf_container_create(int fds[], int count)
 		bufs[i] = dma_buf_get(fds[i]);
 		if (IS_ERR(bufs[i])) {
 			merged = bufs[i];
-			pr_err("%s: failed to get dmabuf of fd %d @ %u/%u\n",
-			       __func__, fds[i], i, count);
+			perr("failed to get dmabuf of fd %d @ %u/%u", fds[i], i, count);
 
 			goto err_get;
 		}
@@ -267,6 +336,7 @@ err_get:
 
 	return merged;
 }
+EXPORT_SYMBOL_GPL(dmabuf_container_create);
 
 long dma_buf_merge_ioctl(unsigned int cmd, unsigned long arg)
 {
@@ -301,13 +371,13 @@ int dmabuf_container_set_mask_user(unsigned long arg)
 	ret = get_user(container, &udata->dmabuf_container);
 	ret |= copy_from_user(mask_array, udata->mask, sizeof(mask_array));
 	if (ret) {
-		pr_err("%s: failed to data from user\n", __func__);
+		perr("failed to data from user");
 		return -EFAULT;
 	}
 
 	dmabuf = dma_buf_get(container);
 	if (IS_ERR(dmabuf)) {
-		pr_err("%s: failed to get dmabuf %d\n", __func__, container);
+		perr("failed to get dmabuf %d", container);
 		return PTR_ERR(dmabuf);
 	}
 
@@ -328,13 +398,13 @@ int dmabuf_container_get_mask_user(unsigned long arg)
 
 	ret = get_user(container, &udata->dmabuf_container);
 	if (ret) {
-		pr_err("%s: failed to read data from user\n", __func__);
+		perr("failed to read data from user");
 		return -EFAULT;
 	}
 
 	dmabuf = dma_buf_get(container);
 	if (IS_ERR(dmabuf)) {
-		pr_err("%s: failed to get dmabuf %d\n", __func__, container);
+		perr("failed to get dmabuf %d", container);
 		return PTR_ERR(dmabuf);
 	}
 
@@ -347,7 +417,7 @@ int dmabuf_container_get_mask_user(unsigned long arg)
 
 	ret = copy_to_user(udata->mask, mask_array, sizeof(mask_array));
 	if (ret)
-		pr_err("%s: failed to write mask to user\n", __func__);
+		perr("failed to write mask to user");
 err:
 	dma_buf_put(dmabuf);
 	return ret;
@@ -358,15 +428,14 @@ int dmabuf_container_set_mask(struct dma_buf *dmabuf, u64 mask)
 	struct dma_buf_container *container;
 
 	if (!is_dmabuf_container(dmabuf)) {
-		pr_err("%s: given dmabuf is not dma-buf container\n", __func__);
+		perr("given dmabuf is not dma-buf container");
 		return -EINVAL;
 	}
 
 	container = get_container(dmabuf);
 
 	if (mask & ~((1 << container->count) - 1)) {
-		pr_err("%s: invalid mask %#llx for %u buffers\n",
-		       __func__, mask, container->count);
+		perr("invalid mask %#llx for %u buffers", mask, container->count);
 		return -EINVAL;
 	}
 
@@ -379,7 +448,7 @@ EXPORT_SYMBOL_GPL(dmabuf_container_set_mask);
 int dmabuf_container_get_mask(struct dma_buf *dmabuf, u64 *mask)
 {
 	if (!is_dmabuf_container(dmabuf)) {
-		pr_err("%s: given dmabuf is not dma-buf container\n", __func__);
+		perr("given dmabuf is not dma-buf container");
 		return -EINVAL;
 	}
 
@@ -457,15 +526,42 @@ static struct miscdevice dmabuf_container_dev = {
 	.fops = &dmabuf_container_fops,
 };
 
+/*
+ * samsung_dma_heap is dummy for maintain the code stability.
+ * The dmabuf by exporting container is created only by /dev/dmabuf-container.
+ * That should not be created by /dev/dma_heap/dmabuf-container, it is not permitted.
+ */
+int container_dma_heap_allocate(struct samsung_dma_buffer *buffer)
+{
+	return -EPERM;
+}
+
+void container_dma_heap_release(struct samsung_dma_buffer *buffer, enum df_reason reason)
+{
+}
+
+static const struct samsung_heap_ops container_dma_heap_ops = {
+	.allocate = container_dma_heap_allocate,
+	.release = container_dma_heap_release,
+};
+
+static struct samsung_dma_heap dmabuf_container_heap = {
+	.name = "dmabuf_container",
+	.ops = &container_dma_heap_ops,
+};
+
 int __init dmabuf_container_init(void)
 {
 	int ret = misc_register(&dmabuf_container_dev);
 
 	if (ret) {
-		pr_err("%s: failed to register %s\n", __func__,
-		       dmabuf_container_dev.name);
+		perr("failed to register %s", dmabuf_container_dev.name);
 		return ret;
 	}
+
+	ret = samsung_heap_add(&dmabuf_container_heap);
+	if (ret)
+		return ret;
 
 	return 0;
 }

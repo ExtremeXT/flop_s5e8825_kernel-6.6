@@ -79,6 +79,7 @@ int pktproc_ul_q_check_busy(struct pktproc_queue_ul *q)
 }
 #endif /* CONFIG_CP_PKTPROC_UL */
 
+#if IS_ENABLED(CONFIG_LINK_DEVICE_WITH_SBD_ARCH)
 void sbd_txq_stop(struct sbd_ring_buffer *rb)
 {
 	struct link_device *ld = rb->ld;
@@ -138,6 +139,7 @@ int sbd_txq_check_busy(struct sbd_ring_buffer *rb)
 
 	return -EBUSY;
 }
+#endif /* CONFIG_LINK_DEVICE_WITH_SBD_ARCH */
 
 void txq_stop(struct mem_link_device *mld, struct legacy_ipc_device *dev)
 {

@@ -35,7 +35,7 @@
 
 #if IS_ENABLED(CONFIG_LINK_DEVICE_SHMEM)
 #include <soc/samsung/shm_ipc.h>
-#include <soc/samsung/mcu_ipc.h>
+#include "mcu_ipc.h"
 #endif
 
 #include <soc/samsung/exynos-modem-ctrl.h>
@@ -631,77 +631,6 @@ static const struct of_device_id cpif_dt_match[] = {
 };
 MODULE_DEVICE_TABLE(of, cpif_dt_match);
 
-enum mif_sim_mode {
-	MIF_SIM_NONE = 0,
-	MIF_SIM_SINGLE,
-	MIF_SIM_DUAL,
-	MIF_SIM_TRIPLE,
-};
-
-#if IS_ENABLED(CONFIG_GPIO_DS_DETECT)
-static int simslot_count(struct seq_file *m, void *v)
-{
-	enum mif_sim_mode mode = (enum mif_sim_mode)m->private;
-
-	seq_printf(m, "%u\n", mode);
-	return 0;
-}
-
-static int simslot_count_open(struct inode *inode, struct file *file)
-{
-	return single_open(file, simslot_count, PDE_DATA(inode));
-}
-
-static const struct file_operations simslot_count_fops = {
-	.open	= simslot_count_open,
-	.read	= seq_read,
-	.llseek	= seq_lseek,
-	.release = single_release,
-};
-
-static enum mif_sim_mode get_sim_mode(struct device_node *of_node)
-{
-	enum mif_sim_mode mode = MIF_SIM_SINGLE;
-	int gpio_ds_det;
-	int retval;
-
-	gpio_ds_det = of_get_named_gpio(of_node, "mif,gpio_ds_det", 0);
-	if (!gpio_is_valid(gpio_ds_det)) {
-		mif_err("DT error: failed to get sim mode\n");
-		goto make_proc;
-	}
-
-	retval = gpio_request(gpio_ds_det, "DS_DET");
-	if (retval) {
-		mif_err("Failed to request GPIO(%d)\n", retval);
-		goto make_proc;
-	} else {
-		gpio_direction_input(gpio_ds_det);
-	}
-
-	retval = gpio_get_value(gpio_ds_det);
-	if (retval)
-		mode = MIF_SIM_DUAL;
-
-	mif_info("sim_mode: %d\n", mode);
-	gpio_free(gpio_ds_det);
-
-make_proc:
-	if (!proc_create_data("simslot_count", 0444, NULL, &simslot_count_fops,
-			(void *)(long)mode)) {
-		mif_err("Failed to create proc\n");
-		mode = MIF_SIM_SINGLE;
-	}
-
-	return mode;
-}
-#else
-static enum mif_sim_mode get_sim_mode(struct device_node *of_node)
-{
-	return MIF_SIM_SINGLE;
-}
-#endif
-
 static ssize_t do_cp_crash_store(struct device *dev, struct device_attribute *attr,
 		const char *buf, size_t count)
 {
@@ -759,7 +688,6 @@ static int cpif_probe(struct platform_device *pdev)
 	struct io_device **iod;
 	size_t size;
 	struct link_device *ld;
-	enum mif_sim_mode sim_mode;
 	int err;
 
 #if IS_ENABLED(CONFIG_CPIF_MEMORY_LOGGER)
@@ -821,9 +749,6 @@ static int cpif_probe(struct platform_device *pdev)
 	ld->msd = msd;
 	list_add(&ld->list, &msd->link_dev_list);
 
-	/* set sime mode */
-	sim_mode = get_sim_mode(dev->of_node);
-
 	/* char device */
 	err = cpif_cdev_alloc_region(pdata, msd);
 	if (err) {
@@ -840,10 +765,6 @@ static int cpif_probe(struct platform_device *pdev)
 	}
 
 	for (i = 0; i < pdata->num_iodevs; i++) {
-		if (sim_mode < MIF_SIM_DUAL &&
-			pdata->iodevs[i]->attrs & IO_ATTR_DUALSIM)
-			continue;
-
 		if (pdata->iodevs[i]->attrs & IO_ATTR_OPTION_REGION &&
 		    strcmp(pdata->iodevs[i]->option_region, CONFIG_OPTION_REGION))
 			continue;

@@ -18,7 +18,6 @@
 #include <linux/dma-buf.h>
 
 #include "exynos_drm_gem.h"
-#include <drm/drm_framebuffer.h>
 
 #define MAX_FB_BUFFER	4
 

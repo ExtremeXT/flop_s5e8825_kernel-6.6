@@ -233,8 +233,6 @@ static int exynos_pd_dbg_probe(struct platform_device *pdev)
 #endif
 	platform_set_drvdata(pdev, dbg_info);
 
-	device_enable_async_suspend(&pdev->dev);
-
 	pm_runtime_enable(&pdev->dev);
 
 	ret = pm_runtime_get_sync(&pdev->dev);

@@ -24,7 +24,7 @@
 #include <linux/debugfs.h>
 #include <soc/samsung/exynos-smc.h>
 
-#include <soc/samsung/exynos-tzasc.h>
+#include <soc/samsung/exynos/exynos-tzasc.h>
 
 
 static irqreturn_t exynos_tzasc_irq_handler(int irq, void *dev_id)

@@ -41,6 +41,7 @@ int exynos_drm_gem_mmap(struct file *filp, struct vm_area_struct *vma);
 int exynos_drm_gem_dumb_map_offset(struct drm_file *file_priv,
 				   struct drm_device *dev, uint32_t handle,
 				   uint64_t *offset);
+void exynos_drm_gem_free_object(struct drm_gem_object *obj);
 struct exynos_drm_gem *exynos_drm_gem_alloc(struct drm_device *dev,
 					    size_t size, unsigned int flags);
 struct drm_gem_object *

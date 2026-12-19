@@ -1,9 +1,9 @@
 #include <soc/samsung/cal-if.h>
-#include "../pwrcal-env.h"
-#include "include/pmucal_system.h"
-#include "include/pmucal_powermode.h"
-#include "include/pmucal_rae.h"
-#include "include/pmucal_cpu.h"
+#include <soc/samsung/pwrcal-env.h>
+#include <soc/samsung/pmucal/pmucal_system.h>
+#include <soc/samsung/pmucal/pmucal_rae.h>
+#include <soc/samsung/pmucal/pmucal_powermode.h>
+#include <soc/samsung/pmucal/pmucal_cpu.h>
 
 void pmucal_powermode_hint(unsigned int mode)
 {

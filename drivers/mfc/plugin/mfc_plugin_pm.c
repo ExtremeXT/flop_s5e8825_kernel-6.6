@@ -12,73 +12,17 @@
 
 #include <linux/pm_runtime.h>
 #include <linux/clk.h>
-#include <soc/samsung/exynos-smc.h>
+#include <soc/samsung/exynos/exynos-hvc.h>
 
 #include "mfc_plugin_pm.h"
 #include "base/mfc_utils.h"
 
 void mfc_plugin_protection_on(struct mfc_core *core)
 {
-#if IS_ENABLED(CONFIG_EXYNOS_CONTENT_PATH_PROTECTION)
-	unsigned long flags;
-	int ret = 0;
-
-	spin_lock_irqsave(&core->pm.clklock, flags);
-
-	if (atomic_read(&core->pm.protect_ref)) {
-		spin_unlock_irqrestore(&core->pm.clklock, flags);
-		mfc_core_debug(3, "protection is already enabled\n");
-		return;
-	}
-
-	mfc_core_debug(3, "Begin: protection\n");
-	ret = exynos_smc(SMC_PROTECTION_SET, 0, PROT_MFC1, SMC_PROTECTION_ENABLE);
-	if (ret != DRMDRV_OK) {
-		mfc_core_err("protection failed! ret(%u)\n", ret);
-		call_dop(core, dump_and_stop_debug_mode, core);
-		spin_unlock_irqrestore(&core->pm.clklock, flags);
-		return;
-	}
-	mfc_core_change_attribute(core, 1);
-
-	atomic_set(&core->pm.protect_ref, 1);
-	MFC_TRACE_CORE("protection\n");
-	mfc_core_debug(3, "End: protection\n");
-	spin_unlock_irqrestore(&core->pm.clklock, flags);
-#endif
 }
 
 void mfc_plugin_protection_off(struct mfc_core *core)
 {
-#if IS_ENABLED(CONFIG_EXYNOS_CONTENT_PATH_PROTECTION)
-	unsigned long flags;
-	int state;
-	int ret = 0;
-
-	spin_lock_irqsave(&core->pm.clklock, flags);
-
-	state = atomic_read(&core->pm.pwr_ref);
-	if (state != 1) {
-		spin_unlock_irqrestore(&core->pm.clklock, flags);
-		mfc_core_debug(3, "request only once before the last power off (%d)\n", state);
-		return;
-	}
-
-	mfc_core_debug(3, "Begin: un-protection\n");
-	ret = exynos_smc(SMC_PROTECTION_SET, 0, PROT_MFC1, SMC_PROTECTION_DISABLE);
-	if (ret != DRMDRV_OK) {
-		mfc_core_err("un-protection failed! ret(%u)\n", ret);
-		call_dop(core, dump_and_stop_debug_mode, core);
-		spin_unlock_irqrestore(&core->pm.clklock, flags);
-		return;
-	}
-	mfc_core_change_attribute(core, 0);
-
-	atomic_set(&core->pm.protect_ref, 0);
-	MFC_TRACE_CORE("un-protection\n");
-	mfc_core_debug(3, "End: un-protection\n");
-	spin_unlock_irqrestore(&core->pm.clklock, flags);
-#endif
 }
 
 

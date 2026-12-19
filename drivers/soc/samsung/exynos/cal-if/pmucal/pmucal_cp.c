@@ -1,7 +1,7 @@
 #include <soc/samsung/exynos-smc.h>
 
-#include "include/pmucal_cp.h"
-#include "include/pmucal_rae.h"
+#include <soc/samsung/pmucal/pmucal_cp.h>
+#include <soc/samsung/pmucal/pmucal_rae.h>
 
 /**
  *  pmucal_cp_init - init cp.

@@ -118,27 +118,13 @@ config SEC_SND_SYNCHRONIZED_IPC
 	  the Samsung SoC ABOX interface. You will also need to
 	  select the audio interfaces to support below.
 
-config SND_SOC_SAMSUNG_ABOX_CHANGE_RMEM_SIZE
-	tristate "Release some reserved memory"
+config SND_SOC_TPLG_USAGE_CHECK
+	bool "Check TPLG usage for pipeline control"
 	depends on SND_SOC_SAMSUNG_ABOX
-	depends on SND_SOC_SAMSUNG_AUDIO
 	default n
-	help
-	  change reserved memory size for abox_dbg or abox_slog
-	  check debug_level or force_upload before alloc reserved memory and change the size.
 
-# SPDX-License-Identifier: GPL-2.0-only
-
-config SEC_SND_SYNCHRONIZED_IPC_AW
-	tristate "Samsung SYNC IPC AW"
+config SND_SOC_SAMSUNG_ABOX_LOG_SINGLE
+	bool "define the number of abox logging files in proc"
 	help
-	  Say Y or M if you want to add support for external devices attached to
-	  the Samsung SoC ABOX interface. You will also need to
-	  select the audio interfaces to support below.
-
-config SEC_SND_SYNCHRONIZED_IPC_GDX
-	tristate "Samsung SYNC IPC GDX"
-	help
-	  Say Y or M if you want to add support for external devices attached to
-	  the Samsung SoC ABOX interface. You will also need to
-	  select the audio interfaces to support below.
+	  Say Y or M if you don't want to use log-01 to save memory(use only log-00).
+	default n

@@ -420,20 +420,17 @@ static int s51xx_pcie_probe(struct pci_dev *pdev,
 	dev_info(dev, "db_addr : 0x%x , val : 0x%x, offset : 0x%x\n",
 			db_addr, val, (unsigned int)s51xx_pcie->dbaddr_offset);
 
-#if 0
 	pr_err("Disable BAR resources.\n");
-	for (i = 0; i < 6; i++) {
+	for (i = 2; i < 6; i++) {
 		pdev->resource[i].start = 0x0;
 		pdev->resource[i].end = 0x0;
-		pdev->resource[i].flags = 0x82000000;
-		pci_assign_resource(pdev, i);
+		pdev->resource[i].flags = 0x0;
+		//pci_assign_resource(pdev, i);
 	}
-#endif
 
 	/* EP BAR setup: BAR0 (4kB) */
 	pdev->resource[0].start = val;
 	pdev->resource[0].end = val + SZ_4K;
-	//pdev->resource[0].flags = 0x82000000;
 	pci_assign_resource(pdev, 0);
 
 	/* get Doorbell base address from root bus range */

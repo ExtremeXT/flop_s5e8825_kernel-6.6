@@ -30,9 +30,6 @@ struct exynos_drm_connector_properties {
 	struct drm_property *lp_mode;
 	struct drm_property *hdr_sink_connected;
 	struct drm_property *restrictions;
-#if IS_ENABLED(CONFIG_SUPPORT_MASK_LAYER) || IS_ENABLED(CONFIG_USDM_PANEL_MASK_LAYER)
-	struct drm_property *fingerprint_mask;
-#endif
 };
 
 struct exynos_display_dsc {
@@ -83,10 +80,6 @@ struct exynos_drm_connector_state {
 	 *  on & off during the recovery
 	 */
 	bool requested_panel_recovery;
-#if IS_ENABLED(CONFIG_SUPPORT_MASK_LAYER) || IS_ENABLED(CONFIG_USDM_PANEL_MASK_LAYER)
-	/* @fingerprint_mask: boolead, if true it means fingerprint is on */
-	bool fingerprint_mask;
-#endif
 };
 
 #define to_exynos_connector_state(c)		\

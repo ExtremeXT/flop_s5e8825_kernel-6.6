@@ -68,6 +68,7 @@ struct dwc3_otg {
 	int                     irq;
 	void __iomem            *regs;
 	struct wakeup_source	*wakelock;
+	struct wakeup_source	*reconn_wakelock;
 
 	unsigned		ready:1;
 
@@ -147,7 +148,6 @@ extern void usb_dr_role_control(int on);
 /* DP API */
 int dwc3_exynos_otg_is_usb_ready(void);
 int dwc3_exynos_otg_inform_dp_use(int use, int lane_cnt);
-int dwc3_gadget_get_cmply_link_state(void *drv_data);
 
 #ifdef CONFIG_SND_EXYNOS_USB_AUDIO
 extern struct exynos_usb_audio *usb_audio;

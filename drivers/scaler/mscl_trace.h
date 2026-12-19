@@ -2,7 +2,7 @@
 /*
  * M2M Scaler trace support
  *
- * Copyright (C) 2026 Samsung Electronics Co., Ltd.
+ * Copyright (C) 2022 Samsung Electronics Co., Ltd.
  */
 
 #undef TRACE_SYSTEM

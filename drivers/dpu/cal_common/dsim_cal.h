@@ -106,16 +106,6 @@ enum dsim_panel_mode {
 	DSIM_COMMAND_MODE,
 };
 
-enum dsim_datalane_status {
-	DSIM_DATALANE_STATUS_STOPDATA,
-	DSIM_DATALANE_STATUS_HSDT,
-	DSIM_DATALANE_STATUS_LPDT,
-	DSIM_DATALANE_STATUS_TRIGGER,
-	DSIM_DATALANE_STATUS_ULPSDATA,
-	DSIM_DATALANE_STATUS_SEWCALDATA,
-	DSIM_DATALANE_STATUS_BTA
-};
-
 struct stdphy_pms {
 	unsigned int p;
 	unsigned int m;
@@ -132,11 +122,6 @@ struct stdphy_pms {
 	unsigned int fout_mask;
 	unsigned int rsel;
 	bool dither_en;
-#if IS_ENABLED(CONFIG_DRM_MCD_COMMON)
-/* Save m and k values required for freq_hop */
-	unsigned int freq_hop_m;
-	unsigned int freq_hop_k;
-#endif
 };
 
 struct dphy_timing_value {
@@ -166,7 +151,6 @@ struct dsim_reg_config {
 	unsigned int		line_cmd_allow;
 	unsigned int		line_stable_vfp;
 	u32			burst_cmd_en;
-	bool			ignore_rx_trail;
 };
 
 void dsim_regs_desc_init(void __iomem *reg_base, const char *name,
@@ -182,8 +166,6 @@ void dsim_reg_start(u32 id);
 int dsim_reg_stop(u32 id, u32 lanes);
 void dsim_reg_recovery_process(u32 id);
 
-void dsim_reg_enable_packetgo(u32 id, u32 en);
-
 /* ULPS control */
 int dsim_reg_exit_ulps_and_start(u32 id, u32 ddi_type, u32 lanes);
 int dsim_reg_stop_and_enter_ulps(u32 id, u32 ddi_type, u32 lanes);
@@ -191,8 +173,6 @@ int dsim_reg_stop_and_enter_ulps(u32 id, u32 ddi_type, u32 lanes);
 /* DSIM interrupt control */
 int dsim_reg_get_int_and_clear(u32 id);
 void dsim_reg_clear_int(u32 id, u32 int_src);
-int dsim_reg_get_int(u32 id);
-void dsim_reg_wait_clear_int(u32 id, u32 int_num);
 
 /* DSIM read/write command control */
 void dsim_reg_wr_tx_header(u32 id, u32 d_id, unsigned long d0, u32 d1, u32 bta);

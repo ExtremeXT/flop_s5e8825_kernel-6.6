@@ -123,8 +123,6 @@
 #define OFFSET_DSS_CUSTOM		(0xF000)
 #define CUSTOM_MAX_PRIO			(7)
 
-#define HISTORY_MAGIC			(0xCAFECAFE)
-
 enum err_type {
 	TMOUT,
 	PRTCHKER,

@@ -63,10 +63,7 @@ struct exynos_cpufreq_domain {
 	unsigned int			min_freq;
 	unsigned int			boot_freq;
 	unsigned int			resume_freq;
-	unsigned int			request_freq;
 	unsigned int			old;
-
-	bool 				in_suspend;
 
 	/* freq qos */
 	struct freq_qos_request		min_qos_req;

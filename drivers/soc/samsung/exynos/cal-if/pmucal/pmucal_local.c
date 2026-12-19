@@ -1,5 +1,5 @@
-#include "include/pmucal_local.h"
-#include "include/pmucal_rae.h"
+#include <soc/samsung/pmucal/pmucal_local.h>
+#include <soc/samsung/pmucal/pmucal_rae.h>
 #include <soc/samsung/exynos/debug-snapshot.h>
 
 #ifndef PWRCAL_TARGET_LINUX
@@ -49,7 +49,7 @@ int pmucal_local_enable(unsigned int pd_id)
 					PMUCAL_PREFIX, pd_id);
 			return -ENOENT;
 		}
-#if IS_ENABLED(CONFIG_EXYNOS_PD_EL3)
+
 		if (pmucal_pd_list[pd_id].need_smc) {
 			ret = exynos_pd_tz_restore(pmucal_pd_list[pd_id].need_smc);
 			if (ret) {
@@ -58,7 +58,7 @@ int pmucal_local_enable(unsigned int pd_id)
 				goto err_out;
 			}
 		}
-#endif
+
 		ret = pmucal_rae_handle_seq(pmucal_pd_list[pd_id].cmu_init,
 				pmucal_pd_list[pd_id].num_cmu_init);
 
@@ -72,7 +72,6 @@ int pmucal_local_enable(unsigned int pd_id)
 
 	}
 	else{
-#if IS_ENABLED(CONFIG_EXYNOS_PD_EL3)
 		if (pmucal_pd_list[pd_id].need_smc) {
 			ret = exynos_pd_tz_restore(pmucal_pd_list[pd_id].need_smc);
 			if (ret) {
@@ -81,7 +80,7 @@ int pmucal_local_enable(unsigned int pd_id)
 				goto err_out;
 			}
 		}
-#endif
+
 		ret = pmucal_rae_restore_seq(pmucal_pd_list[pd_id].save,
 				pmucal_pd_list[pd_id].num_save);
 		if (ret) {
@@ -92,7 +91,6 @@ int pmucal_local_enable(unsigned int pd_id)
 		}
 	}
 #else
-#if IS_ENABLED(CONFIG_EXYNOS_PD_EL3)
 	if (pmucal_pd_list[pd_id].need_smc) {
 		ret = exynos_pd_tz_restore(pmucal_pd_list[pd_id].need_smc);
 		if (ret) {
@@ -101,7 +99,7 @@ int pmucal_local_enable(unsigned int pd_id)
 			goto err_out;
 		}
 	}
-#endif
+
 	ret = pmucal_rae_restore_seq(pmucal_pd_list[pd_id].save,
 			pmucal_pd_list[pd_id].num_save);
 	if (ret) {
@@ -119,8 +117,6 @@ int pmucal_local_enable(unsigned int pd_id)
 	return 0;
 
 err_out:
-	if (pd_id < pmucal_pd_list_size)
-		pr_auto(ASL1, "%s occur error at power on!\n", pmucal_pd_list[pd_id].name);
 	dump_stack();
 	msleep(1000);
 	dbg_snapshot_expire_watchdog();
@@ -159,7 +155,6 @@ int pmucal_local_disable(unsigned int pd_id)
 	pmucal_rae_save_seq(pmucal_pd_list[pd_id].save,
 				pmucal_pd_list[pd_id].num_save);
 
-#if IS_ENABLED(CONFIG_EXYNOS_PD_EL3)
 	if (pmucal_pd_list[pd_id].need_smc) {
 		ret = exynos_pd_tz_save(pmucal_pd_list[pd_id].need_smc);
 		if (ret) {
@@ -168,7 +163,6 @@ int pmucal_local_disable(unsigned int pd_id)
 			goto err_out;
 		}
 	}
-#endif
 
 	pmucal_dbg_set_emulation(pmucal_pd_list[pd_id].dbg);
 
@@ -198,8 +192,6 @@ int pmucal_local_disable(unsigned int pd_id)
 	return 0;
 
 err_out:
-	if (pd_id < pmucal_pd_list_size)
-		pr_auto(ASL1, "%s occur error at power off!\n", pmucal_pd_list[pd_id].name);
 	dump_stack();
 	msleep(1000);
 	dbg_snapshot_expire_watchdog();

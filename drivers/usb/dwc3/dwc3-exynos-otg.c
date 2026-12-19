@@ -21,7 +21,6 @@
  */
 
 #include <linux/mutex.h>
-#include <linux/usb/exynos_audio.h>
 #include <linux/platform_device.h>
 #include <linux/regulator/consumer.h>
 #include <linux/pm_runtime.h>
@@ -39,9 +38,6 @@
 #include <linux/of_device.h>
 #endif
 //#include "../../base/base.h"
-#if	IS_ENABLED(CONFIG_SEC_USB_CB)
-#include <linux/usb/sec_usb_cb.h>
-#endif
 #if defined(CONFIG_OTG_CDP_SUPPORT)
 #include "../notify_lsi/sec_battery_common.h"
 #endif
@@ -61,6 +57,7 @@
 
 #define PORT_POWER		BIT(9)
 #define XHCI_HUB_EVENT_TIMEOUT	(300)
+#define TURN_GADGET(on)		(on ? "TURN_ON_GADGET" : "TURN_OFF_GADGET")
 
 enum usb_port_state {
 	PORT_EMPTY = 0,		/* OTG only */
@@ -112,6 +109,7 @@ extern struct wakeup_source *shared_hcd_wakelock;
 
 
 extern bool g_vbus_active;
+extern bool is_b_sess_user;
 
 #if defined(CONFIG_SOC_S5E9955)
 int host_detect;
@@ -137,6 +135,7 @@ static int dwc3_otg_statemachine(struct otg_fsm *fsm)
 {
 	struct usb_otg *otg = fsm->otg;
 	struct dwc3_otg	*dotg = container_of(otg, struct dwc3_otg, otg);
+	struct dwc3_exynos *exynos = dotg->exynos;
 	enum usb_otg_state prev_state = otg->state;
 	int ret = 0;
 
@@ -165,6 +164,7 @@ static int dwc3_otg_statemachine(struct otg_fsm *fsm)
 		if (!fsm->id) {
 			otg->state = OTG_STATE_A_IDLE;
 		} else if (fsm->b_sess_vld) {
+			exynos->retry_cnt = 0;
 			ret = otg_start_gadget(fsm, 1);
 			if (!ret)
 				otg->state = OTG_STATE_B_PERIPHERAL;
@@ -174,6 +174,7 @@ static int dwc3_otg_statemachine(struct otg_fsm *fsm)
 		break;
 	case OTG_STATE_B_PERIPHERAL:
 		if (!fsm->id || !fsm->b_sess_vld) {
+			exynos->retry_cnt = REMOVED_RETRY_CNT;
 			ret = otg_start_gadget(fsm, 0);
 			if (!ret)
 				otg->state = OTG_STATE_B_IDLE;
@@ -598,6 +599,8 @@ static int dwc3_otg_start_host(struct otg_fsm *fsm, int on)
 							dotg->pm_qos_int_val);
 #endif
 		}
+		/* update phy tune value before phy_enable */
+		dwc3_otg_phy_tune(fsm);
 
 #if defined(CONFIG_OTG_CDP_SUPPORT)
 		/* vbus control test */
@@ -646,16 +649,15 @@ static int dwc3_otg_start_host(struct otg_fsm *fsm, int on)
 		__pm_stay_awake(main_hcd_wakelock);
 #endif
 #ifdef CONFIG_EXYNOS_USBDRD_PHY30
+#ifdef CONFIG_SND_EXYNOS_USB_AUDIO_GIC
 		shared_hcd_wakelock = wakeup_source_register(dwc->dev, "shared_hcd");
 		__pm_stay_awake(shared_hcd_wakelock);
+#endif
 #endif
 		g_xhci_exynos->rhdev = NULL;
 		g_xhci_exynos->srhdev = NULL;
 		pr_info("%s: register_notify\n", __func__);
 		dwc3_exynos_otg_register_notify();
-
-		/* update phy tune value before phy_enable */
-		dwc3_otg_phy_tune(fsm);
 
 		dwc3_exynos_core_init(dwc, exynos);
 		dwc3_bus_control(exynos, 1);
@@ -674,14 +676,8 @@ static int dwc3_otg_start_host(struct otg_fsm *fsm, int on)
 			device_set_wakeup_enable(&exynos_main_hcd->self.root_hub->dev, 1);
 		if (exynos_shared_hcd)
 			device_set_wakeup_enable(&exynos_shared_hcd->self.root_hub->dev, 1);
-#if IS_ENABLED(CONFIG_SEC_USB_CB)
-		usbpd_set_host_on_cb(on);
-#endif
 #endif
 	} else {
-#if IS_ENABLED(CONFIG_SEC_USB_CB)
-		usbpd_set_host_on_cb(on);
-#endif
 		otg_connection = 0;
 
 		if (dotg->dwc3_suspended == USB_SUSPEND_PREPARE) {
@@ -693,12 +689,12 @@ static int dwc3_otg_start_host(struct otg_fsm *fsm, int on)
 #ifdef CONFIG_SND_EXYNOS_USB_AUDIO_GIC
 		__pm_relax(main_hcd_wakelock);
 		wakeup_source_unregister(main_hcd_wakelock);
-		main_hcd_wakelock = NULL;
 #endif
 #ifdef CONFIG_EXYNOS_USBDRD_PHY30
+#ifdef CONFIG_SND_EXYNOS_USB_AUDIO_GIC
 		__pm_relax(shared_hcd_wakelock);
 		wakeup_source_unregister(shared_hcd_wakelock);
-		shared_hcd_wakelock = NULL;
+#endif
 #endif
 		pr_info("%s: wakeup source unregister\n", __func__);
 
@@ -787,6 +783,72 @@ u8 dwc3_otg_get_link_state(struct dwc3 *dwc)
 }
 EXPORT_SYMBOL_GPL(dwc3_otg_get_link_state);
 
+int exynos_usb_recovery_reconn(void);
+
+static void retry_configuration(struct timer_list *t)
+{
+	struct dwc3_exynos *exynos = from_timer(exynos, t, usb_connect_timer);
+	struct usb_gadget *gadget = exynos->dwc->gadget;
+	struct usb_composite_dev *cdev = get_gadget_data(gadget);
+	u8 state;
+
+	pr_info("%s: +++\n", __func__);
+
+	if (exynos->retry_disable == 1) {
+		pr_err("Stop retry configuration(retry disabled)\n");
+		return;
+	}
+
+	if (cdev == NULL || exynos->retry_cnt == REMOVED_RETRY_CNT) {
+		pr_err("Stop retry configuration(cdev is NULL) or Removed\n");
+		if (cdev == NULL)
+			mod_timer(&exynos->usb_connect_timer,
+					jiffies + CHG_CONNECTED_DELAY_TIME);
+		return;
+	}
+
+	state = dwc3_otg_get_link_state(exynos->dwc);
+	if (state == DWC3_LINK_STATE_CMPLY || state == DWC3_LINK_STATE_LPBK) {
+		exynos->retry_cnt = 0;
+		pr_info("%s: Don't retry in compliance mode\n", __func__);
+		return;
+	}
+
+	if (!exynos->dwc->gadget_driver) {
+		pr_info("%s: Postpone retry configuration(gadget_driver is NULL) !!\n", __func__);
+		mod_timer(&exynos->usb_connect_timer,
+				jiffies + CHG_CONNECTED_DELAY_TIME);
+		return;
+	}
+
+	if (!cdev->config || exynos->retry_disable == 2) {
+		if (exynos->retry_cnt >= MAX_ENUM_RETRY_CNT) {
+			pr_err("%s: Re-try 5 times, But usb enumeration fail\n",
+					__func__);
+			exynos->connection_fail = CONNECTION_FAIL_SET;
+			return;
+		}
+
+		pr_info("%s: retry USB enumeration, retry count : %d\n",
+				__func__, exynos->retry_cnt);
+
+		exynos_usb_recovery_reconn();
+
+		exynos->retry_cnt += 1;
+		if (exynos->retry_disable == 2) {
+			pr_info("%s: clear retry_disable\n", __func__);
+			exynos->retry_disable = 0;
+		}
+	} else {
+		exynos->retry_cnt = 0;
+		exynos->connection_fail = CONNECTION_FAIL_CLEAR;
+		pr_info("%s: already configuration done!!\n", __func__);
+		return;
+	}
+
+	pr_info("%s: ---\n", __func__);
+}
+
 static void dwc3_check_core_idle(struct dwc3 *dwc)
 {
 	u32 reg, count;
@@ -868,6 +930,7 @@ static int dwc3_otg_start_gadget(struct otg_fsm *fsm, int on)
 	int ret = 0;
 	int wait_counter = 0, extra_delay = 0;
 	u32 evt_count, evt_buf_cnt;
+	char *gadget_state[] = { TURN_GADGET(on), NULL};
 
 	if (!otg->gadget) {
 		dev_err(dev, "%s does not have any gadget\n", __func__);
@@ -894,6 +957,9 @@ static int dwc3_otg_start_gadget(struct otg_fsm *fsm, int on)
 	if (on) {
 		__pm_stay_awake(dotg->wakelock);
 		pr_info("%s: usb_role_switch_set_role = DWC3_GCTL_PRTCAP_DEVICE\n", __func__);
+
+		/* update phy tune value before phy_enable */
+		dwc3_otg_phy_tune(fsm);
 
 		usb_role_switch_set_role(dwc->role_sw, DWC3_GCTL_PRTCAP_DEVICE);
 		if (dotg->pm_qos_hsi0_val) {
@@ -947,9 +1013,6 @@ static int dwc3_otg_start_gadget(struct otg_fsm *fsm, int on)
 			pm_runtime_set_suspended(dev);
 		}
 
-		/* update phy tune value before phy_enable */
-		dwc3_otg_phy_tune(fsm);
-
 		dwc3_exynos_core_init(dwc, exynos);
 
 #if IS_ENABLED(CONFIG_USB_EXYNOS_TPMON_MODULE)
@@ -957,18 +1020,19 @@ static int dwc3_otg_start_gadget(struct otg_fsm *fsm, int on)
 #endif
 		dwc3_otg_pm_ctrl(exynos, 0);
 		dwc3_bus_control(exynos, 0);
+		pr_info("%s: start check usb configuration timer\n", __func__);
+		timer_setup(&exynos->usb_connect_timer, retry_configuration, 0);
+		mod_timer(&exynos->usb_connect_timer,
+				jiffies + CHG_CONNECTED_DELAY_TIME);
 
+		/*
+		 * Skip sending the uevent when the b_sess flag is changed by the
+		 * user through sysfs, However, send the uevent when there is a
+		 * cable connect/disconnect event.
+		 */
+		if (is_b_sess_user != true)
+			kobject_uevent_env(&exynos->dev->kobj, KOBJ_BIND, gadget_state);
 		exynos->vbus_state = true;
-
-		if (g_dwc3_exynos->force_pullup && !dwc->pullups_connected &&
-				dwc->gadget && dwc->gadget->udc->driver) {
-			pr_info("Trigger force pullup \n");
-			usb_gadget_connect(dwc->gadget);
-			g_dwc3_exynos->force_pullup = false;
-		}
-#if	IS_ENABLED(CONFIG_USB_CONFIGFS_F_SS_MON_GADGET) && IS_ENABLED(CONFIG_SEC_USB_CB)
-		vbus_session_notify_cb(dwc->gadget, on, EAGAIN);
-#endif
 
 	} else {
 		exynos->vbus_state = false;
@@ -980,6 +1044,7 @@ static int dwc3_otg_start_gadget(struct otg_fsm *fsm, int on)
 #if IS_ENABLED(CONFIG_USB_EXYNOS_TPMON_MODULE)
 		usb_tpmon_close();
 #endif
+		del_timer_sync(&exynos->usb_connect_timer);
 
 		evt_buf_cnt = dwc->ev_buf->count;
 
@@ -1155,14 +1220,11 @@ dwc3_otg_store_b_sess(struct device *dev,
 		return -EINVAL;
 	}
 
-	pr_info("%s: %d\n", __func__, b_sess_vld);
-#if IS_ENABLED(CONFIG_SEC_USB_CB)
-	if (is_blocked_cb(SEC_CB_BLOCK_TYPE_CLIENT)) {
-		mutex_unlock(&fsm->lock);
-		return NOTIFY_OK;
-	}
-#endif
 	fsm->b_sess_vld = !!b_sess_vld;
+	/*
+	 * Skip sending uevent when b_sess is changed by user using sysfs.
+	 */
+	is_b_sess_user = true;
 	mutex_unlock(&fsm->lock);
 
 	dwc3_otg_run_sm(fsm);
@@ -1197,11 +1259,6 @@ dwc3_otg_store_id(struct device *dev,
 	if (!exynos->usb_data_enabled)
 		return NOTIFY_OK;
 
-	pr_info("%s: %d\n", __func__, id);
-#if IS_ENABLED(CONFIG_SEC_USB_CB)
-	if (is_blocked_cb(SEC_CB_BLOCK_TYPE_HOST))
-		return NOTIFY_OK;
-#endif
 	fsm->id = !!id;
 
 	dwc3_otg_run_sm(fsm);
@@ -1211,6 +1268,33 @@ dwc3_otg_store_id(struct device *dev,
 
 static DEVICE_ATTR(id, S_IWUSR | S_IRUSR | S_IRGRP,
 	dwc3_otg_show_id, dwc3_otg_store_id);
+
+static ssize_t
+dwc3_otg_show_retry_disable(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct dwc3_exynos	*exynos = dev_get_drvdata(dev);
+
+	return snprintf(buf, PAGE_SIZE, "%d\n", exynos->retry_disable);
+}
+
+static ssize_t
+dwc3_otg_store_retry_disable(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t n)
+{
+	struct dwc3_exynos	*exynos = dev_get_drvdata(dev);
+	int		retry_disable;
+
+	if (sscanf(buf, "%d", &retry_disable) != 1)
+		return -EINVAL;
+
+	exynos->retry_disable = retry_disable;
+
+	return n;
+}
+
+static DEVICE_ATTR(retry_disable, S_IWUSR | S_IRUSR | S_IRGRP,
+	dwc3_otg_show_retry_disable, dwc3_otg_store_retry_disable);
 
 static ssize_t
 dwc3_otg_show_usb_state(struct device *dev,
@@ -1226,6 +1310,35 @@ dwc3_otg_show_usb_state(struct device *dev,
 
 static DEVICE_ATTR(usb_state, S_IWUSR | S_IRUSR | S_IRGRP,
 	dwc3_otg_show_usb_state, NULL);
+
+static ssize_t
+dwc3_otg_show_usb_connection_fail(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct dwc3_exynos	*exynos = dev_get_drvdata(dev);
+
+	return snprintf(buf, PAGE_SIZE, "%d\n", exynos->connection_fail);
+}
+
+static ssize_t
+dwc3_otg_store_usb_connection_fail(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t n)
+{
+	struct dwc3_exynos *exynos = dev_get_drvdata(dev);
+	int 	connection_fail;
+
+	if (sscanf(buf, "%d", &connection_fail) != 1)
+		return -EINVAL;
+
+	pr_info("%s: connection_fail variable %d -> %d\n", __func__,
+		exynos->connection_fail, connection_fail);
+	exynos->connection_fail = connection_fail;
+
+	return n;
+}
+
+static DEVICE_ATTR(usb_connection_fail, S_IWUSR | S_IRUSR | S_IRGRP,
+	dwc3_otg_show_usb_connection_fail, dwc3_otg_store_usb_connection_fail);
 
 static ssize_t usb_data_enabled_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
@@ -1244,52 +1357,17 @@ static ssize_t usb_data_enabled_store(struct device *dev, struct device_attribut
 	if (kstrtobool(buf, &enabled))
 		return -EINVAL;
 
-#if IS_ENABLED(CONFIG_SEC_USB_CB)
-	int usb_notify_state;
-	static int prev_enabled = -1;
-#endif
-
 	exynos->usb_data_enabled = enabled;
 
-#if IS_ENABLED(CONFIG_SEC_USB_CB)
-	if (is_blocked_cb(SEC_CB_BLOCK_TYPE_CLIENT) || is_blocked_cb(SEC_CB_BLOCK_TYPE_HOST)) {
-		return NOTIFY_OK;
-	}
-#endif
-	if (enabled) {
-		if (g_vbus_active) {
-			/* Device mode: sync b_sess_vld from vbus_active */
-			if (fsm->b_sess_vld != g_vbus_active) {
-				mutex_lock(&fsm->lock);
-				fsm->b_sess_vld = g_vbus_active;
-				mutex_unlock(&fsm->lock);
-				dwc3_otg_run_sm(fsm);
-			}
-		} else if (exynos->id_active) {
-			/* Host mode: sync fsm->id from id_active */
-			if (fsm->id) {
-				mutex_lock(&fsm->lock);
-				fsm->id = 0;
-				mutex_unlock(&fsm->lock);
-				dwc3_otg_run_sm(fsm);
-			}
+	if ((enabled == 1) && (g_vbus_active == 1))
+	{
+		if (fsm->b_sess_vld != g_vbus_active) {
+			mutex_lock(&fsm->lock);
+			fsm->b_sess_vld = g_vbus_active;
+			mutex_unlock(&fsm->lock);
+			dwc3_otg_run_sm(fsm);
 		}
 	}
-
-#if IS_ENABLED(CONFIG_SEC_USB_CB)
-	if (prev_enabled != enabled) {
-		if (enabled)
-			usb_notify_state = SEC_CB_EXTRA_EVENT_ENABLE_USB_DATA;
-		else
-			usb_notify_state = SEC_CB_EXTRA_EVENT_DISABLE_USB_DATA;
-
-		store_usblog_notify_cb(SEC_CB_EXT_EVENT,
-			(void *)&usb_notify_state, NULL);
-		prev_enabled = enabled;
-	}
-#endif
-
-	pr_info("%s Turn %s\n", __func__, enabled ? "on" : "off");
 
 	return n;
 }
@@ -1370,7 +1448,9 @@ static struct attribute *dwc3_otg_attributes[] = {
 	&dev_attr_id.attr,
 	&dev_attr_b_sess.attr,
 	&dev_attr_state.attr,
+	&dev_attr_retry_disable.attr,
 	&dev_attr_usb_state.attr,
+	&dev_attr_usb_connection_fail.attr,
 	&dev_attr_usb_data_enabled.attr,
 	&dev_attr_u1u2_disabled.attr,
 	&dev_attr_eom.attr,
@@ -1408,6 +1488,72 @@ int dwc3_otg_start(struct dwc3 *dwc, struct dwc3_exynos *exynos)
 /* -------------------------------------------------------------------------- */
 
 extern u32 otg_is_connect(void);
+static struct work_struct recovery_reconn_work;
+
+static void dwc3_recovery_reconnection(struct work_struct *w)
+{
+	struct dwc3_otg *dotg = g_dwc3_exynos->dotg;
+	struct dwc3 *dwc = dotg->dwc;
+	struct otg_fsm	*fsm = &dotg->fsm;
+	int ret = 0;
+
+	__pm_stay_awake(dotg->reconn_wakelock);
+	/* Lock to avoid real cable insert/remove operation. */
+	mutex_lock(&fsm->lock);
+
+	if (otg_connection == 1) {
+		pr_err("Recovery Host Reconnection\n");
+		ret = dwc3_otg_start_host(fsm, 0);
+		if (ret < 0) {
+			pr_err("Cable was already disconnected!!\n");
+			goto emeg_out;
+		}
+	} else {
+		pr_err("Recovery Gadget Reconnection\n");
+		if (g_dwc3_exynos->vbus_state == false) {
+			pr_err("Cable was already disconnected!!\n");
+			goto emeg_out;
+		}
+		usb_gadget_set_state(dwc->gadget, USB_STATE_NOTATTACHED);
+
+		/*
+		 * Skip sending uevent incase of Turn off gadget to avoid
+		 * Enumeration failure.
+		 */
+		is_b_sess_user = true;
+
+		dwc3_otg_start_gadget(fsm, 0);
+	}
+
+	msleep(50);
+	if (otg_connection == 1)
+		dwc3_otg_start_host(fsm, 1);
+	else {
+		/*
+		 * Skip sending uevent incase of Turn on gadget to avoid
+		 * Enumeration failure.
+		 */
+		is_b_sess_user = true;
+
+		dwc3_otg_start_gadget(fsm, 1);
+	}
+emeg_out:
+	mutex_unlock(&fsm->lock);
+	__pm_relax(dotg->reconn_wakelock);
+}
+
+int exynos_usb_recovery_reconn(void)
+{
+	if (g_dwc3_exynos == NULL) {
+		pr_err("WARNING : g_dwc3_exynos is NULL\n");
+		return -ENODEV;
+	}
+
+	schedule_work(&recovery_reconn_work);
+
+	return 0;
+}
+EXPORT_SYMBOL_GPL(exynos_usb_recovery_reconn);
 
 static int dwc3_otg_pm_notifier(struct notifier_block *nb,
 		unsigned long action, void *nb_data)
@@ -1510,6 +1656,7 @@ int dwc3_exynos_otg_init(struct dwc3 *dwc, struct dwc3_exynos *exynos)
 		return 0;
 
 	g_dwc3_exynos = exynos;
+	INIT_WORK(&recovery_reconn_work, dwc3_recovery_reconnection);
 
 	/* Allocate and init otg instance */
 	dotg = devm_kzalloc(dwc->dev, sizeof(struct dwc3_otg), GFP_KERNEL);
@@ -1574,6 +1721,8 @@ int dwc3_exynos_otg_init(struct dwc3 *dwc, struct dwc3_exynos *exynos)
 	}
 
 	dotg->wakelock = wakeup_source_register(dwc->dev, "dwc3-otg");
+	dotg->reconn_wakelock = wakeup_source_register(dwc->dev,
+				"dwc3-reconnection");
 
 	mutex_init(&dotg->lock);
 
@@ -1634,6 +1783,7 @@ void dwc3_exynos_otg_exit(struct dwc3 *dwc, struct dwc3_exynos *exynos)
 
 	sysfs_remove_group(&dwc->dev->kobj, &dwc3_otg_attr_group);
 	wakeup_source_unregister(dotg->wakelock);
+	wakeup_source_unregister(dotg->reconn_wakelock);
 	free_irq(dotg->irq, dotg);
 	dotg->otg.state = OTG_STATE_UNDEFINED;
 	kfree(dotg);
@@ -1649,10 +1799,8 @@ void dwc3_exynos_otg_exit(struct dwc3 *dwc, struct dwc3_exynos *exynos)
 void dwc3_exynos_otg_portsc_power_off(void __iomem * portsc, u32 on, u32 prt)
 {
 	struct xhci_hcd_exynos *xhci_exynos = g_xhci_exynos;
-	u32 reg;
 
-	if (exynos_usb_audio_use_legacy())
-		return;
+	u32 reg;
 
 	spin_lock(&xhci_exynos->xhcioff_lock);
 
@@ -1824,11 +1972,7 @@ static int dwc3_exynos_otg_check_port(struct usb_device *dev, bool on)
 			bInterfaceClass = udev->config->interface[0]
 			    ->cur_altsetting->desc.bInterfaceClass;
 			if (on) {
-#if IS_ENABLED(CONFIG_USB_HOST_SAMSUNG_FEATURE)
-				if (bInterfaceClass == USB_CLASS_AUDIO) {
-#else
 				if (bInterfaceClass == USB_CLASS_HID || bInterfaceClass == USB_CLASS_AUDIO) {
-#endif
 					udev->do_remote_wakeup =
 					    (udev->config->desc.bmAttributes & USB_CONFIG_ATT_WAKEUP) ? 1 : 0;
 					if (udev->do_remote_wakeup == 1) {
@@ -2017,26 +2161,3 @@ void dwc3_exynos_otg_unregister_notify(void)
 {
 	usb_unregister_notify(&dev_nb);
 }
-
-int dwc3_gadget_get_cmply_link_state(void *drv_data)
-{
-	struct dwc3 *dwc = (struct dwc3 *)g_dwc3_exynos->dwc;
-	u32 reg;
-	u32 ret = -ENODEV;
-
-	if (!dwc->softconnect || !g_dwc3_exynos->usb_data_enabled)
-		return 1;
-
-	if (dwc->pullups_connected) {
-		reg = dwc3_otg_get_link_state(dwc);
-
-		pr_info("%s: link state = %d\n", __func__, reg);
-		if ((reg == DWC3_LINK_STATE_CMPLY) || (reg == DWC3_LINK_STATE_LPBK))
-			ret = 1;
-		else
-			ret = 0;
-	}
-
-	return ret;
-}
-EXPORT_SYMBOL_GPL(dwc3_gadget_get_cmply_link_state);

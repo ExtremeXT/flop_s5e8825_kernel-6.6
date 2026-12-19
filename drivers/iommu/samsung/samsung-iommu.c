@@ -1016,9 +1016,7 @@ static void samsung_sysmmu_clientdata_release(struct device *dev, void *res)
 	 * Directly set it as NULL, because dev_iommu_priv_set() can't be used
 	 * without iommu_probe_device_lock.
 	 */
-	if (dev->iommu) {
-		dev->iommu->priv = NULL;
-	}
+	 dev->iommu->priv = NULL;
 }
 
 static int samsung_sysmmu_of_xlate(struct device *dev,

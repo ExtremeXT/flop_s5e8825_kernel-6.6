@@ -33,7 +33,7 @@
 #include <linux/regulator/machine.h>
 #include <linux/pmic/s2mpb03.h>
 #include <linux/regulator/of_regulator.h>
-#include <linux/pmic/pmic_class.h>
+#include <linux/regulator/pmic_class.h>
 
 struct s2mpb03_data {
 	struct s2mpb03_dev *iodev;

@@ -1726,6 +1726,9 @@ static int mfc_dec_g_selection(struct file *file, void *priv,
 	if (dec->disp_drc.disp_res_change) {
 		__mfc_dec_update_disp_res(ctx, s);
 		mutex_unlock(&ctx->wait_mutex);
+
+		if (ctx->dec_wait_state == WAIT_NONE)
+			mfc_rm_request_work(dev, MFC_WORK_TRY, ctx);
 		return 0;
 	}
 	mutex_unlock(&ctx->wait_mutex);

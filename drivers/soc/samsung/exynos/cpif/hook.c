@@ -10,11 +10,12 @@
 #include <net/sock.h>
 #include <trace/hooks/sched.h>
 
-#define TASK_VENDOR 0x2000
+#define TASK_VENDOR		0x2000
 #ifndef WF_ANDROID_VENDOR
 /* Copied from kernel/sched/sched.h */
-#define WF_ANDROID_VENDOR   0x1000
+#define WF_ANDROID_VENDOR	0x1000
 #endif
+
 /******************************************************************************
  * tracepoint of Android vendor hook                                          *
  ******************************************************************************/
@@ -25,7 +26,7 @@ static void cpif_hook_do_wake_up_sync(void *data,
 	if (sk->sk_family == AF_INET6 || sk->sk_family == AF_INET) {
 		*done = 1;
 		__wake_up_sync_key(wq_head, TASK_INTERRUPTIBLE | TASK_VENDOR,
-				poll_to_key(EPOLLIN | EPOLLPRI | EPOLLRDNORM | EPOLLRDBAND));
+			poll_to_key(EPOLLIN | EPOLLPRI | EPOLLRDNORM | EPOLLRDBAND));
 	}
 #endif
 }

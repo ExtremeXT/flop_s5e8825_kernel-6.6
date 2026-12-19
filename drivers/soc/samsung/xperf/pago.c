@@ -50,6 +50,7 @@ static int gov_thread(void *data)
 	int next_mgn;
 	int util_ratio;
 	unsigned long power;
+	struct energy_state state;
 
 	if (gov)
 		return 0;
@@ -67,7 +68,8 @@ static int gov_thread(void *data)
 			cl_idx = get_cl_idx(cpu);
 			freq = cpu_cur[cl_idx] * 1000;
 			f_idx = get_f_idx(cl_idx, freq);
-			power = cls[cl_idx].freqs[f_idx].dyn_power + et_freq_to_spower(cpu, freq);
+			et_get_state_with_freq(cpu, freq, &state, 0);
+			power = cls[cl_idx].freqs[f_idx].dyn_power + state.static_power;
 			cpu_power = util_ratio * power / 100;
 			power_total += cpu_power;
 		}

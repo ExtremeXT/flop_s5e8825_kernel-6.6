@@ -163,6 +163,7 @@ void msb_queue_purge(struct mst_buff_head *list)
 		msb_free(msb);
 }
 
+#if IS_ENABLED(CONFIG_LINK_DEVICE_WITH_SBD_ARCH)
 static void __take_sbd_status(struct mem_link_device *mld, enum direction dir,
 			      struct mem_snapshot *mst)
 {
@@ -181,6 +182,7 @@ static void __take_sbd_status(struct mem_link_device *mld, enum direction dir,
 	else
 		mst->int2cp = 0;
 }
+#endif
 
 static void __take_mem_status(struct mem_link_device *mld, enum direction dir,
 			      struct mem_snapshot *mst)
@@ -220,9 +222,11 @@ struct mst_buff *mem_take_snapshot(struct mem_link_device *mld,
 	if (!msb)
 		return NULL;
 
+#if IS_ENABLED(CONFIG_LINK_DEVICE_WITH_SBD_ARCH)
 	if (sbd_active(&mld->sbd_link_dev))
 		__take_sbd_status(mld, dir, &msb->snapshot);
 	else
+#endif
 		__take_mem_status(mld, dir, &msb->snapshot);
 
 	return msb;

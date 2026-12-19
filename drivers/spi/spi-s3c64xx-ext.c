@@ -1816,14 +1816,25 @@ static int s3c64xx_spi_probe(struct platform_device *pdev)
 	}
 
 	/* Setup clocks */
+	sdd->clk = devm_clk_get(&pdev->dev, "gate_spi_clk");
+	if (IS_ERR(sdd->clk)) {
+		dev_err(&pdev->dev, "Unable to acquire clock 'spi'\n");
+		ret = PTR_ERR(sdd->clk);
+		goto err0;
+	}
+
 	sdd->src_clk = devm_clk_get(&pdev->dev, "ipclk_spi");
 	if (IS_ERR(sdd->src_clk)) {
 		dev_err(&pdev->dev,
 			"Unable to acquire clock '%s'\n", clk_name);
 		ret = PTR_ERR(sdd->src_clk);
-		goto err0;
+		goto err2;
 	}
 #ifdef CONFIG_PM
+	pm_runtime_use_autosuspend(&pdev->dev);
+	pm_runtime_enable(&pdev->dev);
+	pm_runtime_get_sync(&pdev->dev);
+
 	sdd->pinctrl = devm_pinctrl_get(&pdev->dev);
 	if (IS_ERR(sdd->pinctrl)) {
 		dev_warn(&pdev->dev, "Couldn't get pinctrl.\n");
@@ -1843,21 +1854,22 @@ static int s3c64xx_spi_probe(struct platform_device *pdev)
 			sdd->pin_idle = NULL;
 		}
 	}
+#else
+#ifdef CONFIG_CPU_IDLE
+	exynos_update_ip_idle_status(sdd->idle_ip_index, 0);
+#endif
 
-	if (clk_prepare(sdd->src_clk)) {
-		dev_err(&pdev->dev, "Couldn't enable clock '%s'\n", clk_name);
+	if (clk_prepare_enable(sdd->clk)) {
+		dev_err(&pdev->dev, "Couldn't enable clock 'spi'\n");
 		ret = -EBUSY;
 		goto err0;
 	}
 
-	pm_runtime_use_autosuspend(&pdev->dev);
-	pm_runtime_enable(&pdev->dev);
-	pm_runtime_get_sync(&pdev->dev);
-
-#endif
-
-#ifdef CONFIG_CPU_IDLE
-	exynos_update_ip_idle_status(sdd->idle_ip_index, 0);
+	if (clk_prepare_enable(sdd->src_clk)) {
+		dev_err(&pdev->dev, "Couldn't enable clock '%s'\n", clk_name);
+		ret = -EBUSY;
+		goto err2;
+	}
 #endif
 
 	if (of_property_read_u32(pdev->dev.of_node, "spi-clkoff-time",
@@ -1936,16 +1948,15 @@ static int s3c64xx_spi_probe(struct platform_device *pdev)
 		dev_err(&pdev->dev, "failed to create sysfs file.\n");
 	sci->dbg_mode = 0;
 
-	/* Set device as Asynchronous suspend */
-	device_enable_async_suspend(&pdev->dev);
-
 	return 0;
 
 err3:
 #ifdef CONFIG_PM
 	pm_runtime_disable(&pdev->dev);
 #endif
-	clk_unprepare(sdd->src_clk);
+	clk_disable_unprepare(sdd->src_clk);
+err2:
+	clk_disable_unprepare(sdd->clk);
 err0:
 	platform_set_drvdata(pdev, NULL);
 	spi_master_put(master);
@@ -1966,7 +1977,9 @@ static int s3c64xx_spi_remove(struct platform_device *pdev)
 
 	writel(0, sdd->regs + S3C64XX_SPI_INT_EN);
 
-	clk_unprepare(sdd->src_clk);
+	clk_disable_unprepare(sdd->src_clk);
+
+	clk_disable_unprepare(sdd->clk);
 
 #ifdef CONFIG_CPU_IDLE
 	exynos_update_ip_idle_status(sdd->idle_ip_index, 1);
@@ -2004,7 +2017,8 @@ static int s3c64xx_spi_runtime_suspend(struct device *dev)
 	struct s3c64xx_spi_driver_data *sdd = spi_master_get_devdata(master);
 	struct s3c64xx_spi_info *sci = sdd->cntrlr_info;
 
-	clk_disable(sdd->src_clk);
+	clk_disable_unprepare(sdd->clk);
+	clk_disable_unprepare(sdd->src_clk);
 
 #ifdef CONFIG_CPU_IDLE
 	exynos_update_ip_idle_status(sdd->idle_ip_index, 1);
@@ -2053,7 +2067,8 @@ static int s3c64xx_spi_runtime_resume(struct device *dev)
 #ifdef CONFIG_CPU_IDLE
 		exynos_update_ip_idle_status(sdd->idle_ip_index, 0);
 #endif
-		clk_enable(sdd->src_clk);
+		clk_prepare_enable(sdd->src_clk);
+		clk_prepare_enable(sdd->clk);
 	}
 
 #if defined(CONFIG_VIDEO_EXYNOS_PABLO_ISP)
@@ -2061,7 +2076,8 @@ static int s3c64xx_spi_runtime_resume(struct device *dev)
 #ifdef CONFIG_CPU_IDLE
 		exynos_update_ip_idle_status(sdd->idle_ip_index, 0);
 #endif
-		clk_enable(sdd->src_clk);
+		clk_prepare_enable(sdd->src_clk);
+		clk_prepare_enable(sdd->clk);
 
 		exynos_usi_init(sdd);
 		s3c64xx_spi_hwinit(sdd, sdd->port_id);
@@ -2090,7 +2106,8 @@ static int s3c64xx_spi_suspend_operation(struct device *dev)
 #ifndef CONFIG_PM
 	if (sci->domain == DOMAIN_TOP) {
 		/* Disable the clock */
-		clk_disable(sdd->src_clk);
+		clk_disable_unprepare(sdd->src_clk);
+		clk_disable_unprepare(sdd->clk);
 #ifdef CONFIG_CPU_IDLE
 		exynos_update_ip_idle_status(sdd->idle_ip_index, 1);
 #endif
@@ -2120,7 +2137,8 @@ static int s3c64xx_spi_resume_operation(struct device *dev)
 #ifdef CONFIG_CPU_IDLE
 		exynos_update_ip_idle_status(sdd->idle_ip_index, 0);
 #endif
-		clk_enable(sdd->src_clk);
+		clk_prepare_enable(sdd->src_clk);
+		clk_prepare_enable(sdd->clk);
 
 		if (sci->cfg_gpio)
 			sci->cfg_gpio();
@@ -2134,7 +2152,8 @@ static int s3c64xx_spi_resume_operation(struct device *dev)
 
 #ifdef CONFIG_PM
 		/* Disable the clock */
-		clk_disable(sdd->src_clk);
+		clk_disable_unprepare(sdd->src_clk);
+		clk_disable_unprepare(sdd->clk);
 #ifdef CONFIG_CPU_IDLE
 		exynos_update_ip_idle_status(sdd->idle_ip_index, 1);
 #endif

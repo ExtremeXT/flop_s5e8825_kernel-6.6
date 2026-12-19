@@ -48,10 +48,6 @@ static struct cpumask cpu_dss_context_saved_mask;
 static dss_el1_undef_hook_fn dss_el1_undef_callback;
 atomic_t dss_el1_undef_otp = ATOMIC_INIT(EL1_UNDEF_OTP_UNPROGRAMMED);
 
-#if IS_ENABLED(CONFIG_SEC_DEBUG_AUTO_COMMENT)
-#define SUMMARY_BUF_MAX		64
-#endif
-
 static char *ecc_sel_str_v8[] = {
 	"L1", "DSU", "ETC", NULL,
 };
@@ -545,10 +541,6 @@ static unsigned long dbg_snapshot_get_wchan(struct task_struct *p)
 	return entry;
 }
 
-#if IS_ENABLED(CONFIG_SEC_DEBUG_BUILT)
-static int skipped_count;
-#endif
-
 static void dbg_snapshot_dump_one_task_info(struct task_struct *tsk, bool is_main)
 {
 	char state_array[] = {'R', 'S', 'D', 'T', 't', 'X',
@@ -568,14 +560,6 @@ static void dbg_snapshot_dump_one_task_info(struct task_struct *tsk, bool is_mai
 		idx++;
 		state >>= 1;
 	}
-
-#if IS_ENABLED(CONFIG_SEC_DEBUG_BUILT)
-	if (!is_main && (state_array[idx] == 'S' || 
-			 state_array[idx] == 'F')) {
-		skipped_count++;
-		return;
-	}
-#endif
 
 	if (tsk->on_cpu && tsk->on_rq && task_thread_info(tsk)->cpu != smp_processor_id()) {
 		symname[0]='\0';
@@ -617,11 +601,6 @@ static void dbg_snapshot_dump_task_info(void)
 	struct task_struct *frst_tsk, *curr_tsk;
 	struct task_struct *frst_thr, *curr_thr;
 
-#if IS_ENABLED(CONFIG_SEC_DEBUG_BUILT)
-	skipped_count = 0;
-	pr_info("skip printing (S,F) tasks\n");
-#endif
-
 	pr_info("\n");
 	pr_info(" current proc : %d %s\n",
 			current->pid, current->comm);
@@ -656,10 +635,6 @@ static void dbg_snapshot_dump_task_info(void)
 		if (curr_tsk == frst_tsk)
 			break;
 	}
-
-#if IS_ENABLED(CONFIG_SEC_DEBUG_BUILT)
-	pr_info("%d tasks(S,F) skipped\n", skipped_count);
-#endif
 	pr_info("--------------------------------------------------------"
 			"-------------------------------------------------\n");
 }
@@ -774,18 +749,6 @@ static void _dbg_snapshot_ecc_dump(int policy, bool is_armv9)
 		char errbuf[SZ_512] = {0, };
 		int n = 0;
 		bool UE = false;
-#if IS_ENABLED(CONFIG_SEC_DEBUG_AUTO_COMMENT)
-		const char *msg_overflow = "";
-		const char *msg_er = "";
-		const char *msg_uncorrected = "";
-		const char *msg_deferred = "";
-		const char *msg_corrected = "";
-		const char *msg_delimiter = "";
-		char msg_selstatus[SUMMARY_BUF_MAX] = "";
-		char msg_addr[SUMMARY_BUF_MAX] = "";
-		char msg_misc[SUMMARY_BUF_MAX] = "";
-		char msg_serr[SUMMARY_BUF_MAX] = "";
-#endif
 
 		errselr_el1.reg = read_ERRSELR_EL1();
 		errselr_el1.field.SEL = i;
@@ -799,64 +762,32 @@ static void _dbg_snapshot_ecc_dump(int policy, bool is_armv9)
 		n = scnprintf(errbuf + n, sizeof(errbuf) - n,
 			"%3s: %8s: [NUM:%d][ERXSTATUS_EL1:%#016llx]\n",
 			ecc_sel_str_arch[i] ? ecc_sel_str_arch[i] : "", msg, i, erxstatus_el1.reg);
-#if IS_ENABLED(CONFIG_SEC_DEBUG_AUTO_COMMENT)
-		scnprintf(msg_selstatus, sizeof(msg_selstatus),
-			"%3s status:0x%016llx",
-			ecc_sel_str_arch[i] ? ecc_sel_str_arch[i] : "",
-			erxstatus_el1.reg);
-#endif
 
 		if (!erxstatus_el1.field.Valid)
 			goto output_cont;
 
-		if (erxstatus_el1.field.AV) {
+		if (erxstatus_el1.field.AV)
 			n += scnprintf(errbuf + n, sizeof(errbuf) - n,
 				"\t [ AV ] Detected(Address Valid): [ERXADDR_EL1:%#llx]\n",
 				read_ERXADDR_EL1());
-#if IS_ENABLED(CONFIG_SEC_DEBUG_AUTO_COMMENT)
-			scnprintf(msg_addr, sizeof(msg_addr),
-				"(Addr:0x%llx)",
-				read_ERXADDR_EL1());
-#endif
-		}
-		if (erxstatus_el1.field.OF) {
+		if (erxstatus_el1.field.OF)
 			n += scnprintf(errbuf + n, sizeof(errbuf) - n,
 				"\t [ OF ] Detected(Overflow): There was more than one error has occurred\n");
-#if IS_ENABLED(CONFIG_SEC_DEBUG_AUTO_COMMENT)
-			msg_overflow = "[Overflow]";
-#endif
-		}
-		if (erxstatus_el1.field.ER) {
+		if (erxstatus_el1.field.ER)
 			n += scnprintf(errbuf + n, sizeof(errbuf) - n,
 				"\t [ ER ] Detected(Error Report by external abort)\n");
-#if IS_ENABLED(CONFIG_SEC_DEBUG_AUTO_COMMENT)
-			msg_er = "(Reported)";
-#endif
-		}
 		if (erxstatus_el1.field.UE) {
 			n += scnprintf(errbuf + n, sizeof(errbuf) - n,
 				"\t [ UE ] Detected(Uncorrected Error): Not deferred\n");
 			UE = true;
-#if IS_ENABLED(CONFIG_SEC_DEBUG_AUTO_COMMENT)
-			msg_uncorrected = "[Uncorrected]";
-#endif
 		}
-		if (erxstatus_el1.field.DE) {
+		if (erxstatus_el1.field.DE)
 			n += scnprintf(errbuf + n, sizeof(errbuf) - n,
 				"\t [ DE ] Detected(Deferred Error)\n");
-#if IS_ENABLED(CONFIG_SEC_DEBUG_AUTO_COMMENT)
-			msg_deferred = "[Deferred]";
-#endif
-		}
 		if (erxstatus_el1.field.MV) {
 			n += scnprintf(errbuf + n, sizeof(errbuf) - n,
 				"\t [ MV ] Detected(Miscellaneous Registers Valid): [ERXMISC0_EL1:%#llx][ERXMISC1_EL1:%#llx]\n",
 				read_ERXMISC0_EL1(), read_ERXMISC1_EL1());
-#if IS_ENABLED(CONFIG_SEC_DEBUG_AUTO_COMMENT)
-			scnprintf(msg_misc, sizeof(msg_misc),
-				"(MISC0:0x%llx)(MISC1:0x%llx)",
-				read_ERXMISC0_EL1(), read_ERXMISC1_EL1());
-#endif
 		}
 		if (erxstatus_el1.field.CE) {
 			msg = get_correct_ecc_err(erxstatus_el1);
@@ -864,9 +795,6 @@ static void _dbg_snapshot_ecc_dump(int policy, bool is_armv9)
 				n += scnprintf(errbuf + n, sizeof(errbuf) - n,
 				"\t [ CE ] Detected(Corrected Error): %s, [CE:%#x]\n",
 				msg, erxstatus_el1.field.CE);
-#if IS_ENABLED(CONFIG_SEC_DEBUG_AUTO_COMMENT)
-			msg_corrected = "[Corrected]";
-#endif
 		}
 		if (erxstatus_el1.field.SERR) {
 			msg = get_external_ecc_err(erxstatus_el1);
@@ -874,11 +802,6 @@ static void _dbg_snapshot_ecc_dump(int policy, bool is_armv9)
 				n += scnprintf(errbuf + n, sizeof(errbuf) - n,
 				"\t [SERR] Detected(External ECC Error): %s, [SERR:%#x]\n",
 				msg, erxstatus_el1.field.SERR);
-#if IS_ENABLED(CONFIG_SEC_DEBUG_AUTO_COMMENT)
-				scnprintf(msg_serr, sizeof(msg_serr),
-					"(External Err:%#x)",
-					erxstatus_el1.field.SERR);
-#endif
 				goto output_cont;
 			}
 		} else {
@@ -890,20 +813,6 @@ static void _dbg_snapshot_ecc_dump(int policy, bool is_armv9)
 			policy = ECC_GO_PANIC;
 output_cont:
 		pr_emerg("%s", errbuf);
-#if IS_ENABLED(CONFIG_SEC_DEBUG_AUTO_COMMENT)
-		if (!erxstatus_el1.field.Valid)
-			continue;
-
-		if (msg_serr[0] || msg_er[0] || msg_addr[0] || msg_misc[0])
-			msg_delimiter = "/";
-
-		pr_auto(ASL6, "ECC CPU%u %s %s%s%s%s%s%s%s%s%s\n",
-				raw_smp_processor_id(),
-				msg_selstatus,
-				msg_overflow, msg_uncorrected, msg_deferred, msg_corrected,
-				msg_delimiter,
-				msg_serr, msg_er, msg_addr, msg_misc);
-#endif
 	}
 
 	if (policy == ECC_GO_PANIC && is_capable_identifing_err)
@@ -1464,7 +1373,7 @@ do {										\
 	u64 lo, hi;								\
 	lo = read_sysreg_s(SYS_ ## k ## KEYLO_EL1);				\
 	hi = read_sysreg_s(SYS_ ## k ## KEYHI_EL1);				\
-	pr_auto(ASL1, #k "KEY_EL1: REG %016llx::%016llx, USER %016lx::%016lx, KERN %016lx::%016lx\n", \
+	pr_crit(#k "KEY_EL1: REG %016llx::%016llx, USER %016lx::%016lx, KERN %016lx::%016lx\n", \
 		hi, lo, (uk).hi, (uk).lo, (kk).hi, (kk).lo);			\
 } while (0)
 
@@ -1473,7 +1382,7 @@ do {										\
 	u64 lo, hi;								\
 	lo = read_sysreg_s(SYS_ ## k ## KEYLO_EL1);				\
 	hi = read_sysreg_s(SYS_ ## k ## KEYHI_EL1);				\
-	pr_auto(ASL1, #k "KEY_EL1: REG %016llx::%016llx, USER %016lx::%016lx\n",		\
+	pr_crit(#k "KEY_EL1: REG %016llx::%016llx, USER %016lx::%016lx\n",		\
 		hi, lo, (uk).hi, (uk).lo);					\
 } while (0)
 

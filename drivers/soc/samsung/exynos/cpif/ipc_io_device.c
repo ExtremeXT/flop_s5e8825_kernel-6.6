@@ -107,7 +107,6 @@ static unsigned int ipc_poll(struct file *filp, struct poll_table_struct *wait)
 				return 0;
 		}
 		break;
-		/* fall through, if sim_state has been changed */
 	case STATE_CRASH_EXIT:
 	case STATE_CRASH_RESET:
 	case STATE_NV_REBUILDING:

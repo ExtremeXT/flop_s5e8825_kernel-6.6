@@ -1477,7 +1477,7 @@ static void exynos_usbdrd_utmi_exit(struct exynos_usbdrd_phy *phy_drd)
 				    phy_drd->phys[0].pmu_mask);
 
 #if IS_ENABLED(CONFIG_PHY_EXYNOS_EUSB_REPEATER)
-	eusb_repeater_power_off();
+	tusb2e11_power_off();
 #endif
 }
 
@@ -1580,7 +1580,7 @@ static void exynos_usbdrd_utmi_init(struct exynos_usbdrd_phy *phy_drd)
 	pr_info("%s: +++\n", __func__);
 
 #if IS_ENABLED(CONFIG_PHY_EXYNOS_EUSB_REPEATER)
-	eusb_repeater_power_on();
+	tusb2e11_power_on();
 #endif
 
 	exynos_usbdrd_utmi_phy_isol(&phy_drd->phys[0], 0,

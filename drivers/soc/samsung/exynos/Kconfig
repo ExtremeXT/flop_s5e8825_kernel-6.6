@@ -1,9 +1,3 @@
-config SOC_S5E8825
-	bool "Samsung S5E8825"
-	select ARCH_EXYNOS
-	help
-	  Support Samsung SOC S5E8825.
-
 # SPDX-License-Identifier: GPL-2.0-only
 #
 # Samsung SoC drivers
@@ -43,6 +37,13 @@ config CMUCAL
 	help
 	Support CMUCAL for Exynos SoC.
 
+config CHUB_PMUCAL
+	tristate "Exynos PMU(for CHUB) Chip Abstraction Layer"
+	default n
+	depends on CAL_IF
+	help
+	Support CHUB_PMUCAL for Exynos SoC.
+
 config CMUCAL_DEBUG
 	tristate "CMUCAL Debug Interface"
 	default y
@@ -53,6 +54,19 @@ config CMUCAL_QCH_IGNORE_SUPPORT
 	default y
 	depends on CMUCAL
 
+config CP_PMUCAL
+	tristate "Exynos PMU(for CP) Chip Abstraction Layer"
+	default n
+	depends on CAL_IF
+	help
+	Support CP_PMUCAL for Exynos SoC.
+
+config GNSS_PMUCAL
+	tristate "Exynos PMU(for GNSS) Chip Abstraction Layer"
+	depends on CAL_IF
+	help
+	Support GNSS_PMUCAL for Exynos SoC.
+
 config PMUCAL
         bool "Exynos PMU Chip Abstraction Layer"
         depends on CAL_IF
@@ -60,31 +74,11 @@ config PMUCAL
         help
         Support PMUCAL for Exynos SoC.
 
-config CHUB_PMUCAL
-        tristate "Exynos PMU(for CHUB) Chip Abstraction Layer"
-        default n
-        depends on CAL_IF
-        help
-        Support CHUB_PMUCAL for Exynos SoC.
-
 config PMUCAL_DBG
         tristate "Exynos PMUCAL debugging interface"
         depends on PMUCAL
         help
         Support PMUCAL debugging for Exynos SoC.
-
-config CP_PMUCAL
-        tristate "Exynos PMU(for CP) Chip Abstraction Layer"
-        default n
-        depends on CAL_IF
-        help
-        Support CP_PMUCAL for Exynos SoC.
-
-config GNSS_PMUCAL
-        tristate "Exynos PMU(for GNSS) Chip Abstraction Layer"
-        depends on CAL_IF
-        help
-        Support GNSS_PMUCAL for Exynos SoC.
 
 config EXYNOS_FLEXPMU_DBG
         tristate "Exynos FLEXPMU debugging interface"
@@ -148,6 +142,13 @@ config EXYNOS_PM_DVS
 	help
 	Support regulator DVS during sleep/wakeup
 
+config EXYNOS_WOW
+	tristate "Exynos Workload Watcher"
+	depends on ARM_EXYNOS_DEVFREQ
+	default m
+	help
+	  Exynos Workload Wather (WoW) driver support
+
 config ECT
 	tristate "Enable Exynos Characteristic Table File"
 	default n
@@ -160,13 +161,6 @@ config ACPM_DVFS
         default n
         help
         Support ACPM DVFS for Exynos SoC.
-
-config SHOW_ASV
-        tristate "Support ASV Sysfs Node"
-        depends on CAL_IF
-        default y
-        help
-        Support ASV Sysfs Node
 
 config EXYNOS_DEBUG_FREQ
 	tristate "check constraint freq and print log"
@@ -202,6 +196,12 @@ config EXYNOS_IMGLOADER
 	help
 	  Enable Image Loader for Exynos SoC.
 
+config EXYNOS_SYSTEM_EVENT
+	tristate "Exynos System Event Framework"
+	default n
+	help
+	  Enable System Event Framework for Exynos SoC.
+
 config EXYNOS_MCINFO
         tristate "Exynos memory controller information"
 
@@ -209,25 +209,6 @@ config MCINFO_SYSFS
         bool "Exynos memory controller information sysfs"
         depends on EXYNOS_MCINFO
         default y if SYSFS
-
-config EXYNOS_SYSTEM_EVENT
-	tristate "Exynos System Event Framework"
-	default n
-	help
-	  Enable System Event Framework for Exynos SoC.
-
-config EXYNOS_CPUHP
-	tristate "CPU Hotplug driver support"
-	default n
-	help
-	  Support CPU Hotplug interface for Exynos SoC.
-
-config EXYNOS_CPUPM
-	tristate "Exynos CPU Power Management driver"
-	depends on ARCH_EXYNOS && PMUCAL
-	default n
-	help
-	  Support Exynos CPU Power Control for EXYNOS SoC.
 
 config EXYNOS_BCM_DBG
 	tristate "EXYNOS_BCM_DBG driver support"
@@ -253,19 +234,29 @@ config EXYNOS_BCM_DBG_DUMP
 	help
 	  Enable exynos-bcm_dbg dump support
 
-config EXYNOS_AFM
-	tristate "Exynos AFM Handler"
-	depends on CPU_FREQ
-	default n
+config EXYNOS_CONTENT_PATH_PROTECTION
+	tristate "Exynos Content Path Protection"
+	default m
 	help
-	  Enable AFM handler for Exynos SoC.
+	  Enable content path protection of EXYNOS.
 
-config EXYNOS_UFCC
-	tristate "User Frequency & C-state Control"
-	depends on EXYNOS_CPUPM && ARM_EXYNOS_ACME
-	default n
+config EXYNOS_DP_POWER_CONTROL
+	bool "Exynos DP power control for DRM"
+	depends on HDCP2_DP_ENABLE
+	default y
 	help
-	  Control Frequency & C-state by user
+	  Enable DP power control of EXYNOS.
+
+config EXYNOS_SCI
+	tristate "EXYNOS SCI interface driver support"
+	help
+	  Enable exynos sci interface driver support
+
+config EXYNOS_SCI_DBG
+	tristate "EXYNOS SCI DBG interface driver support"
+	depends on EXYNOS_SCI
+	help
+	  Enable exynos sci debug interface driver support
 
 config EXYNOS_PPMPU_FAIL_DETECTOR
 	tristate "Exynos PPMPU Fail Detector"
@@ -289,6 +280,7 @@ config EXYNOS_PPMPU_ILLEGAL_ACCESS_PANIC
 	  Kernel panic will occur in case that PPMPU illegal
 	  access is detected.
 
-source "drivers/soc/samsung/exynos/acpm/Kconfig"
-source "drivers/soc/samsung/exynos/exynos-el2/Kconfig"
-source "drivers/soc/samsung/exynos/security/Kconfig"
+source "$(KCONFIG_EXT_SOC_PREFIX)drivers/soc/samsung/exynos/acpm/Kconfig"
+source "$(KCONFIG_EXT_SOC_PREFIX)drivers/soc/samsung/exynos/security/Kconfig"
+source "$(KCONFIG_EXT_SOC_PREFIX)drivers/soc/samsung/exynos/exynos-hdcp/Kconfig"
+source "$(KCONFIG_EXT_SOC_PREFIX)drivers/soc/samsung/exynos/profiler/Kconfig"

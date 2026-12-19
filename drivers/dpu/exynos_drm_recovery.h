@@ -35,18 +35,6 @@ enum recovery_state {
 	RECOVERY_STATE_NUM,
 };
 
-enum recovery_mode_idx {
-	RECOVERY_MODE_IDX_FORCE = 0,
-	RECOVERY_MODE_IDX_DSIM,
-	RECOVERY_MODE_IDX_CUSTOMER,
-	RECOVERY_MODE_IDX_ALWAYS,
-	RECOVERY_MODE_IDX_MAX,
-
-	RECOVERY_RANGE_IDX_DPU = 16,
-	RECOVERY_RANGE_IDX_PANEL,
-	RECOVERY_RANGE_IDX_MAX = 31,
-};
-
 struct decon_device;
 struct exynos_recovery;
 

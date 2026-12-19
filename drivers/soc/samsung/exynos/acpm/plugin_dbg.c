@@ -16,7 +16,7 @@
 #include <linux/slab.h>
 
 #include <soc/samsung/acpm_ipc_ctrl.h>
-#include <soc/samsung/exynos/exynos-soc.h>
+#include <linux/soc/samsung/exynos-soc.h>
 
 struct dentry *plg_dbg_root = NULL;
 

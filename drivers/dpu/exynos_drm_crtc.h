@@ -146,7 +146,7 @@ struct exynos_drm_crtc_ops {
 		const struct drm_display_mode *mode,
 		const struct drm_display_mode *adjusted_mode);
 	int (*atomic_check)(struct exynos_drm_crtc *crtc,
-			    struct drm_atomic_state *state);
+			     struct drm_atomic_state *state);
 	void (*atomic_begin)(struct exynos_drm_crtc *crtc);
 	void (*update_plane)(struct exynos_drm_crtc *crtc,
 			     struct exynos_drm_plane *plane);
@@ -169,13 +169,6 @@ struct exynos_drm_crtc_ops {
 	void (*update_bts_fps)(struct exynos_drm_crtc *crtc);
 	void (*emergency_off)(struct exynos_drm_crtc *crtc);
 	void (*get_crc_data)(struct exynos_drm_crtc *crtc);
-#if IS_ENABLED(CONFIG_DRM_MCD_COMMON)
-	void (*dump_event_log)(struct exynos_drm_crtc *crtc);
-#endif
-#if IS_ENABLED(CONFIG_SUPPORT_MASK_LAYER) || IS_ENABLED(CONFIG_USDM_PANEL_MASK_LAYER)
-	void (*set_fingerprint_mask)(struct exynos_drm_crtc *crtc,
-			struct drm_crtc_state *old_crtc_state, u32 after);
-#endif
 };
 
 /*
@@ -243,12 +236,11 @@ struct exynos_drm_crtc {
 	struct exynos_hibernation	*hibernation;
 	struct task_struct		*thread;
 	struct kthread_worker		worker;
-	struct exynos_migov 		*migov;
+	struct exynos_profiler 		*profiler;
 	struct exynos_partial 		*partial;
 	struct dpu_bts			*bts;
 	struct dpu_freq_hop_ops *freq_hop;
 	enum exynos_drm_crc_state crc_state;
-	struct drm_pending_vblank_event *event;
 };
 
 int exynos_drm_crtc_create_properties(struct drm_device *drm_dev);
@@ -326,4 +318,5 @@ static inline bool crtc_needs_colormap(const struct drm_crtc_state *crtc_state)
 		crtc_state->color_mgmt_changed == false &&
 		 processable_encoder == true;
 }
+
 #endif

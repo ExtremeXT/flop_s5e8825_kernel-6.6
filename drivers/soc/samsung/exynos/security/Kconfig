@@ -21,6 +21,12 @@ config EXYNOS_SEH
         help
         Support Exynos Smart Exception Handler
 
+config EXYNOS_SSP
+	tristate "Exynos Samsung Secure Platform"
+	default m
+	help
+	Support Samsung Secure Platform
+
 config EXYNOS_CRYPTOMANAGER
 	tristate "Exynos Samsung CryptoManager"
 	default m
@@ -45,10 +51,3 @@ config EXYNOS_SDM
 	default m
 	help
 	  Support Exynos Samsung Security Dump Manager
-
-config EXYNOS_CONTENT_PATH_PROTECTION
-	tristate "Exynos Secure Memory Support"
-	depends on ARCH_EXYNOS
-	default m
-	help
-	  Support Exynos Secure Memory Memory for content path protection

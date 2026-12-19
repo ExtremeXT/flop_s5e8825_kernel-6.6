@@ -7,7 +7,6 @@
 
 #include <linux/smc.h>
 #include <linux/arm-smccc.h>
-#include <linux/sec_debug_built.h>
 
 #include "samsung-iommu.h"
 
@@ -225,8 +224,6 @@ static unsigned int dump_tlb_entry_port(struct sysmmu_drvdata *drvdata,
 	return cnt;
 }
 
-DEFINE_STATIC_PR_AUTO_NAME_ONCE(iommu, ASL4);
-
 static inline void dump_sysmmu_tlb_status(struct sysmmu_drvdata *drvdata,
 					  phys_addr_t pgtable)
 {
@@ -260,7 +257,7 @@ static inline void dump_sysmmu_tlb_status(struct sysmmu_drvdata *drvdata,
 						   t, i, num_set);
 	}
 	if (!cnt)
-		pr_auto_name(iommu, ">> No Valid TLB Entries\n");
+		pr_crit(">> No Valid TLB Entries\n");
 
 	pr_crit("--- SBB(Second-Level Page Table Base Address Buffer) ---\n");
 	for (i = 0, cnt = 0; i < num_sbb; i++) {
@@ -280,7 +277,7 @@ static inline void dump_sysmmu_tlb_status(struct sysmmu_drvdata *drvdata,
 		}
 	}
 	if (!cnt)
-		pr_auto_name(iommu, ">> No Valid SBB Entries\n");
+		pr_crit(">> No Valid SBB Entries\n");
 }
 
 static inline void dump_sysmmu_status(struct sysmmu_drvdata *drvdata,
@@ -323,45 +320,43 @@ static void sysmmu_show_secure_fault_information(struct sysmmu_drvdata *drvdata,
 
 	of_property_read_string(drvdata->dev->of_node, "port-name", &port_name);
 
-	pr_auto_name_once(iommu);
-	pr_auto_name(iommu, "----------------------------------------------------------\n");
-	pr_auto_name(iommu, "From [%s], SysMMU %s %s at %#010lx (page table @ %pa)\n",
+	pr_crit("----------------------------------------------------------\n");
+	pr_crit("From [%s], SysMMU %s %s at %#010lx (page table @ %pa)\n",
 		port_name ? port_name : dev_name(drvdata->dev),
 		IS_READ_FAULT(info) ? "READ" : "WRITE",
 		sysmmu_fault_name[intr_type], fault_addr, &pgtable);
 
 	if (intr_type == SYSMMU_FAULT_UNKNOWN) {
-		pr_auto_name(iommu, "The fault is not caused by this System MMU.\n");
-		pr_auto_name(iommu, "Please check IRQ and SFR base address.\n");
+		pr_crit("The fault is not caused by this System MMU.\n");
+		pr_crit("Please check IRQ and SFR base address.\n");
 		goto finish;
 	}
 
-	pr_auto_name(iommu, "AxID: %#x, AxLEN: %#x\n", info & 0xFFFF, (info >> 16) & 0xF);
+	pr_crit("AxID: %#x, AxLEN: %#x\n", info & 0xFFFF, (info >> 16) & 0xF);
 
 	if (!pfn_valid(pgtable >> PAGE_SHIFT)) {
-		pr_auto_name(iommu, "Page table base is not in a valid memory region\n");
+		pr_crit("Page table base is not in a valid memory region\n");
 		pgtable = 0;
 	}
 
 	if (intr_type == SYSMMU_FAULT_PTW_ACCESS) {
-		pr_auto_name(iommu, "System MMU has failed to access page table\n");
+		pr_crit("System MMU has failed to access page table\n");
 		pgtable = 0;
 	}
 
 	info = MMU_RAW_VER(read_sec_info(sfrbase + REG_MMU_VERSION));
 
-	pr_auto_name(iommu, "ADDR: %#x, MMU_CTRL: %#010x, PT_BASE: %#010x\n",
+	pr_crit("ADDR: %#x, MMU_CTRL: %#010x, PT_BASE: %#010x\n",
 		sfrbase,
 		read_sec_info(sfrbase + REG_MMU_CTRL),
 		read_sec_info(MMU_SEC_REG(drvdata, IDX_SEC_FLPT_BASE)));
-	pr_auto_name(iommu, "VERSION %d.%d.%d, MMU_CFG: %#010x, MMU_STATUS: %#010x\n",
+	pr_crit("VERSION %d.%d.%d, MMU_CFG: %#010x, MMU_STATUS: %#010x\n",
 		MMU_MAJ_VER(info), MMU_MIN_VER(info), MMU_REV_VER(info),
 		read_sec_info(sfrbase + REG_MMU_CFG),
 		read_sec_info(sfrbase + REG_MMU_STATUS));
 
 finish:
-	pr_auto_name(iommu, "----------------------------------------------------------\n");
-	pr_auto_name_disable(iommu);
+	pr_crit("----------------------------------------------------------\n");
 }
 
 static void sysmmu_show_fault_info_simple(struct sysmmu_drvdata *drvdata,
@@ -379,7 +374,7 @@ static void sysmmu_show_fault_info_simple(struct sysmmu_drvdata *drvdata,
 
 	of_property_read_string(drvdata->dev->of_node, "port-name", &port_name);
 
-	pr_auto_name_on(pt, iommu, "From [%s], SysMMU %s %s at %#010lx (pgtable @ %pa, AxID: %#x)\n",
+	pr_crit("From [%s], SysMMU %s %s at %#010lx (pgtable @ %pa, AxID: %#x)\n",
 		port_name ? port_name : dev_name(drvdata->dev),
 		IS_READ_FAULT(info) ? "READ" : "WRITE",
 		sysmmu_fault_name[intr_type], fault_addr, &pgtable, info & 0xFFFF);
@@ -393,8 +388,7 @@ static void sysmmu_show_fault_information(struct sysmmu_drvdata *drvdata,
 {
 	phys_addr_t pgtable;
 
-	pr_auto_name_once(iommu);
-	pr_auto_name(iommu, "----------------------------------------------------------\n");
+	pr_crit("----------------------------------------------------------\n");
 	sysmmu_show_fault_info_simple(drvdata, intr_type, fault_addr, &pgtable);
 
 	if (intr_type == SYSMMU_FAULT_UNKNOWN) {
@@ -404,33 +398,32 @@ static void sysmmu_show_fault_information(struct sysmmu_drvdata *drvdata,
 	}
 
 	if (pgtable != drvdata->pgtable)
-		pr_auto_name(iommu, "Page table base of driver: %pa\n",
+		pr_crit("Page table base of driver: %pa\n",
 			&drvdata->pgtable);
 
 	if (!pfn_valid(pgtable >> PAGE_SHIFT)) {
-		pr_auto_name(iommu, "Page table base is not in a valid memory region\n");
+		pr_crit("Page table base is not in a valid memory region\n");
 		pgtable = 0;
 	} else {
 		sysmmu_pte_t *ent;
 
 		ent = section_entry(phys_to_virt(pgtable), fault_addr);
-		pr_auto_name(iommu, "Lv1 entry: %#010x\n", *ent);
+		pr_crit("Lv1 entry: %#010x\n", *ent);
 
 		if (lv1ent_page(ent)) {
 			ent = page_entry(ent, fault_addr);
-			pr_auto_name(iommu, "Lv2 entry: %#010x\n", *ent);
+			pr_crit("Lv2 entry: %#010x\n", *ent);
 		}
 	}
 
 	if (intr_type == SYSMMU_FAULT_PTW_ACCESS) {
-		pr_auto_name(iommu, "System MMU has failed to access page table\n");
+		pr_crit("System MMU has failed to access page table\n");
 		pgtable = 0;
 	}
 
 	dump_sysmmu_status(drvdata, pgtable, vmid);
 finish:
-	pr_auto_name(iommu, "----------------------------------------------------------\n");
-	pr_auto_name_disable(iommu);
+	pr_crit("----------------------------------------------------------\n");
 }
 
 static void sysmmu_get_interrupt_info(struct sysmmu_drvdata *data,

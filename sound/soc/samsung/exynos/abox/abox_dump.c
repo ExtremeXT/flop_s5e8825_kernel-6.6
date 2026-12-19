@@ -93,7 +93,7 @@ static void abox_dump_request_dump(int id)
 	bool start = info->started || info->file_started ||
 			info->auto_started || info->memlog_started;
 
-	abox_dbg(info->dev, "%s(%d)\n", __func__, id);
+	abox_info(info->dev, "%s(%d)\n", __func__, id);
 
 	msg.ipcid = IPC_SYSTEM;
 	system->msgtype = ABOX_REQUEST_DUMP;

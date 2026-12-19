@@ -26,7 +26,6 @@
 
 #include <exynos_drm_decon.h>
 #include <exynos_drm_dsim.h>
-#include <exynos_drm_decon.h>
 #include <exynos_display_common.h>
 #include "../exynos_drm_crtc.h"
 #include "../exynos_drm_connector.h"
@@ -856,7 +855,6 @@ static int exynos_panel_attach_restrictions_property(struct drm_device *drm_dev,
         return 0;
 }
 
-
 static int exynos_panel_attach_properties(struct exynos_panel *ctx)
 {
 	struct drm_connector *conn = &ctx->exynos_connector.base;
@@ -877,7 +875,7 @@ static int exynos_panel_attach_properties(struct exynos_panel *ctx)
 	drm_object_attach_property(obj, p->adjusted_fps, 0);
 
 	exynos_panel_attach_restrictions_property(conn->dev, obj, ctx);
-	
+
 	if (IS_ENABLED(CONFIG_DRM_SAMSUNG_DOZE)) {
 		ret = exynos_panel_attach_lp_mode(&ctx->exynos_connector, desc);
 		if (ret)
@@ -1070,10 +1068,6 @@ static void exynos_panel_bridge_mode_set(struct drm_bridge *bridge,
 
 			funcs->mode_set(ctx, pmode, exynos_state->seamless_modeset);
 		}
-
-		if (SEAMLESS_MODESET_VREF & exynos_state->seamless_modeset &&
-				ctx->enabled)
-			exynos_state->adjusted_fps = drm_mode_vrefresh(&pmode->mode);
 	}
 
 	panel_info(ctx, "change the panel(%s) display mode (%s -> %s)\n",

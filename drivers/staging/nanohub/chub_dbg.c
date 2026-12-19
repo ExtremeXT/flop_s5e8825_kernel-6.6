@@ -24,9 +24,6 @@
 #ifdef CONFIG_SENSOR_DRV
 #include "main.h"
 #endif
-#if IS_ENABLED(CONFIG_SHUB)
-#include "chub_shub.h"
-#endif
 
 #define NUM_OF_GPR (17)
 #define GPR_PC_INDEX (16)
@@ -547,9 +544,6 @@ void chub_dbg_dump_hw(struct contexthub_ipc_info *chub, enum chub_err_type reaso
 {
 	u64 ktime_now = ktime_get_boottime_ns();
 	static u64 last_dump_time = 0;
-#if IS_ENABLED(CONFIG_SHUB)
-	struct contexthub_dump dump;
-#endif
 
 	nanohub_dev_info(chub->dev, "%s: reason:%d\n", __func__, reason);
 
@@ -573,13 +567,6 @@ void chub_dbg_dump_hw(struct contexthub_ipc_info *chub, enum chub_err_type reaso
 #ifdef CONFIG_SENSOR_DRV
 	nanohub_dev_info(chub->dev, "%s: notice to dump chub registers\n", __func__);
 	nanohub_add_dump_request(chub->data);
-#endif
-#if IS_ENABLED(CONFIG_SHUB)
-	dump.reason = reason;
-	dump.dump = p_dbg_dump->sram;
-	dump.size = ipc_get_chub_mem_size();
-
-	contexthub_dump_notifier_call(CHUB_ERR_DUMP, &dump);
 #endif
 }
 

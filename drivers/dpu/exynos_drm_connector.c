@@ -21,7 +21,6 @@
 #define HDR_DOLBY_VISION	BIT(1)
 #define HDR_HDR10		BIT(2)
 #define HDR_HLG			BIT(3)
-#define HDR_HDR10_PLUS		BIT(4)
 
 void exynos_drm_boost_bts_fps(struct exynos_drm_connector *exynos_connector,
 		u32 fps, ktime_t expire_time)
@@ -72,14 +71,13 @@ static void exynos_drm_connector_destroy_state(struct drm_connector *connector,
 	kfree(exynos_connector_state);
 }
 
-
 static void exynos_drm_connector_destroy(struct drm_connector *connector)
 {
-       struct exynos_drm_connector *exynos_conn = to_exynos_connector(connector);
-       const struct exynos_drm_connector_funcs *funcs = exynos_conn->funcs;
+        struct exynos_drm_connector *exynos_conn = to_exynos_connector(connector);
+        const struct exynos_drm_connector_funcs *funcs = exynos_conn->funcs;
 
-       if (funcs && funcs->destroy)
-               funcs->destroy(exynos_conn);
+        if (funcs && funcs->destroy)
+		funcs->destroy(exynos_conn);
 }
 
 static void exynos_drm_connector_reset(struct drm_connector *connector)
@@ -210,18 +208,11 @@ exynos_drm_connector_create_hdr_formats_property(struct drm_device *dev)
 		{ __builtin_ffs(HDR_DOLBY_VISION) - 1,	"Dolby Vision"	},
 		{ __builtin_ffs(HDR_HDR10) - 1,		"HDR10"		},
 		{ __builtin_ffs(HDR_HLG) - 1,		"HLG"		},
-#if IS_ENABLED(CONFIG_DRM_MCD_HDR)
-		{ __builtin_ffs(HDR_HDR10_PLUS) - 1,	"HDR10_PLUS"	},
-#endif
 	};
 
 	p->hdr_formats = drm_property_create_bitmask(dev, 0,
 			"hdr_formats", props, ARRAY_SIZE(props),
-			HDR_DOLBY_VISION | HDR_HDR10 | HDR_HLG
-#if IS_ENABLED(CONFIG_DRM_MCD_HDR)
-			| HDR_HDR10_PLUS
-#endif
-			);
+			HDR_DOLBY_VISION | HDR_HDR10 | HDR_HLG);
 	if (!p->hdr_formats)
 		return -ENOMEM;
 
@@ -270,30 +261,9 @@ exynos_drm_connector_create_hdr_sink_connected_property(struct drm_device *dev)
 	return 0;
 }
 
-#if IS_ENABLED(CONFIG_SUPPORT_MASK_LAYER) || IS_ENABLED(CONFIG_USDM_PANEL_MASK_LAYER)
-static int exynos_drm_plane_create_fingerprint_mask_property(struct drm_device *dev)
-{
-	struct exynos_drm_connector_properties *p = dev_get_exynos_properties(dev,
-			DRM_MODE_OBJECT_CONNECTOR);
-
-	p->fingerprint_mask = drm_property_create_range(dev, 0, "fingerprint_mask", 0, 1);
-
-	if (!p->fingerprint_mask)
-		return -ENOMEM;
-
-	return 0;
-}
-#endif
-
 int exynos_drm_connector_create_properties(struct drm_device *dev)
 {
 	int ret;
-
-#if IS_ENABLED(CONFIG_SUPPORT_MASK_LAYER) || IS_ENABLED(CONFIG_USDM_PANEL_MASK_LAYER)
-	ret = exynos_drm_plane_create_fingerprint_mask_property(dev);
-	if (ret)
-		return ret;
-#endif
 
 	ret = exynos_drm_connector_create_luminance_properties(dev);
 	if (ret)

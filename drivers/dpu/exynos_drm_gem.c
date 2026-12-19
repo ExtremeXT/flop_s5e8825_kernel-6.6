@@ -22,17 +22,19 @@
 #include <exynos_drm_drv.h>
 #include <dpu_trace.h>
 
+
 void exynos_drm_gem_free_object(struct drm_gem_object *obj);
 
 static const struct vm_operations_struct exynos_drm_gem_vm_ops = {
-     .open = drm_gem_vm_open,
-     .close = drm_gem_vm_close,
+	.open = drm_gem_vm_open,
+	.close = drm_gem_vm_close,
 };
 
 static const struct drm_gem_object_funcs exynos_gem_funcs = {
-     .free = exynos_drm_gem_free_object,
-     .vm_ops = &exynos_drm_gem_vm_ops,
+	.free = exynos_drm_gem_free_object,
+	.vm_ops = &exynos_drm_gem_vm_ops,
 };
+
 
 struct exynos_drm_gem *exynos_drm_gem_alloc(struct drm_device *dev,
 					    size_t size, unsigned int flags)

@@ -49,6 +49,7 @@ static int abox_failsafe_start(struct device *dev, struct abox_data *data)
 		abox_info(dev, "%s\n", __func__);
 		abox_clear_cpu_gear_requests(dev);
 		abox_clear_mif_requests(dev);
+		abox_print_power_usage(dev, data);
 	}
 
 	return ret;
@@ -157,6 +158,7 @@ static ssize_t abox_failsafe_reset_write(struct file *file, const char __user *_
 
 static const struct proc_ops abox_failsafe_reset_fops = {
 	.proc_write = abox_failsafe_reset_write,
+	.proc_lseek = default_llseek,
 };
 
 static ssize_t abox_failsafe_online_read(struct file *file,
@@ -191,6 +193,7 @@ static DEVICE_BOOL_ATTR(service, 0660, abox_failsafe_service);
 static DEVICE_INT_ATTR(reset_count, 0660, abox_failsafe_reset_count);
 static const struct proc_ops abox_failsafe_online_fops = {
 	.proc_read = abox_failsafe_online_read,
+	.proc_lseek = default_llseek,
 	.proc_poll = abox_failsafe_online_poll,
 	.proc_release = abox_failsafe_online_release,
 };

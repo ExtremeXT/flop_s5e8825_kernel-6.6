@@ -23,8 +23,10 @@
 #include <drm/drm_vblank.h>
 #include <drm/drm_bridge.h>
 #include <drm/drm_mipi_dsi.h>
+#include <drm/drm_framebuffer.h>
 #include <linux/dma-buf.h>
 #include <linux/pm_runtime.h>
+#include <drm/drm_blend.h>
 
 #include <dpu_trace.h>
 
@@ -36,13 +38,9 @@
 #include <exynos_drm_format.h>
 #include <exynos_drm_gem.h>
 #include <exynos_drm_hibernation.h>
-#include <uapi/drm/exynos_drm_modifier.h>
+#include <exynos_drm_modifier.h>
 #include <exynos_drm_writeback.h>
 #include <exynos_drm_freq_hop.h>
-
-#if IS_ENABLED(CONFIG_DRM_MCD_COMMON)
-#include <mcd_drm_helper.h>
-#endif
 
 static const struct drm_framebuffer_funcs exynos_drm_fb_funcs = {
 	.destroy	= drm_gem_fb_destroy,
@@ -114,6 +112,7 @@ static size_t get_plane_size(const struct drm_mode_fb_cmd2 *mode_cmd, u32 idx,
 	u32 height;
 	size_t size = 0;
 	bool is_10bpc;
+
 
 	if (has_all_bits(DRM_FORMAT_MOD_SAMSUNG_SBWC(SBWC_MOD_LOSSY, 0),
 				mode_cmd->modifier[idx])) {
@@ -303,8 +302,6 @@ static void plane_state_to_win_config(struct dpu_bts_win_config *win_config,
 	win_config->src_y = plane_state->src.y1 >> 16;
 	win_config->src_w = drm_rect_width(&plane_state->src) >> 16;
 	win_config->src_h = drm_rect_height(&plane_state->src) >> 16;
-	win_config->src_f_w = fb->width;
-	win_config->src_f_h = fb->height;
 
 	win_config->dst_x = plane_state->dst.x1;
 	win_config->dst_y = plane_state->dst.y1;
@@ -341,13 +338,8 @@ static void plane_state_to_win_config(struct dpu_bts_win_config *win_config,
 			DRM_MODE_ROTATE_0 | DRM_MODE_ROTATE_90 |
 			DRM_MODE_REFLECT_X | DRM_MODE_REFLECT_Y);
 	win_config->is_rot = false;
-	win_config->is_xflip = false;
 	if (simplified_rot & DRM_MODE_ROTATE_90)
 		win_config->is_rot = true;
-
-	if (simplified_rot & DRM_MODE_REFLECT_X)
-		win_config->is_xflip = true;
-
 	win_config->is_hdr = exynos_state->hdr_en;
 
 	DRM_DEBUG("src[%d %d %d %d], dst[%d %d %d %d]\n",
@@ -610,23 +602,12 @@ static void exynos_atomic_wait_for_vblanks(struct drm_device *dev,
 				default_vblank_timeout);
 
 		if (!ret) {
-#if IS_ENABLED(CONFIG_DRM_MCD_COMMON)
-			/* Code for bypass commit when panel was not connected */
-			if (mcd_drm_check_commit_skip(NULL, __func__)) {
-				drm_crtc_handle_vblank(crtc);
-			} else {
-				DPU_EVENT_LOG("VBLANK_TIMEOUT", to_exynos_crtc(crtc),
-						EVENT_FLAG_ERROR, NULL);
-				dpu_print_eint_state(crtc);
-				dpu_check_panel_status(crtc);
-			}
-#else
 			DPU_EVENT_LOG("VBLANK_TIMEOUT", to_exynos_crtc(crtc),
 					EVENT_FLAG_ERROR, NULL);
 			dpu_print_eint_state(crtc);
 			dpu_check_panel_status(crtc);
-#endif
 		}
+
 		drm_crtc_vblank_put(crtc);
 	}
 }
@@ -655,6 +636,8 @@ static void set_repeater_buffer(struct drm_atomic_state *old_state)
 static void
 exynos_atomic_framestart_post_processing(struct drm_atomic_state *old_state)
 {
+	struct drm_connector *conn;
+	struct drm_connector_state *new_conn_state;
 	struct drm_crtc *crtc;
 	struct drm_crtc_state *new_crtc_state;
 	struct exynos_drm_crtc_state *new_exynos_crtc_state;
@@ -674,6 +657,20 @@ exynos_atomic_framestart_post_processing(struct drm_atomic_state *old_state)
 		mutex_lock(&priv->lock);
 		priv->available_win_mask |= new_exynos_crtc_state->freed_win_mask;
 		mutex_unlock(&priv->lock);
+	}
+
+	for_each_new_connector_in_state(old_state, conn, new_conn_state, i) {
+		struct exynos_drm_connector_state *exynos_conn_state =
+			to_exynos_connector_state(new_conn_state);
+
+		if (conn->connector_type != DRM_MODE_CONNECTOR_DSI)
+			continue;
+
+		if (!new_conn_state->crtc || !exynos_conn_state->seamless_modeset)
+			continue;
+
+		new_crtc_state = new_conn_state->crtc->state;
+		exynos_conn_state->adjusted_fps = drm_mode_vrefresh(&new_crtc_state->mode);
 	}
 }
 
@@ -812,12 +809,7 @@ void exynos_atomic_commit_tail(struct drm_atomic_state *old_state)
 	exynos_atomic_wait_for_vblanks(dev, old_state);
 	DPU_ATRACE_END("wait_for_vblanks");
 
-#if IS_ENABLED(CONFIG_SUPPORT_MASK_LAYER) || IS_ENABLED(CONFIG_USDM_PANEL_MASK_LAYER)
-	for_each_oldnew_crtc_in_state(old_state, crtc, old_crtc_state,
-			new_crtc_state, i) {
-#else
 	for_each_new_crtc_in_state(old_state, crtc, new_crtc_state, i) {
-#endif
 		const struct exynos_drm_crtc_ops *ops;
 		struct exynos_drm_crtc_state *exynos_crtc_state =
 			to_exynos_crtc_state(new_crtc_state);
@@ -827,13 +819,6 @@ void exynos_atomic_commit_tail(struct drm_atomic_state *old_state)
 		if (!new_crtc_state->active)
 			continue;
 
-#if IS_ENABLED(CONFIG_DRM_MCD_COMMON)
-		if (exynos_crtc_state->skip_frameupdate &&
-				crtc_get_encoder(new_crtc_state, DRM_MODE_ENCODER_DSI)) {
-			pr_info("skip_frameupdate\n");
-			continue;
-		}
-#endif
 		ops = exynos_crtc->ops;
 		DPU_ATRACE_BEGIN("wait_for_frame_start");
 		if (ops->wait_framestart)
@@ -842,11 +827,6 @@ void exynos_atomic_commit_tail(struct drm_atomic_state *old_state)
 
 		if (ops->set_trigger)
 			ops->set_trigger(exynos_crtc, exynos_crtc_state);
-
-#if IS_ENABLED(CONFIG_SUPPORT_MASK_LAYER) || IS_ENABLED(CONFIG_USDM_PANEL_MASK_LAYER)
-		if (ops->set_fingerprint_mask)
-			ops->set_fingerprint_mask(exynos_crtc, old_crtc_state, 1);
-#endif
 	}
 	exynos_atomic_framestart_post_processing(old_state);
 

@@ -18,7 +18,7 @@
 #include <linux/clk-provider.h>
 #include <linux/module.h>
 
-#include <soc/samsung/exynos/debug-snapshot.h>
+#include <soc/samsung/debug-snapshot.h>
 #include <soc/samsung/cmu_ewf.h>
 
 static void __iomem *cmu_cmu;

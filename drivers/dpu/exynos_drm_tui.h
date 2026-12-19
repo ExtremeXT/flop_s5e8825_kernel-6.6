@@ -17,8 +17,8 @@
 #include <drm/drm_crtc.h>
 
 #if IS_ENABLED(CONFIG_SAMSUNG_TUI)
-#include "../tee/tui/stui_hal.h"
-#include "../tee/tui/stui_core.h"
+#include "../../../../misc/tui/stui_hal.h"
+#include "../../../../misc/tui/stui_core.h"
 #endif
 
 struct resolution_info {

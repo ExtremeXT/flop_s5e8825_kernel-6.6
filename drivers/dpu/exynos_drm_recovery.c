@@ -544,11 +544,6 @@ static void exynos_recovery_handler(struct work_struct *work)
 			recov_info("not matched:but always-recovery enabled\n");
 		} else {
 			recov_info("recovery condition not matched\n");
-#if IS_ENABLED(CONFIG_DRM_MCD_COMMON)
-#if 0//IS_ENABLED(CONFIG_DISPLAY_USE_INFO) || IS_ENABLED(CONFIG_USDM_PANEL_DPUI)
-			log_decon_bigdata(decon);
-#endif
-#endif
 			dpu_dump(exynos_crtc);
 			dbg_snapshot_expire_watchdog();
 			BUG();
@@ -665,11 +660,6 @@ out:
 		ret = drm_modeset_backoff(&ctx);
 		if (!ret) {
 			if (retry >= RECOVERY_RETRY_CNT) {
-#if IS_ENABLED(CONFIG_DRM_MCD_COMMON)
-#if 0// IS_ENABLED(CONFIG_DISPLAY_USE_INFO) || IS_ENABLED(CONFIG_USDM_PANEL_DPUI)
-				log_decon_bigdata(decon);
-#endif
-#endif
 				dpu_dump(exynos_crtc);
 				dbg_snapshot_expire_watchdog();
 				BUG();

@@ -96,16 +96,18 @@ struct hdr_tm_data {
 	__u32 posy[DRM_SAMSUNG_HDR_TM_LUT_LEN];
 };
 
-typedef struct dpp_u32_range {
+
+typedef struct dpu_u32_range {
 	__u32 min;
 	__u32 max;
 	__u32 align;
-}__u32_range;
+} __u32_range;
 
 typedef struct dpu_str_u32 {
 	__s8 str[32];
 	__u32 val;
 } __str_u32;
+
 #define DPP_SIZE_ARG(s) s.min, s.max, s.align
 struct dpp_restriction {
 	__s32 id;
@@ -151,6 +153,10 @@ struct decon_restrict {
 	__u32 disp_margin_pct;
 	__u32 disp_factor_pct;
 	__u32 ppc;
+	__u32 min_frame_interval_hz;
+	__u32 vrr_timeout_ms;
+	__u32 esyn_hz;
+	bool  dvrr_en;
 };
 
 enum dpu_res_key {
@@ -239,13 +245,6 @@ DEFINE_DPU_RESTRICT(u32, U32)
 DEFINE_DPU_RESTRICT(u64, U64)
 DEFINE_DPU_RESTRICT(u32_range, U32_RANGE)
 DEFINE_DPU_RESTRICT(str_u32, STR_U32)
-
-
-struct dpp_ch_restriction {
-	__s32 id;
-	__u64 attr;
-	struct dpp_restriction restriction;
-};
 
 #if defined(__cplusplus)
 }

@@ -59,6 +59,7 @@ config DRM_SAMSUNG_WB
 config DRM_SAMSUNG_DP
 	bool "DP on Exynos"
 	depends on DRM_SAMSUNG_DECON
+	select DRM_DISPLAY_HDMI_HELPER
 	default n
 	help
 	  This enables support for Exynos DisplayPort device. It will encode
@@ -120,8 +121,5 @@ config EXYNOS_DRM_BUFFER_SANITY_CHECK
 	bool "Support DMA Buffer Sanity Check for Debugging"
         depends on DRM_SAMSUNG_DECON
         default n
-
-#source "driver/dpu/panel/Kconfig"
-source "drivers/dpu/mcd_cal/Kconfig"
 
 endif

@@ -4,7 +4,7 @@
  * Copyright (c) 2008 Simtec Electronics
  *     Ben Dooks <ben@simtec.co.uk>, <ben-linux@fluff.org>
  * Copyright (c) 2013 Tomasz Figa <tomasz.figa@gmail.com>
- * Copyright (c) 2026 Samsung Electronics Co., Ltd.
+ * Copyright (c) 2017 Samsung Electronics Co., Ltd.
  *
  * PWM driver for Samsung SoCs
  */
@@ -26,7 +26,7 @@
 /* For struct samsung_timer_variant and samsung_pwm_lock. */
 #include <clocksource/samsung_pwm.h>
 
-#if IS_ENABLED(CONFIG_EXYNOS_CPUPM)
+#ifdef CONFIG_CPU_IDLE
 #include <soc/samsung/exynos-cpupm.h>
 #endif
 
@@ -76,9 +76,9 @@ struct samsung_pwm_channel {
 	struct clk		*clk_div;
 	struct clk		*clk_tin;
 
-	u32			period_ns;
-	u32			duty_ns;
-	u32			tin_ns;
+	u32 			period_ns;
+	u32 			duty_ns;
+	u32 			tin_ns;
 	unsigned char	running;
 	enum duty_cycle	duty_cycle;
 };
@@ -183,7 +183,7 @@ static inline unsigned int to_tcon_channel(unsigned int channel)
 }
 
 static void pwm_samsung_set_divisor(struct samsung_pwm_chip *pwm,
-					unsigned int channel, u8 divisor)
+				    unsigned int channel, u8 divisor)
 {
 	u8 shift = TCFG1_SHIFT(channel);
 	unsigned long flags;
@@ -215,7 +215,7 @@ static int pwm_samsung_is_tdiv(struct samsung_pwm_chip *chip, unsigned int chan)
 }
 
 static unsigned long pwm_samsung_get_tin_rate(struct samsung_pwm_chip *chip,
-						unsigned int chan)
+					      unsigned int chan)
 {
 	unsigned long rate;
 	u32 reg;
@@ -231,7 +231,7 @@ static unsigned long pwm_samsung_get_tin_rate(struct samsung_pwm_chip *chip,
 }
 
 static unsigned long pwm_samsung_calc_tin(struct samsung_pwm_chip *chip,
-					unsigned int chan, unsigned long freq)
+					  unsigned int chan, unsigned long freq)
 {
 	struct samsung_pwm_variant *variant = &chip->variant;
 	unsigned long rate;
@@ -335,7 +335,7 @@ static void pwm_samsung_free(struct pwm_chip *chip, struct pwm_device *pwm)
 }
 
 static void pwm_samsung_manual_update(struct samsung_pwm_chip *chip,
-						struct pwm_device *pwm)
+				      struct pwm_device *pwm)
 {
 	unsigned int tcon_chan = to_tcon_channel(pwm->hwpwm);
 	struct samsung_pwm_channel *channel = pwm_get_chip_data(pwm);
@@ -477,8 +477,7 @@ static int __pwm_samsung_config(struct pwm_chip *chip, struct pwm_device *pwm,
 
 	tcmp = tcnt - tcmp;
 	/* the pwm hw only checks the compare register after a decrement,
-	 the pin never toggles if tcmp = tcnt
-	 */
+	   so the pin never toggles if tcmp = tcnt */
 	if (tcmp == tcnt)
 		tcmp--;
 
@@ -506,7 +505,7 @@ static int __pwm_samsung_config(struct pwm_chip *chip, struct pwm_device *pwm,
 	 */
 	tcon = __raw_readl(our_chip->base + REG_TCON);
 	if (chan->running == 1 && tcon & TCON_START(tcon_chan) &&
-			chan->duty_cycle != duty_cycle) {
+	    chan->duty_cycle != duty_cycle) {
 		if (duty_cycle == DUTY_CYCLE_ZERO) {
 			dev_dbg(our_chip->chip.dev, "Forcing manual update");
 			pwm_samsung_manual_update(our_chip, pwm);
@@ -529,13 +528,13 @@ static int __pwm_samsung_config(struct pwm_chip *chip, struct pwm_device *pwm,
 }
 
 static int pwm_samsung_config(struct pwm_chip *chip, struct pwm_device *pwm,
-				int duty_ns, int period_ns)
+			      int duty_ns, int period_ns)
 {
 	return __pwm_samsung_config(chip, pwm, duty_ns, period_ns, false);
 }
 
 static void pwm_samsung_set_invert(struct samsung_pwm_chip *chip,
-					unsigned int channel, bool invert)
+				   unsigned int channel, bool invert)
 {
 	unsigned int tcon_chan = to_tcon_channel(channel);
 	unsigned long flags;
@@ -565,8 +564,8 @@ static void pwm_samsung_set_invert(struct samsung_pwm_chip *chip,
 }
 
 static int pwm_samsung_set_polarity(struct pwm_chip *chip,
-					struct pwm_device *pwm,
-					enum pwm_polarity polarity)
+				    struct pwm_device *pwm,
+				    enum pwm_polarity polarity)
 {
 	struct samsung_pwm_chip *our_chip = to_samsung_pwm_chip(chip);
 	bool invert = (polarity == PWM_POLARITY_NORMAL);
@@ -578,7 +577,7 @@ static int pwm_samsung_set_polarity(struct pwm_chip *chip,
 }
 
 static int pwm_samsung_capture(struct pwm_chip *chip, struct pwm_device *pwm,
-			struct pwm_capture *result, unsigned long timeout)
+		       struct pwm_capture *result, unsigned long timeout)
 {
 	struct samsung_pwm_chip *our_chip = to_samsung_pwm_chip(chip);
 	struct samsung_pwm_channel *chan = pwm_get_chip_data(pwm);
@@ -605,7 +604,7 @@ static int pwm_samsung_capture(struct pwm_chip *chip, struct pwm_device *pwm,
 }
 
 static int pwm_samsung_apply(struct pwm_chip *chip, struct pwm_device *pwm,
-				const struct pwm_state *state)
+			     const struct pwm_state *state)
 {
 	int err, enabled = pwm->state.enabled;
 
@@ -801,11 +800,11 @@ static int pwm_samsung_probe(struct platform_device *pdev)
 
 	/* Initialize save regs */
 	chip->save_regs.tcntb =
-		devm_kzalloc(&pdev->dev,
-		SAMSUNG_PWM_NUM * sizeof(*chip->save_regs.tcntb), GFP_KERNEL);
+			devm_kzalloc(&pdev->dev,
+			SAMSUNG_PWM_NUM * sizeof(*chip->save_regs.tcntb), GFP_KERNEL);
 	chip->save_regs.tcmpb =
-		devm_kzalloc(&pdev->dev,
-		SAMSUNG_PWM_NUM * sizeof(*chip->save_regs.tcmpb), GFP_KERNEL);
+			devm_kzalloc(&pdev->dev,
+			SAMSUNG_PWM_NUM * sizeof(*chip->save_regs.tcmpb), GFP_KERNEL);
 
 	for (chan = 0; chan < SAMSUNG_PWM_NUM; ++chan)
 		if (chip->variant.output_mask & BIT(chan))

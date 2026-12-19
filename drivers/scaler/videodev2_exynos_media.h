@@ -1,7 +1,7 @@
 /*
  * Video for Linux Two header file for Exynos
  *
- * Copyright (c) 2026 Samsung Electronics Co., Ltd.
+ * Copyright (c) 2012 Samsung Electronics Co., Ltd.
  *		http://www.samsung.com
  *
  * This header file contains several v4l2 APIs to be proposed to v4l2

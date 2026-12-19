@@ -11,7 +11,6 @@ samsung_dma_heap-$(CONFIG_DMABUF_HEAPS_SAMSUNG_SYSTEM) += system_heap.o
 samsung_dma_heap-$(CONFIG_DMABUF_HEAPS_SAMSUNG_SECURE_SYSTEM) += secure_system_heap.o
 samsung_dma_heap-$(CONFIG_DMABUF_HEAPS_SAMSUNG_PREALLOCATED_CHUNK) += preallocated_chunk_heap.o
 samsung_dma_heap-$(CONFIG_DMABUF_CONTAINER) += dma-buf-container.o
-samsung_dma_heap-$(CONFIG_RBIN) += rbin_heap.o rbincache.o rbinregion.o
 
 # KUNIT tests
 obj-$(CONFIG_DMABUF_SAMSUNG_HEAPS_KUNIT_TEST) += samsung_dma_heap_test.o

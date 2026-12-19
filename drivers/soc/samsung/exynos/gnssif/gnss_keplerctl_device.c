@@ -22,7 +22,6 @@
 #include <linux/regulator/consumer.h>
 #include <linux/clk.h>
 #include <linux/pinctrl/consumer.h>
-#include <soc/samsung/exynos/exynos-soc.h>
 
 #include <asm/cacheflush.h>
 

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Samsung Electronics Co., Ltd.
+ * Copyright (c) 2017 Samsung Electronics Co., Ltd.
  *		http://www.samsung.com
  *
  * Core file for Samsung EXYNOS Scaler driver

@@ -14,7 +14,7 @@
 #include <linux/delay.h>
 #include <linux/bitops.h>
 
-#include <soc/samsung/mcu_ipc.h>
+#include "mcu_ipc.h"
 #include "mcu_ipc_priv.h"
 #include "modem_utils.h"
 

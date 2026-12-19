@@ -30,7 +30,7 @@ struct exynos_ufs_memlog {
 };
 
 /* Structure for ufs cmd logging */
-#define MAX_CMD_LOGS    128
+#define MAX_CMD_LOGS    112
 /* Hardware */
 #define UIC_ARG_MIB_SEL(attr, sel)		((((attr) & 0xFFFF) << 16) |\
 						((sel) & 0xFFFF))
@@ -248,18 +248,14 @@ static void __ufs_print_sfr(struct ufs_vs_handle *handle,
 
 	struct ufs_dbg_mgr *mgr = (struct ufs_dbg_mgr *)handle->private;
 
-	pr_memlog(mgr->mem_log, ":---------------------------------------------------\n");
-	pr_memlog(mgr->mem_log, ":\t\tREGISTER\n");
-	pr_memlog(mgr->mem_log, ":---------------------------------------------------\n");
-	pr_memlog(mgr->mem_log, ": %30s\t%12s\t%14s\n",
+	pr_memlog(mgr->mem_log, "[[ REGISTER ]]\n");
+	pr_memlog(mgr->mem_log, "%s\t%8s\t%8s\n",
 				ufs_sfr_field_name[0],
 				ufs_sfr_field_name[1],
 				ufs_sfr_field_name[2]);
 #ifdef CONFIG_SCSI_UFS_EXYNOS_DUMP_TO_CONSOLE
-	dev_err(dev, ":---------------------------------------------------\n");
-	dev_err(dev, ":\t\tREGISTER\n");
-	dev_err(dev, ":---------------------------------------------------\n");
-	dev_err(dev, ": %30s\t%12s\t%14s\n",
+	dev_err(dev, "\t\t[[ REGISTER ]]\n");
+	dev_err(dev, "%s\t%8s\t%8s\n",
 		ufs_sfr_field_name[0],
 		ufs_sfr_field_name[1],
 		ufs_sfr_field_name[2]);
@@ -272,14 +268,15 @@ static void __ufs_print_sfr(struct ufs_vs_handle *handle,
 		/* show */
 		if (cfg->offset >= LOG_STD_HCI_SFR)
 			pr_memlog(mgr->mem_log, "\n");
-		pr_memlog(mgr->mem_log, ": %30s\t%#12x\t%#14x\n",
+		pr_memlog(mgr->mem_log, "%s\t%#8x\t%#8x\n",
 				cfg->name, cfg->offset, cfg->val[SFR_VAL_H_0]);
 #ifdef CONFIG_SCSI_UFS_EXYNOS_DUMP_TO_CONSOLE
-		dev_err(dev, ": %30s\t%#12x\t%#14x\n",
+		dev_err(dev, "%s\t%#8x\t%#8x\n",
 			cfg->name, cfg->offset, cfg->val[SFR_VAL_H_0]);
 #endif
 		if (cfg->offset >= LOG_STD_HCI_SFR)
 			pr_memlog(mgr->mem_log, "\n");
+
 		/* Next SFR */
 		cfg++;
 	}
@@ -291,23 +288,15 @@ static void __ufs_print_attr(struct ufs_vs_handle *handle,
 {
 	struct ufs_dbg_mgr *mgr = (struct ufs_dbg_mgr *)handle->private;
 
-	pr_memlog(mgr->mem_log, ":---------------------------------------------------\n");
-	pr_memlog(mgr->mem_log, ":\t\tATTRIBUTE\n");
-	pr_memlog(mgr->mem_log, ":---------------------------------------------------\n");
-	pr_memlog(mgr->mem_log, ": %-30s\t%-12s%-14s\t%-14s\n",
+	pr_memlog(mgr->mem_log, "[[ ATTRIBUTE ]]\n");
+	pr_memlog(mgr->mem_log, "%s\t%-14s\n",
 				ufs_attr_field_name[0],
-				ufs_attr_field_name[1],
-				ufs_attr_field_name[2],
-				ufs_attr_field_name[3]);
+				ufs_attr_field_name[2]);
 #ifdef CONFIG_SCSI_UFS_EXYNOS_DUMP_TO_CONSOLE
-	dev_err(dev, ":---------------------------------------------------\n");
-	dev_err(dev, ":\t\tATTRIBUTE\n");
-	dev_err(dev, ":---------------------------------------------------\n");
-	dev_err(dev, ": %-30s\t%-12s%-14s\t%-14s\n",
+	dev_err(dev, "[[ ATTRIBUTE ]]\n");
+	dev_err(dev, "%s\t%-14x\n",
 		ufs_attr_field_name[0],
-		ufs_attr_field_name[1],
-		ufs_attr_field_name[2],
-		ufs_attr_field_name[3]);
+		ufs_attr_field_name[2]);
 #endif
 
 	while(cfg) {
@@ -317,13 +306,13 @@ static void __ufs_print_attr(struct ufs_vs_handle *handle,
 		/* show */
 		if (cfg->offset >= DBG_ATTR_UNIPRO)
 			pr_memlog(mgr->mem_log, "\n");
-		pr_memlog(mgr->mem_log, ": %#27x\t%#12x\t%#14x\t%#14x\n",
-				cfg->mib, cfg->offset,
-				cfg->val[ATTR_VAL_H_0_L_0], cfg->val[ATTR_VAL_H_0_L_1]);
+			pr_memlog(mgr->mem_log, "%#x\t%#8x\n",
+				cfg->mib,
+				cfg->val[ATTR_VAL_H_0_L_0]);
 #ifdef CONFIG_SCSI_UFS_EXYNOS_DUMP_TO_CONSOLE
-		dev_err(dev, ": %#27x\t%#12x\t%#14x\t%#14x\n",
-			cfg->mib, cfg->offset,
-			cfg->val[ATTR_VAL_H_0_L_0], cfg->val[ATTR_VAL_H_0_L_1]);
+		dev_err(dev, "%#x\t%#8x\n",
+			cfg->mib,
+			cfg->val[ATTR_VAL_H_0_L_0]);
 #endif
 		if (cfg->offset >= DBG_ATTR_UNIPRO)
 			pr_memlog(mgr->mem_log, "\n");
@@ -407,82 +396,48 @@ static void __ufs_print_cport(struct ufs_dbg_mgr *mgr, struct device *dev)
 	buf_ptr_out = &log_cport->buf[0];
 	cur_ptr = 0;
 
-	pr_memlog(mgr->mem_log, "cport logging finished\n");
-	pr_memlog(mgr->mem_log, ":---------------------------------------------------\n");
-	pr_memlog(mgr->mem_log, ":\t\tCPORT\n");
-	pr_memlog(mgr->mem_log, ":---------------------------------------------------\n");
+	pr_memlog(mgr->mem_log, "[[ CPORT ]]\n");
 #ifdef CONFIG_SCSI_UFS_EXYNOS_DUMP_TO_CONSOLE
-	dev_err(dev, "cport logging finished\n");
-	dev_err(dev, ":---------------------------------------------------\n");
-	dev_err(dev, ":\t\tCPORT\n");
-	dev_err(dev, ":---------------------------------------------------\n");
+	dev_err(dev, "[[ CPORT ]]\n");
 #endif
 	while (cur_ptr < CPORT_BUF_SIZE) {
 		switch (cur_ptr) {
 		case CPORT_TX_BUF_PTR:
-			pr_memlog(mgr->mem_log, ":---------------------------------------------------\n");
-			pr_memlog(mgr->mem_log, ": \t\tTX BUF (%d)\n", ((log_cport->ptr >> 0) & 0x3F)/2);
-			pr_memlog(mgr->mem_log, ":---------------------------------------------------\n");
+			pr_memlog(mgr->mem_log, "[[ TX BUF (%d) ]]\n", ((log_cport->ptr >> 0) & 0x3F)/2);
 #ifdef CONFIG_SCSI_UFS_EXYNOS_DUMP_TO_CONSOLE
-			dev_err(dev, ":---------------------------------------------------\n");
-			dev_err(dev, ": \t\tTX BUF (%d)\n", ((log_cport->ptr >> 0) & 0x3F)/2);
-			dev_err(dev, ":---------------------------------------------------\n");
+			dev_err(dev, "[[ TX BUF (%d) ]]\n", ((log_cport->ptr >> 0) & 0x3F)/2);
 #endif
 			break;
 		case  CPORT_RX_BUF_PTR:
-			pr_memlog(mgr->mem_log, ":---------------------------------------------------\n");
-			pr_memlog(mgr->mem_log, ": \t\tRX BUF (%d)\n", ((log_cport->ptr >> 8) & 0x3F)/2);
-			pr_memlog(mgr->mem_log, ":---------------------------------------------------\n");
+			pr_memlog(mgr->mem_log, "[[ RX BUF (%d) ]]\n", ((log_cport->ptr >> 8) & 0x3F)/2);
 #ifdef CONFIG_SCSI_UFS_EXYNOS_DUMP_TO_CONSOLE
-			dev_err(dev, ":---------------------------------------------------\n");
-			dev_err(dev, ": \t\tRX BUF (%d)\n", ((log_cport->ptr >> 8) & 0x3F)/2);
-			dev_err(dev, ":---------------------------------------------------\n");
+			dev_err(dev, "[[ RX BUF (%d) ]]\n", ((log_cport->ptr >> 8) & 0x3F)/2);
 #endif
 			break;
-		case CPORT_LOG_PTR_OFFSET:
-			pr_memlog(mgr->mem_log, ":---------------------------------------------------\n");
-			pr_memlog(mgr->mem_log, ": \t\tCPORT LOG PTR\n");
-			pr_memlog(mgr->mem_log, ":---------------------------------------------------\n");
+		case CPORT_LOG_PTR_OFFSET:	//
+			pr_memlog(mgr->mem_log, "[[ CPORT LOG PTR ]]\n");
 #ifdef CONFIG_SCSI_UFS_EXYNOS_DUMP_TO_CONSOLE
-			dev_err(dev, ":---------------------------------------------------\n");
-			dev_err(dev, ": \t\tCPORT LOG PTR\n");
-			dev_err(dev, ":---------------------------------------------------\n");
+			dev_err(dev, "[[ CPORT LOG PTR ]]\n");
 #endif
 			break;
 		case CPORT_UTRL_PTR:
-			pr_memlog(mgr->mem_log, ":---------------------------------------------------\n");
-			pr_memlog(mgr->mem_log, ": \t\tUTRL\n");
-			pr_memlog(mgr->mem_log, ":---------------------------------------------------\n");
+			pr_memlog(mgr->mem_log, "[[ UTRL ]]\n");
 #ifdef CONFIG_SCSI_UFS_EXYNOS_DUMP_TO_CONSOLE
-			dev_err(dev, ":---------------------------------------------------\n");
-			dev_err(dev, ": \t\tUTRL\n");
-			dev_err(dev, ":---------------------------------------------------\n");
+			dev_err(dev, "[[ UTRL ]]\n");
 #endif
 			tag = -1;
 			idx = 0;
 			break;
 		case CPORT_UCD_PTR:
-			pr_memlog(mgr->mem_log, ":---------------------------------------------------\n");
-			pr_memlog(mgr->mem_log, ": \t\tUCD\n");
-			pr_memlog(mgr->mem_log, ":---------------------------------------------------\n");
+			pr_memlog(mgr->mem_log, "[[ UCD ]]\n");
 #ifdef CONFIG_SCSI_UFS_EXYNOS_DUMP_TO_CONSOLE
-			dev_err(dev, ":---------------------------------------------------\n");
-			dev_err(dev, ": \t\tUCD\n");
-			dev_err(dev, ":---------------------------------------------------\n");
+			dev_err(dev, "[[ UCD ]]\n");
 #endif
 			tag = -1;
 			idx = 0;
 			break;
 		case CPORT_UTMRL_PTR:
-			pr_memlog(mgr->mem_log, ":---------------------------------------------------\n");
-			pr_memlog(mgr->mem_log, ": \t\tUTMRL\n");
-			pr_memlog(mgr->mem_log, ":---------------------------------------------------\n");
-#ifdef CONFIG_SCSI_UFS_EXYNOS_DUMP_TO_CONSOLE
-			dev_err(dev, ":---------------------------------------------------\n");
-			dev_err(dev, ": \t\tUTMRL\n");
-			dev_err(dev, ":---------------------------------------------------\n");
-#endif
-			break;
+			return;
 		default:
 			break;
 		}
@@ -529,19 +484,15 @@ static void __ufs_print_cmd_log(struct ufs_dbg_mgr *mgr, struct device *dev) {
 	last = (cmd_info->last + MAX_CMD_LOGS - 1) % MAX_CMD_LOGS;
 	spin_unlock_irqrestore(&mgr->cmd_lock, flags);
 
-	pr_memlog(mgr->mem_log, ":---------------------------------------------------\n");
-	pr_memlog(mgr->mem_log, ":\t\tSCSI CMD(%u)\n", total - 1);
-	pr_memlog(mgr->mem_log, ":---------------------------------------------------\n");
-	pr_memlog(mgr->mem_log, ": OP, TAG, LBA, SCT, RETRIES, STIME, ETIME, REQS\n\n");
+	pr_memlog(mgr->mem_log, "[[ SCSI CMD(%u) ]]\n", total - 1);
+	pr_memlog(mgr->mem_log, "OP, TAG, LBA, SCT, RETRIES, STIME, ETIME, REQS\n\n");
 #ifdef CONFIG_SCSI_UFS_EXYNOS_DUMP_TO_CONSOLE
-	dev_err(dev, ":---------------------------------------------------\n");
-	dev_err(dev, ":\t\tSCSI CMD(%u)\n", total - 1);
-	dev_err(dev, ":---------------------------------------------------\n");
-	dev_err(dev, ": OP, TAG, LBA, SCT, RETRIES, STIME, ETIME, REQS\n\n");
+	dev_err(dev, "[[ SCSI CMD(%u) ]]\n", total - 1);
+	dev_err(dev, "OP, TAG, LBA, SCT, RETRIES, STIME, ETIME, REQS\n\n");
 #endif
 
 	for (i = 0 ; i < max ; i++, data++) {
-		pr_memlog(mgr->mem_log, ": 0x%02x, %02d, 0x%08lx, 0x%04x, %d, %llu, %llu, 0x%llx %s\n",
+		pr_memlog(mgr->mem_log, "0x%02x, %02d, 0x%08lx, 0x%04x, %d, %llu, %llu, 0x%llx %s\n",
 				data->op,
 				data->tag,
 				data->lba,
@@ -552,7 +503,7 @@ static void __ufs_print_cmd_log(struct ufs_dbg_mgr *mgr, struct device *dev) {
 				data->outstanding_reqs,
 				((last == i) ? "<--" : " "));
 #ifdef CONFIG_SCSI_UFS_EXYNOS_DUMP_TO_CONSOLE
-		dev_err(dev, ": 0x%02x, %02d, 0x%08lx, 0x%04x, %d, %llu, %llu, 0x%lx %s\n",
+		dev_err(dev, "0x%02x, %02d, 0x%08lx, 0x%04x, %d, %llu, %llu, 0x%lx %s\n",
 			data->op,
 			data->tag,
 			data->lba,
@@ -659,11 +610,15 @@ void exynos_ufs_dump_info(struct ufs_hba *hba,
 	memcpy(&mgr->ufs_stats, &hba->ufs_stats, sizeof(struct ufs_stats));
 
 	/* show context */
+	__ufs_print_cport(mgr, dev);
+	__ufs_print_evt_hist(mgr);
+	__ufs_print_cmd_log(mgr, dev);
 	__ufs_print_sfr(handle, dev, ufs_log_sfr);
 	__ufs_print_attr(handle, dev, ufs_log_attr);
-	__ufs_print_cport(mgr, dev);
-	__ufs_print_cmd_log(mgr, dev);
-	__ufs_print_evt_hist(mgr);
+	pr_memlog(mgr->mem_log, "\n\n\n");
+#ifdef CONFIG_SCSI_UFS_EXYNOS_DUMP_TO_CONSOLE
+	dev_err(dev, "\n\n\n");
+#endif
 
 	if (mgr->first_time == 0ULL)
 		mgr->first_time = mgr->time;
@@ -827,25 +782,6 @@ int exynos_ufs_init_dbg(struct ufs_vs_handle *handle)
 	ret = 0;
 out:
 	return ret;
-}
-
-void exynos_ufs_exit_dbg(struct ufs_vs_handle *handle)
-{
-	struct ufs_dbg_mgr *mgr;
-	struct exynos_ufs_memlog *memlog;
-
-	if (ufs_dbg_mgr_idx <= 0)
-		return;
-
-	ufs_dbg_mgr_idx--;
-	mgr = &ufs_dbg[ufs_dbg_mgr_idx];
-	memlog = &ufs_memlog[ufs_dbg_mgr_idx];
-
-	if (memlog->desc)
-		memlog_unregister(memlog->desc);
-	memset(memlog, 0, sizeof(*memlog));
-	memset(mgr, 0, sizeof(*mgr));
-	handle->private = NULL;
 }
 MODULE_AUTHOR("Kiwoong Kim <kwmad.kim@samsung.com>");
 MODULE_DESCRIPTION("Exynos UFS debug information");

@@ -33,7 +33,7 @@
 
 #include <soc/samsung/ect_parser.h>
 #include "exynos_tmu.h"
-#include "thermal_core.h"
+#include "../../../../../common/drivers/thermal/thermal_core.h"
 
 /**
  * struct power_table - frequency to power conversion
@@ -998,7 +998,6 @@ int exynos_gpu_cooling_init(const struct platform_device *pdev,
 	gpu_dvfs_fn = fn;
 
 	ret = gpu_cooling_table_init();
-
 	if (ret) {
 		pr_err("Fail to initialize gpu_cooling_table\n");
 		return ret;

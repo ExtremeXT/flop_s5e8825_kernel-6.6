@@ -50,6 +50,7 @@ void mfc_qos_update(struct mfc_core *core, int on);
 void mfc_qos_ctrl_worker(struct work_struct *work);
 void mfc_qos_set_portion(struct mfc_core *core, struct mfc_ctx *ctx);
 void mfc_qos_get_portion(struct mfc_core *core, struct mfc_ctx *ctx);
+void mfc_qos_int_operate(struct mfc_core *core, int enable);
 #else
 #define mfc_qos_perf_boost_enable(core)	do {} while (0)
 #define mfc_qos_perf_boost_disable(core)	do {} while (0)
@@ -59,6 +60,7 @@ void mfc_qos_get_portion(struct mfc_core *core, struct mfc_ctx *ctx);
 #define mfc_qos_ctrl_worker(work)		do {} while (0)
 #define mfc_qos_set_portion(core, ctx)	do {} while (0)
 #define mfc_qos_get_portion(core, ctx)	do {} while (0)
+#define mfc_qos_int_operate(core, enable)	do {} while (0)
 #endif
 
 bool mfc_qos_mb_calculate(struct mfc_core *core, struct mfc_core_ctx *core_ctx,

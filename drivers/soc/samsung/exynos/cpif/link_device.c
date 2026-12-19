@@ -22,7 +22,7 @@
 #include <soc/samsung/ect_parser.h>
 #endif
 #include <soc/samsung/shm_ipc.h>
-#include <soc/samsung/mcu_ipc.h>
+#include "mcu_ipc.h"
 #include <soc/samsung/cal-if.h>
 #include <soc/samsung/exynos-smc.h>
 #if IS_ENABLED(CONFIG_CP_LLC)
@@ -153,7 +153,11 @@ static int alloc_llc_to_cp(enum cp_llc_target target, int alloc, int way)
 				alloc ? "alloc" : "dealloc", target, ret, alloc, way);
 		return -EINVAL;
 	}
+#if defined(CONFIG_EXYNOS_SCI) || defined(CONFIG_EXYNOS_SCI_MODULE)
 	ret = llc_get_region_info(sci_index);
+#else
+	ret = llc_get_region_info();
+#endif
 	if (ret != way) {
 		mif_err("LLC is not properly %s for target %d req way:%d actual way:%d",
 				alloc ? "allocated" : "deallocated", target, way, ret);
@@ -172,8 +176,9 @@ static int alloc_llc_to_cp(enum cp_llc_target target, int alloc, int way)
 /*============================================================================*/
 static inline void purge_txq(struct mem_link_device *mld)
 {
-	struct link_device *ld = &mld->link_dev;
 	int i;
+#if IS_ENABLED(CONFIG_LINK_DEVICE_WITH_SBD_ARCH)
+	struct link_device *ld = &mld->link_dev;
 
 	/* Purge the skb_txq in every rb */
 	if (ld->sbd_ipc) {
@@ -185,6 +190,7 @@ static inline void purge_txq(struct mem_link_device *mld)
 			skb_queue_purge(&rb->skb_q);
 		}
 	}
+#endif
 
 	/* Purge the skb_txq in every IPC device
 	 * (IPC_MAP_FMT, IPC_MAP_NORM_RAW, etc.)
@@ -579,25 +585,25 @@ static void cmd_init_start_handler(struct mem_link_device *mld)
 	if (ld->capability_check)
 		set_ap_capabilities(mld);
 
-	if (!ld->sbd_ipc) {
-		mif_err("%s: LINK_ATTR_SBD_IPC is NOT set\n", ld->name);
-		goto init_exit;
+#if IS_ENABLED(CONFIG_LINK_DEVICE_WITH_SBD_ARCH)
+	if (ld->sbd_ipc) {
+		mif_info("%s: LINK_ATTR_SBD_IPC is set\n", ld->name);
+
+		err = init_sbd_link(&mld->sbd_link_dev);
+		if (err < 0) {
+			mif_err("%s: init_sbd_link fail(%d)\n", ld->name, err);
+			return;
+		}
+
+		if (mld->attrs & LINK_ATTR_IPC_ALIGNED)
+			ld->aligned = true;
+		else
+			ld->aligned = false;
+
+		sbd_activate(&mld->sbd_link_dev);
 	}
+#endif
 
-	err = init_sbd_link(&mld->sbd_link_dev);
-	if (err < 0) {
-		mif_err("%s: init_sbd_link fail(%d)\n", ld->name, err);
-		return;
-	}
-
-	if (mld->attrs & LINK_ATTR_IPC_ALIGNED)
-		ld->aligned = true;
-	else
-		ld->aligned = false;
-
-	sbd_activate(&mld->sbd_link_dev);
-
-init_exit:
 	send_ipc_irq(mld, cmd2int(CMD_PIF_INIT_DONE));
 
 	mif_info("%s: PIF_INIT_DONE -> %s\n", ld->name, mc->name);
@@ -717,8 +723,10 @@ static void cmd_phone_start_handler(struct mem_link_device *mld)
 	modem_notify_event(MODEM_EVENT_ONLINE, mc);
 
 exit:
+#if IS_ENABLED(CONFIG_LINK_DEVICE_WITH_SBD_ARCH)
 	if (ld->sbd_ipc)
 		start_tx_timer(mld, &mld->sbd_print_timer);
+#endif
 	spin_unlock_irqrestore(&mld->state_lock, flags);
 	return;
 
@@ -1056,8 +1064,12 @@ static inline void shmem_start_timers(struct mem_link_device *mld)
 #if IS_ENABLED(CONFIG_CP_PKTPROC_UL)
 	start_tx_timer(mld, &mld->pktproc_tx_timer);
 #endif
+
+#if IS_ENABLED(CONFIG_LINK_DEVICE_WITH_SBD_ARCH)
 	if (sbd_active(&mld->sbd_link_dev))
 		start_tx_timer(mld, &mld->sbd_tx_timer);
+#endif
+
 	start_tx_timer(mld, &mld->tx_timer);
 }
 
@@ -1079,8 +1091,12 @@ static inline void shmem_stop_timers(struct mem_link_device *mld)
 #if IS_ENABLED(CONFIG_CP_PKTPROC_UL)
 	cancel_tx_timer(mld, &mld->pktproc_tx_timer);
 #endif
+
+#if IS_ENABLED(CONFIG_LINK_DEVICE_WITH_SBD_ARCH)
 	if (sbd_active(&mld->sbd_link_dev))
 		cancel_tx_timer(mld, &mld->sbd_tx_timer);
+#endif
+
 	cancel_tx_timer(mld, &mld->tx_timer);
 }
 
@@ -1106,6 +1122,8 @@ exit:
 	spin_unlock_irqrestore(&mc->lock, flags);
 }
 
+
+#if IS_ENABLED(CONFIG_LINK_DEVICE_WITH_SBD_ARCH)
 static int tx_frames_to_rb(struct sbd_ring_buffer *rb)
 {
 	struct sk_buff_head *skb_txq = &rb->skb_q;
@@ -1263,6 +1281,7 @@ exit:
 	} else
 		return 1;
 }
+#endif /* CONFIG_LINK_DEVICE_WITH_SBD_ARCH */
 
 #if IS_ENABLED(CONFIG_CP_PKTPROC_UL)
 static enum hrtimer_restart pktproc_tx_timer_func(struct hrtimer *timer)
@@ -1378,6 +1397,7 @@ exit:
 }
 #endif /* CONFIG_CP_PKTPROC_UL */
 
+#if IS_ENABLED(CONFIG_LINK_DEVICE_WITH_SBD_ARCH)
 static int xmit_ipc_to_rb(struct mem_link_device *mld, u8 ch,
 			  struct sk_buff *skb)
 {
@@ -1428,15 +1448,18 @@ static int xmit_ipc_to_rb(struct mem_link_device *mld, u8 ch,
 
 	return ret;
 }
+#endif
 
 bool check_mem_link_tx_pending(struct mem_link_device *mld)
 {
+#if IS_ENABLED(CONFIG_LINK_DEVICE_WITH_SBD_ARCH)
 	struct sbd_link_device *sl = &mld->sbd_link_dev;
 
 	if (sbd_active(sl))
 		return check_sbd_tx_pending(mld);
-	else
-		return check_legacy_tx_pending(mld);
+#endif
+
+	return check_legacy_tx_pending(mld);
 }
 
 static int xmit_ipc_to_dev(struct mem_link_device *mld, u8 ch, struct sk_buff *skb,
@@ -1507,24 +1530,25 @@ static int xmit_to_cp(struct mem_link_device *mld, struct io_device *iod,
 #if IS_ENABLED(CONFIG_CP_PKTPROC_UL)
 	if (ld->is_ps_ch(ch)) {
 		return xmit_ipc_to_pktproc(mld, skb);
-	} else if (ld->sbd_ipc && iod->sbd_ipc) {
-#else
-	if (ld->sbd_ipc && iod->sbd_ipc) {
+	}
 #endif
+
+#if IS_ENABLED(CONFIG_LINK_DEVICE_WITH_SBD_ARCH)
+	if (ld->sbd_ipc && iod->sbd_ipc) {
 		if (likely(sbd_active(&mld->sbd_link_dev)))
 			return xmit_ipc_to_rb(mld, ch, skb);
 		else
 			return -ENODEV;
-	} else {
-		if (ld->is_fmt_ch(ch) || (ld->is_wfs0_ch != NULL && ld->is_wfs0_ch(ch)))
-			return xmit_ipc_to_dev(mld, ch, skb, IPC_MAP_FMT);
+	}
+#endif
+	if (ld->is_fmt_ch(ch) || (ld->is_wfs0_ch != NULL && ld->is_wfs0_ch(ch)))
+		return xmit_ipc_to_dev(mld, ch, skb, IPC_MAP_FMT);
 
 #if IS_ENABLED(CONFIG_MODEM_IF_LEGACY_QOS)
 		if (skb->queue_mapping == 1)
 			return xmit_ipc_to_dev(mld, ch, skb, IPC_MAP_HPRIO_RAW);
 #endif
 		return xmit_ipc_to_dev(mld, ch, skb, IPC_MAP_NORM_RAW);
-	}
 }
 
 /*============================================================================*/
@@ -1607,6 +1631,7 @@ static int pass_skb_to_net(struct mem_link_device *mld, struct sk_buff *skb)
 	return ret;
 }
 
+#if IS_ENABLED(CONFIG_LINK_DEVICE_WITH_SBD_ARCH)
 static int rx_net_frames_from_rb(struct sbd_ring_buffer *rb, int budget,
 		int *work_done)
 {
@@ -1715,6 +1740,7 @@ static int sbd_ipc_rx_func_napi(struct link_device *ld, struct io_device *iod,
 	*work_done = rcvd;
 	return ret;
 }
+#endif /* CONFIG_LINK_DEVICE_WITH_SBD_ARCH */
 
 static int legacy_ipc_rx_func_napi(struct mem_link_device *mld, struct legacy_ipc_device *dev,
 		int budget, int *work_done)
@@ -2048,12 +2074,10 @@ static void link_prepare_normal_boot(struct link_device *ld, struct io_device *i
 
 	cancel_tx_timer(mld, &mld->tx_timer);
 
-	if (ld->sbd_ipc) {
-#if IS_ENABLED(CONFIG_LTE_MODEM_XMM7260)
-		sbd_deactivate(&mld->sbd_link_dev);
-#endif
+#if IS_ENABLED(CONFIG_LINK_DEVICE_WITH_SBD_ARCH)
+	if (ld->sbd_ipc)
 		cancel_tx_timer(mld, &mld->sbd_tx_timer);
-	}
+#endif
 
 #if IS_ENABLED(CONFIG_CP_PKTPROC_UL)
 	cancel_tx_timer(mld, &mld->pktproc_tx_timer);
@@ -2331,6 +2355,7 @@ exit:
 	return err;
 }
 
+#if IS_ENABLED(CONFIG_LINK_DEVICE_WITH_SBD_ARCH)
 static int sbd_link_rx_func_napi(struct sbd_link_device *sl, struct link_device *ld, int budget,
 		int *work_done)
 {
@@ -2359,6 +2384,7 @@ static int sbd_link_rx_func_napi(struct sbd_link_device *sl, struct link_device 
 	}
 	return ret;
 }
+#endif
 
 static int legacy_link_rx_func_napi(struct mem_link_device *mld, int budget, int *work_done)
 {
@@ -2409,7 +2435,6 @@ static int mld_rx_int_poll(struct napi_struct *napi, int budget)
 			mld_napi);
 	struct link_device *ld = &mld->link_dev;
 	struct modem_ctl *mc = ld->mc;
-	struct sbd_link_device *sl = &mld->sbd_link_dev;
 	int total_ps_rcvd = 0;
 	int ps_rcvd = 0;
 #if IS_ENABLED(CONFIG_CP_PKTPROC)
@@ -2455,7 +2480,10 @@ static int mld_rx_int_poll(struct napi_struct *napi, int budget)
 		}
 	}
 
+#if IS_ENABLED(CONFIG_LINK_DEVICE_WITH_SBD_ARCH)
 	if (sbd_active(&mld->sbd_link_dev)) {
+		struct sbd_link_device *sl = &mld->sbd_link_dev;
+
 		ret = sbd_link_rx_func_napi(sl, ld, budget, &ps_rcvd);
 		if ((ret == -EBUSY) || (ret == -ENOMEM))
 			goto keep_poll;
@@ -2469,12 +2497,15 @@ static int mld_rx_int_poll(struct napi_struct *napi, int budget)
 		ps_rcvd = 0;
 	} else { /* legacy buffer */
 		ret = legacy_link_rx_func_napi(mld, budget, &ps_rcvd);
+	}
+#else
+	ret = legacy_link_rx_func_napi(mld, budget, &ps_rcvd);
+#endif
 		if ((ret == -EBUSY) || (ret == -ENOMEM))
 			goto keep_poll;
 		budget -= ps_rcvd;
 		total_ps_rcvd += ps_rcvd;
 		ps_rcvd = 0;
-	}
 
 #if IS_ENABLED(CONFIG_CP_PKTPROC)
 	if (pktproc_check_support(&mld->pktproc) &&
@@ -2533,8 +2564,10 @@ static int link_start_normal_boot(struct link_device *ld, struct io_device *iod)
 {
 	struct mem_link_device *mld = to_mem_link_device(ld);
 
+#if IS_ENABLED(CONFIG_LINK_DEVICE_WITH_SBD_ARCH)
 	if (ld->sbd_ipc && mld->attrs & LINK_ATTR_MEM_DUMP)
 		sbd_deactivate(&mld->sbd_link_dev);
+#endif
 
 	sync_net_dev(ld);
 
@@ -2566,8 +2599,10 @@ static int link_start_dump_boot(struct link_device *ld, struct io_device *iod)
 {
 	struct mem_link_device *mld = to_mem_link_device(ld);
 
+#if IS_ENABLED(CONFIG_LINK_DEVICE_WITH_SBD_ARCH)
 	if (ld->sbd_ipc && mld->attrs & LINK_ATTR_MEM_DUMP)
 		sbd_deactivate(&mld->sbd_link_dev);
+#endif
 
 	sync_net_dev(ld);
 
@@ -3011,7 +3046,11 @@ static irqreturn_t shmem_cp2ap_llc_handler(int irq, void *data)
 	case LLC_REQUEST_GET:
 		mif_info("CP requests LLC status of target: %u val:0x%08X\n",
 				target, ioread32(mld->cp2ap_llc_status.addr));
+#if defined(CONFIG_EXYNOS_SCI) || defined(CONFIG_EXYNOS_SCI_MODULE)
 		err = llc_get_region_info(target ? LLC_REGION_CP_MAX_TP : LLC_REGION_CPCPU);
+#else
+		err = llc_get_region_info();
+#endif
 		if (err < 0) {
 			ret = LLC_GET_FAIL;
 			alloc = 0;
@@ -3636,7 +3675,7 @@ static const struct attribute_group hw_clat_group = {
 };
 #endif
 
-#if IS_ENABLED(CONFIG_CP_PKTPROC)
+#if IS_ENABLED(CONFIG_CP_PKTPROC) && IS_ENABLED(CONFIG_LINK_DEVICE_WITH_SBD_ARCH)
 static u32 p_pktproc[3];
 static u32 c_pktproc[3];
 
@@ -3662,6 +3701,7 @@ static void pktproc_print(struct mem_link_device *mld)
 }
 #endif
 
+#if IS_ENABLED(CONFIG_LINK_DEVICE_WITH_SBD_ARCH)
 #define BUFF_SIZE 256
 static u32 p_rwpointer[4];
 static u32 c_rwpointer[4];
@@ -3715,6 +3755,7 @@ static enum hrtimer_restart sbd_print(struct hrtimer *timer)
 
 	return HRTIMER_RESTART;
 }
+#endif
 
 static int set_protocol_attr(struct link_device *ld)
 {
@@ -3938,9 +3979,11 @@ static int init_shmem_maps(u32 link_type, struct modem_data *modem,
 		 * Initialize SHMEM maps for VSS (physical map -> logical map)
 		 */
 		mld->vss_base = cp_shmem_get_region(cp_num, SHMEM_VSS);
-		if (!mld->vss_base) 
+		if (!mld->vss_base) {
 			mif_err("Failed to vmap vss_region\n");
-
+			err = -ENOMEM;
+			goto error;
+		}
 		mif_info("vss_base=%pK\n", mld->vss_base);
 
 		/*
@@ -3952,9 +3995,9 @@ static int init_shmem_maps(u32 link_type, struct modem_data *modem,
 
 		of_property_read_u32(np_acpm, "dump-size", &mld->acpm_size);
 		of_property_read_u32(np_acpm, "dump-base", &acpm_addr);
-		mld->acpm_base = devm_ioremap(ld->dev, acpm_addr, mld->acpm_size);
-		if (!mld->acpm_base) {
-			mif_err("Failed to devm_ioremap acpm_region\n");
+		mld->acpm_base = ioremap(acpm_addr, mld->acpm_size);
+		if (IS_ERR(mld->acpm_base)) {
+			mif_err("Failed to vmap acpm_region\n");
 			err = -ENOMEM;
 			goto error;
 		}
@@ -3968,6 +4011,7 @@ static int init_shmem_maps(u32 link_type, struct modem_data *modem,
 	ld->link_type = link_type;
 	create_legacy_link_device(mld);
 
+#if IS_ENABLED(CONFIG_LINK_DEVICE_WITH_SBD_ARCH)
 	if (ld->sbd_ipc) {
 		hrtimer_init(&mld->sbd_tx_timer,
 				CLOCK_MONOTONIC, HRTIMER_MODE_REL);
@@ -3982,6 +4026,7 @@ static int init_shmem_maps(u32 link_type, struct modem_data *modem,
 		if (err < 0)
 			goto error;
 	}
+#endif
 
 	return 0;
 

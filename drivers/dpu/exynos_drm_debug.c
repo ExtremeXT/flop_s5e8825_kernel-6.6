@@ -17,6 +17,7 @@
 #include <video/mipi_display.h>
 #include <drm/drm_print.h>
 #include <drm/drm_atomic.h>
+#include <drm/drm_framebuffer.h>
 
 #include <exynos_drm_debug.h>
 #include <exynos_drm_crtc.h>

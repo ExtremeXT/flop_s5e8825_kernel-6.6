@@ -30,10 +30,6 @@
 #include <drm/drm_mipi_dsi.h>
 
 #include "../exynos_drm_connector.h"
-#if IS_ENABLED(CONFIG_DRM_PANEL_MCD_COMMON)
-#include "../exynos_drm_drv.h"
-#include "panel_drv.h"
-#endif
 #include "../exynos_drm_debug.h"
 
 int get_panel_log_level(void);
@@ -60,58 +56,6 @@ dpu_pr_debug(drv_name((panel)), 0, get_panel_log_level(), fmt, ##__VA_ARGS__)
 	container_of((b), struct exynos_panel, bridge)
 
 struct exynos_panel;
-
-#if IS_ENABLED(CONFIG_DRM_PANEL_MCD_COMMON)
-enum exynos_panel_drm_state {
-	PANEL_DRM_STATE_DISABLED,
-	PANEL_DRM_STATE_LPM_DISABLED,
-	PANEL_DRM_STATE_ENABLED,
-	PANEL_DRM_STATE_LPM_ENABLED,
-};
-
-#define PANEL_DRM_STATE_IS_ENABLED(_state_) \
-	((_state_) == PANEL_DRM_STATE_ENABLED || \
-	(_state_) == PANEL_DRM_STATE_LPM_ENABLED)
-
-#define PANEL_DRM_STATE_IS_DISABLED(_state_) \
-	((_state_) == PANEL_DRM_STATE_DISABLED || \
-	(_state_) == PANEL_DRM_STATE_LPM_DISABLED)
-
-#define PANEL_DRM_STATE_IS_LPM(_state_) \
-	((_state_) == PANEL_DRM_STATE_LPM_DISABLED || \
-	(_state_) == PANEL_DRM_STATE_LPM_ENABLED)
-
-enum {
-	MCD_DRM_DRV_WQ_VSYNC = 0,
-	MCD_DRM_DRV_WQ_FSYNC = 1,
-	MCD_DRM_DRV_WQ_DISPON = 2,
-	MCD_DRM_DRV_WQ_PANEL_PROBE = 3,
-	MAX_MCD_DRM_DRV_WQ,
-};
-
-enum {
-	PANEL_CMD_LOG_DSI_TX,
-	PANEL_CMD_LOG_DSI_RX,
-};
-
-struct mcd_drm_drv_wq {
-	int index;
-	wait_queue_head_t wait;
-	struct workqueue_struct *wq;
-	struct delayed_work dwork;
-	atomic_t count;
-	void *data;
-	int ret;
-	char *name;
-};
-
-#define wq_to_exynos_panel(w)	\
-	container_of(w, struct exynos_panel, wqs[((w)->index)])
-
-extern int bypass_display;
-extern int panel_cmd_log_level;
-extern int commit_retry;
-#endif
 
 /*
  * struct exynos_panel_mode - panel mode info
@@ -144,21 +88,6 @@ struct exynos_panel_funcs {
 	 */
 	void (*mode_set)(struct exynos_panel *exynos_panel,
 		const struct exynos_panel_mode *mode, unsigned int modeset_flags);
-	/*
-	 *@ set_clcok_info:
-	 *
-	 */
-	void (*req_set_clock)(struct exynos_panel *exynos_panel, void *arg);
-
-#if IS_ENABLED(CONFIG_SUPPORT_MASK_LAYER) || IS_ENABLED(CONFIG_USDM_PANEL_MASK_LAYER)
-	/**
-	 * @set_fingermask_layer:
-	 *
-	 * This callback is used to handle a mask_layer request.
-	 * Panel-drv's mask_layer func will be called.
-	 */
-	int (*set_fingermask_layer)(struct exynos_panel *ctx, u32 after);
-#endif
 };
 
 struct exynos_panel_desc {
@@ -178,7 +107,6 @@ struct exynos_panel_desc {
 	size_t num_lp_modes;
 	const struct drm_panel_funcs *panel_func;
 	const struct exynos_panel_funcs *exynos_panel_func;
-	const char *xml_suffix;
 	bool lp11_reset;
 };
 
@@ -203,19 +131,6 @@ struct exynos_panel {
 	struct mipi_dsi_msg msg[MAX_CMDSET_NUM];
 	int cmdset_msg_total;
 	int cmdset_payload_total;
-#if IS_ENABLED(CONFIG_DRM_PANEL_MCD_COMMON)
-	bool mcd_panel_probed;
-	struct mutex probe_lock;
-	struct panel_device *mcd_panel_dev;
-	enum exynos_panel_drm_state panel_drm_state;
-	struct rw_semaphore panel_drm_state_lock;
-	struct mcd_drm_drv_wq wqs[MAX_MCD_DRM_DRV_WQ];
-	struct ddi_properties ddi_props;
-#if IS_ENABLED(CONFIG_SUPPORT_MASK_LAYER) || IS_ENABLED(CONFIG_USDM_PANEL_MASK_LAYER)
-	bool fingerprint_mask;
-#endif
-	bool using_dcs_short_write_param;
-#endif
 };
 
 static inline int exynos_dcs_write(struct exynos_panel *ctx, const void *data,

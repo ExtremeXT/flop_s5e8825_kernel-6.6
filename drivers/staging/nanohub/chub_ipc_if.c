@@ -13,9 +13,6 @@
 #include "main.h"
 #include "chub.h"
 #include "chub_dbg.h"
-#if IS_ENABLED(CONFIG_SHUB)
-#include "chub_shub.h"
-#endif
 
 static DEFINE_MUTEX(wt_mutex);
 
@@ -151,36 +148,6 @@ static void cipc_func_handle_irq(int evt, void *priv)
 		/* handle batch data */
 		cipc_loopback_test(CIPC_REG_DATA_CHUB2AP_BATCH, 0);
 		break;
-#if IS_ENABLED(CONFIG_SHUB)
-	case CIPC_REG_DATA_CHUB2AP:
-		{
-			int size = 0;
-			char *rx_buf = 0;
-			void *raw_rx_buf = 0;
-			struct contexthub_ipc_data packet;
-
-			raw_rx_buf = cipc_read_data(CIPC_REG_DATA_CHUB2AP, &size);
-
-			if (size < PACKET_SIZE_MAX) {
-				rx_buf = kzalloc(size, GFP_KERNEL);
-				if (!rx_buf) {
-					nanohub_dev_err(chub->dev, "%s: kzalloc to rx_buf(%d)\n", __func__, size);
-				} else {				
-					if (size > 0 && raw_rx_buf) {
-						memcpy_fromio(rx_buf, (void *)raw_rx_buf, size);
-						packet.size = size;
-						packet.data = rx_buf;
-						contexthub_ipc_notifier_call(CHUB_IPC_CHUB2AP, &packet);
-					}
-					kfree(rx_buf);
-				}
-			} else {
-				nanohub_dev_err(chub->dev, "%s: PACKET_SIZE_MAX(%d) size(%d)\n", __func__, PACKET_SIZE_MAX, size);
-			}
-
-			break;
-		}
-#endif
 #if IS_ENABLED(CONFIG_EXYNOS_AONCAM)
 	case IRQ_EVT_C2A_FD_DETECT:
 		aon_notifier_call(FD_DETECT, chub);

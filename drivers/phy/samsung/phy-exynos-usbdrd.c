@@ -51,21 +51,9 @@
 
 //#include <soc/samsung/exynos-cpupm.h>
 
-#define OTG_NO_CONNECT		0
-#define OTG_CONNECT_ONLY	1
-#define OTG_DEVICE_CONNECT	2
-
-#define AUDIO_MODE_IN_CALL	2
-
-extern int otg_connection;
-extern u32 otg_is_connect(void);
-
 static void __iomem *usbdp_combo_phy_reg;
 void __iomem *phycon_base_addr;
 EXPORT_SYMBOL_GPL(phycon_base_addr);
-
-u32 usb_user_scenario;
-EXPORT_SYMBOL_GPL(usb_user_scenario);
 
 struct usb_eom_result_s *eom_result;
 
@@ -197,7 +185,7 @@ exynos_usbdrd_hs_phy_tune_store(struct device *dev,
 	int ret, i;
 	u32 tune_num = 0;
 
-	if (sscanf(buf, "%29s %x", tune_name, &tune_val) != 2){
+	if (sscanf(buf, "%s %x", tune_name, &tune_val) != 2){
 		return -EINVAL;
 	}
 
@@ -266,7 +254,7 @@ exynos_usbdrd_phy_tune_store(struct device *dev,
 	int ret, i;
 	u32 tune_num = 0;
 
-	if (sscanf(buf, "%29s %x", tune_name, &tune_val) != 2){
+	if (sscanf(buf, "%s %x", tune_name, &tune_val) != 2){
 		return -EINVAL;
 	}
 
@@ -1370,7 +1358,6 @@ static int exynos_usbdrd_get_iptype(struct exynos_usbdrd_phy *phy_drd)
 	case TYPE_USB2HOST:
 		phy_drd->ip_type = TYPE_USB2HOST;
 		dev_info(dev, "It is TYPE USB2HOST");
-		break;
 	default:
 		break;
 	}
@@ -1888,10 +1875,8 @@ int exynos_usbdrd_phy_set_mode(struct phy *phy, enum phy_mode mode, int submode)
 
 	if (mode < PHY_MODE_BUS_SUSPEND)
 		inst->phy_cfg->phy_set(phy_drd, mode, NULL);
-#ifdef CONFIG_SND_EXYNOS_USB_AUDIO_GIC
 	else
 		ret = exynos_usbdrd_phy_set_common(phy_drd, mode, submode);
-#endif
 
 	return ret;
 }
@@ -2541,49 +2526,31 @@ err1:
 }
 
 #ifdef CONFIG_PM
-static int exynos_usbdrd_phy_suspend(struct device *dev)
-{
-	struct exynos_usbdrd_phy *phy_drd = dev_get_drvdata(dev);
-
-	dev_info(dev, "%s, is_conn = %d\n", __func__, phy_drd->is_conn);
-
-	if (usb_user_scenario == AUDIO_MODE_IN_CALL) {
-		return 0;
-	}
-
-	if (otg_is_connect() == OTG_DEVICE_CONNECT) {
-		exynos_usbdrd_utmi_vendor_set(phy_drd, 1, 0);
-#ifdef CONFIG_EXYNOS_USBDRD_PHY30
-		exynos_usbdrd_pipe3_vendor_set(phy_drd, 1, 0);
-#endif
-	}
-
-	return 0;
-}
-
 static int exynos_usbdrd_phy_resume(struct device *dev)
 {
 	struct exynos_usbdrd_phy *phy_drd = dev_get_drvdata(dev);
 
-	dev_info(dev, "%s, is_conn = %d\n", __func__, phy_drd->is_conn);
+	/*
+	 * There is issue, when USB3.0 PHY is in active state
+	 * after resume. This leads to increased power consumption
+	 * if no USB drivers use the PHY.
+	 *
+	 * The following code shutdowns the PHY, so it is in defined
+	 * state (OFF) after resume. If any USB driver already got
+	 * the PHY at this time, we do nothing and just exit.
+	 */
 
-	if (usb_user_scenario == AUDIO_MODE_IN_CALL) {
-		return 0;
-	}
+	dev_info(dev, "%s\n", __func__);
 
-	if (otg_is_connect() == OTG_DEVICE_CONNECT) {
-#ifdef CONFIG_EXYNOS_USBDRD_PHY30
-		exynos_usbdrd_pipe3_vendor_set(phy_drd, 1, 1);
-#endif
-		exynos_usbdrd_utmi_vendor_set(phy_drd, 1, 1);
-		exynos_usbdrd_utmi_vendor_set(phy_drd, 0, 0);
-	}
+	if ((!phy_drd->is_conn) && (phy_drd->is_irq_enabled == 0))
+		dev_info(dev, "USB wasn't connected\n");
+	else
+		dev_info(dev, "USB was connected\n");
 
 	return 0;
 }
 
 static const struct dev_pm_ops exynos_usbdrd_phy_dev_pm_ops = {
-	.suspend = exynos_usbdrd_phy_suspend,
 	.resume	= exynos_usbdrd_phy_resume,
 };
 

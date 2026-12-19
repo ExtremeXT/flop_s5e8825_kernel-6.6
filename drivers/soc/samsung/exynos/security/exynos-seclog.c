@@ -27,7 +27,7 @@
 #include <linux/debugfs.h>
 
 #include <soc/samsung/exynos-smc.h>
-#include <soc/samsung/exynos-seclog.h>
+#include <soc/samsung/exynos/exynos-seclog.h>
 
 /*
  * Macro for converting physical address to

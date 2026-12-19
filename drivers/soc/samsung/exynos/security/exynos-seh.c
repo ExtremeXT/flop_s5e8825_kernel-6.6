@@ -17,7 +17,7 @@
 
 #include <soc/samsung/exynos-smc.h>
 #include <soc/samsung/exynos-el3_mon.h>
-#include <soc/samsung/exynos-seh.h>
+#include <soc/samsung/exynos/exynos-seh.h>
 
 static char *smc_debug_mem;
 static struct page *page_ptr;

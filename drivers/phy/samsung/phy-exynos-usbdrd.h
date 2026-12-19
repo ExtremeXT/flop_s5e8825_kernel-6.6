@@ -259,8 +259,8 @@ enum samsung_phy_set_option {
 
 void exynos_usb_pm_noti_init(struct exynos_usbdrd_phy *phy_drd);
 #if IS_ENABLED(CONFIG_PHY_EXYNOS_EUSB_REPEATER)
-extern int eusb_repeater_power_on(void);
-extern int eusb_repeater_power_off(void);
+extern int tusb2e11_power_on(void);
+extern int tusb2e11_power_off(void);
 #endif
 extern int get_idle_ip_index(void);
 extern int exynos_usb_scenario_info(void);

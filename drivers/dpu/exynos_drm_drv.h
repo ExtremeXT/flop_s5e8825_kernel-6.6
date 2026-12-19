@@ -25,7 +25,6 @@
 
 #include <samsung_drm.h>
 #include <exynos_drm_connector.h>
-#include <drm/drm_blend.h>
 
 #define get_plane_num(drm_dev) (drm_dev->mode_config.num_total_plane)
 
@@ -88,7 +87,6 @@ struct exynos_drm_crtc_properties {
 	struct drm_property *adjusted_vblank;
 	struct drm_property *operation_mode;
 	struct drm_property *dsr_status;
-	struct drm_property *modeset_only;
 	struct drm_property *skip_frameupdate;
 	struct drm_property *partial;
 	struct drm_property *dqe_fd;

@@ -9,6 +9,7 @@
 #ifndef __LINUX_USB_EXYNOS_AUDIO_H
 #define __LINUX_USB_EXYNOS_AUDIO_H
 
+// need to check: #include <sound/samsung/abox.h>
 #include <sound/samsung/abox.h>
 #include <../sound/usb/usbaudio.h>
 #if IS_ENABLED(CONFIG_USB_XHCI_SIDEBAND)
@@ -48,6 +49,8 @@
 #define USB_AUDIO_XHCI_BASE	0x10B00000
 #define USB_URAM_BASE		0x02a00000
 #define USB_URAM_SIZE		SZ_1K * 24
+#define EXYNOS_URAM_ABOX_EMPTY_ADDR	0x02a03D00
+#define EMPTY_SIZE			128
 #elif defined(CONFIG_SOC_S5E9935)
 #define USB_AUDIO_XHCI_BASE	0x10B00000
 #define USB_URAM_BASE		0x02a00000
@@ -60,6 +63,10 @@
 #define USB_URAM_SIZE		SZ_1K * 24
 #define EXYNOS_URAM_ABOX_EMPTY_ADDR	0x17a03D00
 #define EMPTY_SIZE			128
+#elif defined(CONFIG_SOC_S5E8825)
+#define USB_AUDIO_XHCI_BASE	0x13200000
+#define USB_URAM_BASE		0x13300000
+#define USB_URAM_SIZE		SZ_1K * 24
 #elif defined(CONFIG_SOC_S5E9955)
 #define USB_AUDIO_XHCI_BASE     0x18A10000
 #define USB_URAM_BASE           0x18A00000

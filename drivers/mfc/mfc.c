@@ -1099,6 +1099,9 @@ static int __mfc_parse_dt(struct device_node *np, struct mfc_dev *mfc)
 	/* QoS level for pm_qos dynamic control */
 	of_property_read_u32(np, "qos_ctrl_level", &pdata->qos_ctrl_level);
 
+	/* QoS INT level for verification firmware */
+	of_property_read_u32(np, "int_freq_fw_verify", &pdata->int_freq_fw_verify);
+
 	/* Memlog size */
 	of_property_read_u32(np, "memlog_size", &pdata->memlog_size);
 	of_property_read_u32(np, "memlog_sfr_size", &pdata->memlog_sfr_size);

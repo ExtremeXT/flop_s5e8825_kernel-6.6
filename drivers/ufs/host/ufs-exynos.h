@@ -17,10 +17,6 @@
 #endif
 #include <linux/platform_device.h>
 
-#include "ufs-cal-if.h"
-#include "ufs-vs-mmio.h"
-#include "ufs-vs-regs.h"
-
 #define UFS_VER_0004	4
 #define UFS_VER_0005	5
 
@@ -174,7 +170,6 @@ struct exynos_ufs {
 	   UAC(Unit Attention Condition). */
 	u32 resume_state;
 	bool suspend_done;
-	struct work_struct resume_work;
 
 	/* This variable is for featuring hw functionality */
 	void *fmp;
@@ -186,7 +181,8 @@ struct exynos_ufs {
 
 	/* cache of hardware contents */
 	unsigned long nexus;
-	bool skip_flush;
+	struct timer_list sync_cache_timer;
+	u32 sync_cache_pended;
 };
 
 static inline struct exynos_ufs *to_exynos_ufs(struct ufs_hba *hba)
@@ -200,7 +196,6 @@ static inline u32 __get_upmcrs(struct exynos_ufs *ufs)
 }
 
 int exynos_ufs_init_dbg(struct ufs_vs_handle *);
-void exynos_ufs_exit_dbg(struct ufs_vs_handle *);
 int exynos_ufs_dbg_set_lanes(struct ufs_vs_handle *,
 				struct device *dev, u32);
 void exynos_ufs_dump_info(struct ufs_hba *, struct ufs_vs_handle *,
@@ -234,7 +229,7 @@ static inline void exynos_ufs_fmp_dump_info(struct ufs_hba *hba)
 static inline void exynos_ufs_fmp_set_crypto_cfg(struct ufs_hba *hba)
 {
 }
-#endif /* CONFIG_SCSI_UFS_EXYNOS_FMP */
+#endif /* ONFIG_SCSI_UFS_EXYNOS_FMP */
 
 #if IS_ENABLED(CONFIG_SCSI_UFS_EXYNOS_SRPMB)
 int exynos_ufs_srpmb_config(struct ufs_hba *hba);

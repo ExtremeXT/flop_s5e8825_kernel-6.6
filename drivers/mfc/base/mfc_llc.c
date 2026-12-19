@@ -20,17 +20,14 @@
 static void __mfc_llc_alloc(struct mfc_core *core, enum exynos_sci_llc_region_index region,
 		int enable, int way)
 {
-	unsigned int region_index = region + core->id;
-	/* region_index, enable */
-	llc_qpd_on(region_index, enable);
 	/* region_index, enable, cache way */
-	llc_region_alloc(region_index, enable, way);
+	llc_region_alloc(region + core->id, enable, way);
 
 	/* 1way = 1MB */
-	mfc_core_debug(2, "[LLC] %s %s %dMB\n", enable ? "alloc" : "free",
-			region == LLC_REGION_MFC0_INT ? "Internal" : "DPB", way);
-	MFC_TRACE_CORE("[LLC] %s %s %dMB\n", enable ? "alloc" : "free",
-			region == LLC_REGION_MFC0_INT ? "Internal" : "DPB", way);
+	mfc_core_debug(2, "[LLC] %s %s %dKB\n", enable ? "alloc" : "free",
+			region == LLC_REGION_MFC0_INT ? "Internal" : "DPB", way * 512);
+	MFC_TRACE_CORE("[LLC] %s %s %dKB\n", enable ? "alloc" : "free",
+			region == LLC_REGION_MFC0_INT ? "Internal" : "DPB", way * 512);
 }
 
 void __mfc_llc_init(struct mfc_core *core)

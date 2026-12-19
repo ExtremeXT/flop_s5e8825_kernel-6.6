@@ -34,41 +34,6 @@
 static DEFINE_SPINLOCK(lock);
 extern bool clk_exynos_skip_hw;
 
-#ifdef CONFIG_PM_SLEEP
-void samsung_clk_save(void __iomem *base,
-				    struct samsung_clk_reg_dump *rd,
-				    unsigned int num_regs)
-{
-	for (; num_regs > 0; --num_regs, ++rd)
-		rd->value = readl(base + rd->offset);
-}
-
-void samsung_clk_restore(void __iomem *base,
-				      const struct samsung_clk_reg_dump *rd,
-				      unsigned int num_regs)
-{
-	for (; num_regs > 0; --num_regs, ++rd)
-		writel(rd->value, base + rd->offset);
-}
-
-struct samsung_clk_reg_dump *samsung_clk_alloc_reg_dump(
-						const unsigned long *rdump,
-						unsigned long nr_rdump)
-{
-	struct samsung_clk_reg_dump *rd;
-	unsigned int i;
-
-	rd = kcalloc(nr_rdump, sizeof(*rd), GFP_KERNEL);
-	if (!rd)
-		return NULL;
-
-	for (i = 0; i < (unsigned int)nr_rdump; ++i)
-		rd[i].offset = rdump[i];
-
-	return rd;
-}
-#endif /* CONFIG_PM_SLEEP */
-
 /* setup the essentials required to support clock lookup using ccf */
 struct samsung_clk_provider * samsung_clk_init(struct device_node *np,
 			void __iomem *base, unsigned long nr_clks)
@@ -936,275 +901,6 @@ static const struct clk_ops samsung_composite_divider_ops = {
 	.set_rate = samsung_divider_set_rate,
 };
 
-struct dummy_gate_clk {
-	unsigned long	offset;
-	u8		bit_idx;
-	struct clk	*clk;
-};
-
-static struct dummy_gate_clk **gate_clk_list;
-static unsigned int gate_clk_nr;
-
-int samsung_add_clk_gate_list(struct clk *clk, unsigned long offset, u8 bit_idx, const char *name)
-{
-	struct dummy_gate_clk *tmp_clk;
-
-	if (!clk || !offset)
-		return -EINVAL;
-
-	tmp_clk = kzalloc(sizeof(struct dummy_gate_clk), GFP_KERNEL);
-	if (!tmp_clk) {
-		pr_err("%s: fail to alloc for gate_clk\n", __func__);
-		return -ENOMEM;
-	}
-
-	tmp_clk->offset = offset;
-	tmp_clk->bit_idx = bit_idx;
-	tmp_clk->clk = clk;
-
-	gate_clk_list[gate_clk_nr] = tmp_clk;
-
-	gate_clk_nr++;
-
-	return 0;
-}
-
-struct clk *samsung_clk_get_by_reg(unsigned long offset, u8 bit_idx)
-{
-	unsigned int i;
-
-	for (i = 0; i < gate_clk_nr; i++) {
-		if (gate_clk_list[i]->offset == offset) {
-			if (gate_clk_list[i]->bit_idx == bit_idx)
-				return gate_clk_list[i]->clk;
-		}
-	}
-
-	pr_err("%s: Fail to get clk by register offset\n", __func__);
-
-	return 0;
-}
-
-/* existing register function for gate clocks */
-static struct clk *  _samsung_register_gate(
-		struct samsung_clk_provider *ctx, struct samsung_gate *list)
-{
-	struct clk *clk;
-	unsigned int ret = 0;
-
-	clk = clk_register_gate(NULL, list->name, list->parent_name,
-			list->flag, list->reg, list->bit,
-			list->flag, &lock);
-
-	if (IS_ERR(clk)) {
-		pr_err("%s: failed to register clock %s\n", __func__,
-				list->name);
-		return 0;
-	}
-
-	samsung_clk_add_lookup(ctx, clk, list->id);
-
-	if (list->alias) {
-		ret = clk_register_clkdev(clk, list->alias, NULL);
-		if (ret)
-			pr_err("%s: failed to register lookup %s\n",
-					__func__, list->alias);
-	}
-
-	return clk;
-}
-
-void  samsung_register_gate(struct samsung_clk_provider *ctx,
-			struct samsung_gate *list, unsigned int nr_gate)
-{
-	int cnt;
-	struct clk *clk;
-	bool gate_list_fail = false;
-	unsigned int gate_enable_nr = 0;
-	struct clk **gate_enable_list;
-
-	gate_clk_list = kzalloc(sizeof(struct dummy_gate_clk *) * nr_gate, GFP_KERNEL);
-	if (!gate_clk_list) {
-		pr_err("%s: can not alloc for gate clock list\n", __func__);
-		gate_list_fail = true;
-	}
-
-	gate_enable_list = kzalloc(sizeof(struct clk *) * nr_gate, GFP_KERNEL);
-
-	if (!gate_enable_list) {
-		pr_err("%s: can not alloc for enable gate clock list\n", __func__);
-		return ;
-	}
-
-	for (cnt = 0; cnt < nr_gate; cnt++) {
-		clk = _samsung_register_gate(ctx, &list[cnt]);
-
-		if (((&list[cnt])->flag & CLK_GATE_ENABLE) && gate_enable_list) {
-			gate_enable_list[gate_enable_nr] = clk;
-			gate_enable_nr++;
-		}
-
-		/* Make list for gate clk to used by samsung_clk_get_by_reg */
-		if (!gate_list_fail)
-			samsung_add_clk_gate_list(clk, (unsigned long)(list[cnt].reg), list[cnt].bit, list[cnt].name);
-	}
-
-	/*
-	 * Enable for not controlling gate clocks
-	 */
-	for (cnt = 0; cnt < gate_enable_nr; cnt++)
-		clk_prepare_enable(gate_enable_list[cnt]);
-
-	if (gate_enable_list)
-		kfree(gate_enable_list);
-}
-
-/* operation functions for usermux clocks */
-static int samsung_usermux_is_enabled(struct clk_hw *hw)
-{
-	struct clk_samsung_usermux *usermux = to_usermux(hw);
-	u32 val;
-
-	val = readl(usermux->sel_reg);
-	val &= BIT32(usermux->sel_bit);
-
-	return val ? 1 : 0;
-}
-
-static int samsung_usermux_enable(struct clk_hw *hw)
-{
-	struct clk_samsung_usermux *usermux = to_usermux(hw);
-	u32 val;
-	unsigned long flags = 0;
-	unsigned int timeout = 1000;
-
-	if (usermux->lock)
-		spin_lock_irqsave(usermux->lock, flags);
-
-	val = readl(usermux->sel_reg);
-	val &= ~(1 << usermux->sel_bit);
-	val |= (1 << usermux->sel_bit);
-	writel(val, usermux->sel_reg);
-
-	if (usermux->stat_reg)
-		do {
-			--timeout;
-			if (!timeout) {
-				pr_err("%s: failed to enable clock %s.\n",
-						__func__, clk_hw_get_name(hw));
-				if (usermux->lock)
-					spin_unlock_irqrestore(usermux->lock, flags);
-				return -ETIMEDOUT;
-			}
-			val = readl(usermux->stat_reg);
-			val &= BIT32(2) << usermux->stat_bit;
-		} while (val);
-
-	if (usermux->lock)
-		spin_unlock_irqrestore(usermux->lock, flags);
-
-	return 0;
-}
-
-static void samsung_usermux_disable(struct clk_hw *hw)
-{
-	struct clk_samsung_usermux *usermux = to_usermux(hw);
-	u32 val;
-	unsigned long flags = 0;
-	unsigned int timeout = 1000;
-
-	if (usermux->lock)
-		spin_lock_irqsave(usermux->lock, flags);
-
-	val = readl(usermux->sel_reg);
-	val &= ~(1 << usermux->sel_bit);
-	writel(val, usermux->sel_reg);
-
-	if (usermux->stat_reg)
-		do {
-			--timeout;
-			if (!timeout) {
-				pr_err("%s: failed to disable clock %s.\n",
-						__func__, clk_hw_get_name(hw));
-				if (usermux->lock)
-					spin_unlock_irqrestore(usermux->lock, flags);
-				return;
-			}
-			val = readl(usermux->stat_reg);
-			val &= BIT32(2) << usermux->stat_bit;
-		} while (val);
-
-	if (usermux->lock)
-		spin_unlock_irqrestore(usermux->lock, flags);
-}
-
-static const struct clk_ops samsung_usermux_ops = {
-	.enable = samsung_usermux_enable,
-	.disable = samsung_usermux_disable,
-	.is_enabled = samsung_usermux_is_enabled,
-};
-
-/* register function for usermux clocks */
-static struct clk *  _samsung_register_comp_usermux(struct samsung_usermux *list)
-{
-	struct clk_samsung_usermux *usermux;
-	struct clk *clk;
-	struct clk_init_data init;
-
-	usermux = kzalloc(sizeof(struct clk_samsung_usermux), GFP_KERNEL);
-	if (!usermux) {
-		pr_err("%s: could not allocate usermux clk\n", __func__);
-		return ERR_PTR(-ENOMEM);
-	}
-
-	init.name = list->name;
-	init.ops = &samsung_usermux_ops;
-	init.flags = list->flag;
-	init.parent_names = (list->parent_name ? &list->parent_name : NULL);
-	init.num_parents = (list->parent_name ? 1 : 0);
-
-	usermux->sel_reg = list->sel_reg;
-	usermux->sel_bit = list->sel_bit;
-	usermux->stat_reg = list->stat_reg;
-	usermux->stat_bit = list->stat_bit;
-	usermux->flag = 0;
-	usermux->lock = &lock;
-	usermux->hw.init = &init;
-
-	clk = clk_register(NULL, &usermux->hw);
-
-	if (IS_ERR(clk))
-		kfree(usermux);
-
-	return clk;
-}
-
-void  samsung_register_usermux(struct samsung_clk_provider *ctx,
-		struct samsung_usermux *list, unsigned int nr_usermux)
-{
-	struct clk *clk;
-	int cnt;
-	unsigned int ret = 0;
-
-	for (cnt = 0; cnt < nr_usermux; cnt++) {
-		clk = _samsung_register_comp_usermux(&list[cnt]);
-		if (IS_ERR(clk)) {
-			pr_err("%s: failed to register clock %s\n", __func__,
-					(&list[cnt])->name);
-			return;
-		}
-
-		samsung_clk_add_lookup(ctx, clk, (&list[cnt])->id);
-
-		if ((&list[cnt])->alias) {
-			ret = clk_register_clkdev(clk, (&list[cnt])->alias, NULL);
-			if (ret)
-				pr_err("%s: failed to register lookup %s\n",
-						__func__, (&list[cnt])->alias);
-		}
-	}
-}
-
 /**
  * Operations for virtual clock used in cal
  * When cal is used to set clocks, following operations will be executed.
@@ -1371,6 +1067,7 @@ int cal_vclk_set_rate(struct clk_hw *hw, unsigned long rate, unsigned long prate
 	return ret;
 }
 
+#if IS_ENABLED(CONFIG_EXYNOS_VCLK_DFS)
 unsigned long cal_vclk_dfs_sw_recalc_rate(struct clk_hw *hw, unsigned long parent_rate)
 {
 	struct samsung_vclk *vclk = to_vclk(hw);
@@ -1455,6 +1152,7 @@ int cal_vclk_dfs_set_rate_switch(struct clk_hw *hw, unsigned long rate, unsigned
 
 	return ret;
 }
+#endif
 
 static int cal_vclk_qch_init(struct clk_hw *hw)
 {
@@ -1472,6 +1170,7 @@ static int cal_vclk_qch_init(struct clk_hw *hw)
 	return ret;
 }
 
+#if IS_ENABLED(CONFIG_EXYNOS_VCLK_QACTIVE)
 int cal_vclk_qactive_enable(struct clk_hw *hw)
 {
 	struct samsung_vclk *vclk = to_vclk(hw);
@@ -1534,6 +1233,7 @@ void cal_vclk_qactive_disable(struct clk_hw *hw)
 	if (vclk->lock)
 		spin_unlock_irqrestore(vclk->lock, flags);
 }
+#endif
 
 static const struct clk_ops samsung_vclk_ops = {
 	.enable = cal_vclk_enable,
@@ -1544,6 +1244,7 @@ static const struct clk_ops samsung_vclk_ops = {
 	.set_rate = cal_vclk_set_rate,
 };
 
+#if IS_ENABLED(CONFIG_EXYNOS_VCLK_DFS)
 static const struct clk_ops samsung_vclk_dfs_ops = {
 	.recalc_rate = cal_vclk_dfs_recalc_rate,
 	.round_rate = cal_vclk_round_rate,
@@ -1555,6 +1256,7 @@ static const struct clk_ops samsung_vclk_dfs_sw_ops = {
 	.round_rate = cal_vclk_round_rate,
 	.set_rate = cal_vclk_dfs_set_rate_switch,
 };
+#endif
 
 static const struct clk_ops samsung_vclk_gate_ops = {
 	.enable = cal_vclk_enable,
@@ -1563,10 +1265,12 @@ static const struct clk_ops samsung_vclk_gate_ops = {
 	.recalc_rate = cal_vclk_gate_recalc_rate,
 };
 
+#if IS_ENABLED(CONFIG_EXYNOS_VCLK_QACTIVE)
 static const struct clk_ops samsung_vclk_qactive_ops = {
 	.enable = cal_vclk_qactive_enable,
 	.disable = cal_vclk_qactive_disable,
 };
+#endif
 
 static struct clk *  _samsung_register_vclk(struct init_vclk *list)
 {
@@ -1581,18 +1285,24 @@ static struct clk *  _samsung_register_vclk(struct init_vclk *list)
 	}
 
 	init.name = list->name;
-	if (list->vclk_flags & VCLK_DFS)
+
+	if (list->vclk_flags & VCLK_GATE)
+		init.ops = &samsung_vclk_gate_ops;
+#if IS_ENABLED(CONFIG_EXYNOS_VCLK_DFS)
+	else if (list->vclk_flags & VCLK_DFS)
 		init.ops = &samsung_vclk_dfs_ops;
 	else if (list->vclk_flags & VCLK_DFS_SWITCH)
 		init.ops = &samsung_vclk_dfs_sw_ops;
-	else if (list->vclk_flags & VCLK_GATE)
-		init.ops = &samsung_vclk_gate_ops;
+#endif
+#if IS_ENABLED(CONFIG_EXYNOS_VCLK_QACTIVE)
 	else if (list->vclk_flags & VCLK_QACTIVE) {
 		init.ops = &samsung_vclk_qactive_ops;
 		vclk->addr = ioremap(list->addr, 4);
 		vclk->mask = list->mask;
 		vclk->val = list->val;
-	} else
+	}
+#endif
+	else
 		init.ops = &samsung_vclk_ops;
 	init.flags = list->flags | (CLK_GET_RATE_NOCACHE | CLK_IGNORE_UNUSED);
 	init.parent_names = (list->parent ? &list->parent : NULL);

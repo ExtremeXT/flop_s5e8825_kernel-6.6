@@ -265,7 +265,4 @@ void dma_reg_get_shd_addr(u32 id, u32 shd_addr[], const unsigned long attr);
 void votf_reg_init_trs(u32 fid);
 void votf_reg_set_global_init(u32 fid, u32 votf_base_addr, bool en);
 
-#if IS_ENABLED(CONFIG_DRM_MCD_HDR)
-void dpp_reg_set_hdrc_dither(u32 id, bool mcd_hdr, enum dpp_bpc bpc);
-#endif
 #endif /* __SAMSUNG_DPP_CAL_H__ */

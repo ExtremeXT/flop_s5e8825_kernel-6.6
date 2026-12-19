@@ -15,7 +15,7 @@
 
 #include <linux/iommu.h>
 #include <drm/drm_rect.h>
-#include <uapi/drm/exynos_drm_modifier.h>
+#include <exynos_drm_modifier.h>
 #include <exynos_drm_bts.h>
 
 #include <soc/samsung/exynos/memlogger.h>
@@ -178,9 +178,9 @@ extern struct memlog_obj *g_errlog_obj;
 	} while (0)
 
 #define dpu_pr_debug(name, id, log_lv, fmt, ...)				\
-	do {                                                                    \
+	do {									\
 		if ((log_lv) >= 7)						\
-			pr_info(DPU_PR_PREFIX DPU_PR_FMT fmt,			\
+			pr_debug(DPU_PR_PREFIX DPU_PR_FMT fmt,			\
 				DPU_PR_ARG((name), (id)), ##__VA_ARGS__);	\
 										\
 		dpu_pr_memlog((g_log_obj), (name), (id), MEMLOG_LEVEL_DEBUG,	\

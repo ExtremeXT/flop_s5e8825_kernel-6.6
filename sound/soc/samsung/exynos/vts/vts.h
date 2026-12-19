@@ -14,11 +14,10 @@
 #define __SND_SOC_VTS_H
 
 #include <sound/memalloc.h>
-
+#include <linux/pm_wakeup.h>
 #include <soc/samsung/exynos/imgloader.h>
 #include <soc/samsung/exynos/memlogger.h>
 #include <soc/samsung/exynos/sysevent.h>
-
 #include <sound/samsung/vts.h>
 
 #include "vts_soc.h"
@@ -39,7 +38,7 @@
 #define VTS_MICCONF_FOR_RECORD (4)
 
 /* VTS Model Binary Max buffer sizes */
-#define VTS_MODEL_BIN_MAXSZ     (0x10800)
+#define VTS_MODEL_BIN_MAXSZ     (0x16800)
 
 enum ipc_state {
 	IDLE,
@@ -62,7 +61,6 @@ enum poll_event_type {
 	EVENT_ERROR_RECOVERY    = 0x40,
 	EVENT_RESTART		= 0x80,
 	EVENT_READY             = 0x100,
-	EVENT_BARGEIN             = 0x200,
 };
 
 enum vts_platform_type {
@@ -162,8 +160,6 @@ struct vts_data {
 	void __iomem *sram_base;
 	void __iomem *dmic_if0_base;
 	void __iomem *dmic_if1_base;
-	void __iomem *dmic_ahb0_base;
-	void __iomem *timer0_base;
 	void __iomem *gpr_base;
 
 	void __iomem *intmem_code;
@@ -241,8 +237,6 @@ struct vts_data {
 	spinlock_t state_spinlock;
 	struct notifier_block pm_nb;
 	struct notifier_block itmon_nb;
-	struct notifier_block bargein_nb;
-	u32 kw_length;
 	struct vts_dbg_dump p_dump[VTS_DUMP_LAST];
 	bool slif_dump_enabled;
 	enum vts_clk_src clk_path;

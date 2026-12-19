@@ -12,8 +12,7 @@
 #include <linux/delay.h>
 #include <linux/of.h>
 #include <linux/of_gpio.h>
-#include <linux/panic_notifier.h>
-#include <soc/samsung/mcu_ipc.h>
+#include "mcu_ipc.h"
 #include <soc/samsung/shm_ipc.h>
 #include <soc/samsung/cal-if.h>
 #include <soc/samsung/exynos-modem-ctrl.h>
@@ -22,10 +21,10 @@
 #else
 #include <soc/samsung/exynos-pmu.h>
 #endif
+#include <soc/samsung/exynos/exynos-soc.h>
 #if IS_ENABLED(CONFIG_REINIT_VSS)
 #include <sound/samsung/abox.h>
 #endif
-#include <soc/samsung/exynos/exynos-soc.h>
 #include "modem_prj.h"
 #include "modem_utils.h"
 #include "modem_ctrl.h"
@@ -452,8 +451,10 @@ static int power_reset_cp(struct modem_ctl *mc)
 		del_timer(&mld->crash_ack_timer);
 	atomic_set(&mld->forced_cp_crash, 0);
 
+#if IS_ENABLED(CONFIG_LINK_DEVICE_WITH_SBD_ARCH)
 	if (ld->sbd_ipc && hrtimer_active(&mld->sbd_print_timer))
 		hrtimer_cancel(&mld->sbd_print_timer);
+#endif
 
 	/* mc->phone_state = STATE_OFFLINE; */
 	if (mc->phone_state == STATE_OFFLINE) {
@@ -508,8 +509,10 @@ static int power_reset_dump_cp(struct modem_ctl *mc)
 		del_timer(&mld->crash_ack_timer);
 	atomic_set(&mld->forced_cp_crash, 0);
 
+#if IS_ENABLED(CONFIG_LINK_DEVICE_WITH_SBD_ARCH)
 	if (ld->sbd_ipc && hrtimer_active(&mld->sbd_print_timer))
 		hrtimer_cancel(&mld->sbd_print_timer);
+#endif
 
 	/* mc->phone_state = STATE_OFFLINE; */
 	if (mc->phone_state == STATE_OFFLINE) {
@@ -1039,28 +1042,6 @@ static void s5000ap_get_pdata(struct modem_ctl *mc, struct modem_data *modem)
 #endif
 }
 
-static int send_panic_to_cp_notifier(struct notifier_block *nb,
-		unsigned long action, void *nb_data)
-{
-	struct modem_data *modem;
-
-	if (!g_mc) {
-		mif_err("g_mc is null\n");
-		return -1;
-	}
-
-	modem = g_mc->mdm_data;
-	if (!modem->mld) {
-		mif_err("modem->mld is null\n");
-		return -1;
-	}
-
-	mif_info("Send CMD_KERNEL_PANIC message to CP\n");
-	send_ipc_irq(modem->mld, cmd2int(CMD_KERNEL_PANIC));
-
-	return NOTIFY_DONE;
-}
-
 #if IS_ENABLED(CONFIG_EXYNOS_ITMON)
 static int cp_itmon_notifier(struct notifier_block *nb,
 		unsigned long action, void *nb_data)
@@ -1197,10 +1178,6 @@ int s5000ap_init_modemctl_device(struct modem_ctl *mc, struct modem_data *pdata)
 			return -EACCES;
 		}
 	}
-
-	/* Register panic notifier_call*/
-	mc->send_panic_nb.notifier_call = send_panic_to_cp_notifier;
-	atomic_notifier_chain_register(&panic_notifier_list, &mc->send_panic_nb);
 
 #if !IS_ENABLED(CONFIG_GPIO_DS_DETECT)
 	if (sysfs_create_group(&pdev->dev.kobj, &sim_group))

@@ -370,12 +370,6 @@ struct samsung_gate {
 		.flag		= f,			\
 		.alias		= a,			\
 	}
-
-extern void  samsung_register_gate(
-		struct samsung_clk_provider *ctx,
-		struct samsung_gate *gate_list,
-		unsigned int nr_gate);
-
 struct clk_samsung_usermux {
 	struct clk_hw		hw;
 	void __iomem		*sel_reg;
@@ -422,11 +416,6 @@ struct samsung_usermux {
 		.flag		= f,					\
 		.alias		= a,					\
 	}
-
-extern void  samsung_register_usermux(
-		struct samsung_clk_provider *ctx,
-		struct samsung_usermux *list,
-		unsigned int nr_usermux);
 
 #define VCLK_DFS		BIT(1)
 #define VCLK_DFS_SWITCH		BIT(2)
@@ -516,15 +505,5 @@ extern void  samsung_register_of_fixed_ext(
 			struct samsung_fixed_rate *fixed_rate_clk,
 			unsigned int nr_fixed_rate_clk,
 			struct of_device_id *clk_matches);
-
-extern void samsung_clk_save(void __iomem *base,
-			struct samsung_clk_reg_dump *rd,
-			unsigned int num_regs);
-extern void samsung_clk_restore(void __iomem *base,
-			const struct samsung_clk_reg_dump *rd,
-			unsigned int num_regs);
-extern struct samsung_clk_reg_dump *samsung_clk_alloc_reg_dump(
-			const unsigned long *rdump,
-			unsigned long nr_rdump);
 
 #endif /* __SAMSUNG_CLK_COMPOSITE_H */

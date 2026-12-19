@@ -11,7 +11,9 @@
  */
 
 #include <soc/samsung/exynos-smc.h>
-#include <linux/samsung/samsung-secure-iova.h>
+#if IS_ENABLED(CONFIG_EXYNOS_IMGLOADER)
+#include <soc/samsung/exynos/imgloader.h>
+#endif
 #include <linux/firmware.h>
 #include <linux/iommu.h>
 
@@ -103,13 +105,13 @@ int mfc_alloc_common_context(struct mfc_core *core, bool is_drm)
 {
 	int ret = 0;
 
-	if (!is_drm) {
-		ret = __mfc_alloc_common_context(core, MFCBUF_NORMAL);
-		if (ret)
-			return ret;
-		mfc_core_change_fw_state(core, 0, MFC_CTX_ALLOC, 1);
+	ret = __mfc_alloc_common_context(core, MFCBUF_NORMAL);
+	if (ret)
+		return ret;
+	mfc_core_change_fw_state(core, 0, MFC_CTX_ALLOC, 1);
+
 #if IS_ENABLED(CONFIG_EXYNOS_CONTENT_PATH_PROTECTION)
-	} else {
+	if (core->fw.drm_status) {
 		ret = __mfc_alloc_common_context(core, MFCBUF_DRM);
 		if (ret)
 			return ret;
@@ -786,8 +788,6 @@ int mfc_alloc_firmware(struct mfc_core *core)
 
 	core->fw_buf.size = dev->variant->buf_size->firmware_code;
 	core->fw_buf.buftype = MFCBUF_NORMAL_FW;
-	/* The normal firmware name should be "MFC0/1" for S2MPU */
-	strncpy(core->fw_buf.name, core->name, sizeof(core->name));
 	if (mfc_mem_special_buf_alloc(dev, &core->fw_buf)) {
 		mfc_core_err("[F/W] Allocating normal firmware buffer failed\n");
 		return -ENOMEM;
@@ -798,31 +798,30 @@ int mfc_alloc_firmware(struct mfc_core *core)
 		goto err_reserve_iova;
 
 	mfc_core_change_fw_state(core, 0, MFC_FW_ALLOC, 1);
+	mfc_core_info("[MEMINFO][F/W] MFC-%d FW normal: 0x%08llx (vaddr: %p), size: %08zu\n",
+			core->id, core->fw_buf.daddr, core->fw_buf.vaddr, core->fw_buf.size);
 
 #if IS_ENABLED(CONFIG_EXYNOS_CONTENT_PATH_PROTECTION)
 	core->drm_fw_buf.buftype = MFCBUF_DRM_FW;
-	core->drm_fw_buf.size = dev->variant->buf_size->firmware_code;
-	/* The drm firmware name should be "TZMP2_MFC0/1" for S2MPU */
-	snprintf(core->drm_fw_buf.name, MFC_NUM_SPECIAL_BUF_NAME, "TZMP2_MFC%d", core->id);
+	core->drm_fw_buf.size = core->fw_buf.size;
 	if (mfc_mem_special_buf_alloc(dev, &core->drm_fw_buf)) {
 		mfc_core_err("[F/W] Allocating DRM firmware buffer failed\n");
 		goto err_reserve_iova;
 	}
+
+	/* allocate Secure-DVA region */
 	secure_daddr = secure_iova_alloc(core->drm_fw_buf.size, EXYNOS_SECBUF_PROT_ALIGNMENTS);
 	if (!secure_daddr) {
 		mfc_core_err("DRM F/W buffer can not get IOVA!\n");
 		goto err_reserve_iova_secure;
 	}
 
+	mfc_core_change_fw_state(core, 1, MFC_FW_ALLOC, 1);
 	core->drm_fw_buf.daddr = (dma_addr_t)secure_daddr;
 
-	mfc_core_info("[MEMINFO][F/W] MFC-%d NAME:%s FW DRM: 0x%08llx (vaddr: 0x%08llx, paddr:%#llx), size: %08zu\n",
-			core->id, core->drm_fw_buf.name, core->drm_fw_buf.daddr,
-			(unsigned long long)core->drm_fw_buf.vaddr, core->drm_fw_buf.paddr,
-			core->drm_fw_buf.size);
-
-
-	mfc_core_change_fw_state(core, 1, MFC_FW_ALLOC, 1);
+	mfc_core_info("[MEMINFO][F/W] MFC-%d FW DRM: 0x%08llx (vaddr: %p), size: %08zu\n",
+			core->id, core->drm_fw_buf.daddr,
+			core->drm_fw_buf.vaddr,	core->drm_fw_buf.size);
 #endif
 
 	mfc_core_debug_leave();
@@ -841,47 +840,42 @@ err_reserve_iova:
 }
 
 /* Load firmware to MFC */
-int mfc_load_firmware(struct mfc_core *core, struct mfc_special_buf *fw_buf,
-		const u8 *fw_data, size_t fw_size)
+int mfc_load_firmware(struct mfc_core *core, const u8 *fw_data, size_t fw_size)
 {
-	mfc_core_debug(2, "[MEMINFO][F/W] loaded %s F/W Size: %zu\n",
-			fw_buf->buftype == MFCBUF_NORMAL_FW ? "normal" : "secure", fw_size);
+	mfc_core_debug(2, "[MEMINFO][F/W] loaded F/W Size: %zu\n", fw_size);
 
-	if (fw_size > fw_buf->size) {
+	if (fw_size > core->fw_buf.size) {
 		mfc_core_err("[MEMINFO][F/W] MFC firmware(%zu) is too big to be loaded in memory(%zu)\n",
-				fw_size, fw_buf->size);
+				fw_size, core->fw_buf.size);
 		return -ENOMEM;
 	}
 
 	core->fw.fw_size = fw_size;
 
-	if (fw_buf->sgt == NULL || fw_buf->daddr == 0) {
+	if (core->fw_buf.sgt == NULL || core->fw_buf.daddr == 0) {
 		mfc_core_err("[F/W] MFC firmware is not allocated or was not mapped correctly\n");
 		return -EINVAL;
 	}
 
 	/*  This adds to clear with '0' for firmware memory except code region. */
-	mfc_core_debug(4, "[F/W] memset before memcpy for %s fw\n",
-			fw_buf->buftype == MFCBUF_NORMAL_FW ? "normal" : "secure");
-	memset((fw_buf->vaddr + fw_size), 0, (fw_buf->size - fw_size));
-	memcpy(fw_buf->vaddr, fw_data, fw_size);
+	mfc_core_debug(4, "[F/W] memset before memcpy for normal fw\n");
+	memset((core->fw_buf.vaddr + fw_size), 0, (core->fw_buf.size - fw_size));
+	memcpy(core->fw_buf.vaddr, fw_data, fw_size);
 
 	/* cache flush for memcpy by CPU */
-	dma_sync_sgtable_for_device(core->device, fw_buf->sgt, DMA_TO_DEVICE);
-	mfc_core_debug(4, "[F/W] cache flush for %s FW region\n",
-			fw_buf->buftype == MFCBUF_NORMAL_FW ? "normal" : "secure");
+	dma_sync_sgtable_for_device(core->device, core->fw_buf.sgt, DMA_TO_DEVICE);
+	mfc_core_change_fw_state(core, 0, MFC_FW_LOADED, 1);
 
-	if (fw_buf->buftype == MFCBUF_NORMAL_FW)
-		mfc_core_change_fw_state(core, 0, MFC_FW_LOADED, 1);
-	else
+	if (core->drm_fw_buf.vaddr) {
+		mfc_core_debug(4, "[F/W] memset before memcpy for secure fw\n");
+		memset((core->drm_fw_buf.vaddr + fw_size), 0, (core->drm_fw_buf.size - fw_size));
+		memcpy(core->drm_fw_buf.vaddr, fw_data, fw_size);
+		mfc_core_debug(4, "[F/W] copy firmware to secure region\n");
+
+		/* cache flush for memcpy by CPU */
+		dma_sync_sgtable_for_device(core->device, core->drm_fw_buf.sgt, DMA_TO_DEVICE);
 		mfc_core_change_fw_state(core, 1, MFC_FW_LOADED, 1);
-
-	if (core->dev->debugfs.sfr_dump & MFC_DUMP_FIRMWARE) {
-		print_hex_dump(KERN_ERR, "FW dump ", DUMP_PREFIX_OFFSET, 32, 1,
-				fw_buf->vaddr, 0x200, false);
-		mfc_core_info("......\n");
-		print_hex_dump(KERN_ERR, "FW dump + 0xffe00 ", DUMP_PREFIX_OFFSET, 32, 1,
-				fw_buf->vaddr + 0xffe00, 0x200, false);
+		mfc_core_debug(4, "[F/W] cache flush for secure region\n");
 	}
 
 	return 0;
@@ -890,28 +884,25 @@ int mfc_load_firmware(struct mfc_core *core, struct mfc_special_buf *fw_buf,
 /* Request and load firmware to MFC */
 int mfc_request_load_firmware(struct mfc_core *core, struct mfc_special_buf *fw_buf)
 {
-	const struct firmware *fw_blob;
 	int ret;
 
 	mfc_core_debug_enter();
 
-	mfc_core_debug(4, "[F/W] Requesting %s F/W\n",
-			fw_buf->buftype == MFCBUF_NORMAL_FW ? "normal" : "secure");
+	mfc_core_debug(4, "[F/W] Requesting imgloader boot for F/W\n");
 
-	ret = request_firmware(&fw_blob, MFC_FW_NAME, core->dev->v4l2_dev.dev);
-	if (ret != 0) {
-		mfc_core_err("[F/W] Couldn't find the F/W invalid path\n");
-		return ret;
-	}
-
-	ret = mfc_load_firmware(core, fw_buf, fw_blob->data, fw_blob->size);
+	ret = imgloader_boot(&core->mfc_imgloader_desc);
 	if (ret) {
-		mfc_core_err("[F/W] Failed to load the MFC F/W\n");
-		release_firmware(fw_blob);
-		return ret;
+		mfc_core_err("[F/W] imgloader boot failed.\n");
+		mfc_core_change_fw_state(core, 0, MFC_FW_LOADED, 0);
+		mfc_core_change_fw_state(core, 1, MFC_FW_LOADED, 0);
+		return -EINVAL;
 	}
 
-	release_firmware(fw_blob);
+	/* Imageloader verifies the FW directly after mem_setup() */
+	if (fw_buf->buftype == MFCBUF_NORMAL_FW)
+		mfc_core_change_fw_state(core, 0, MFC_FW_VERIFIED, 1);
+	else
+		mfc_core_change_fw_state(core, 1, MFC_FW_VERIFIED, 1);
 
 	mfc_core_debug_leave();
 
@@ -921,15 +912,22 @@ int mfc_request_load_firmware(struct mfc_core *core, struct mfc_special_buf *fw_
 /* Release firmware memory */
 int mfc_release_firmware(struct mfc_core *core)
 {
+	struct mfc_special_buf *fw_buf;
+
 	/* Before calling this function one has to make sure
 	 * that MFC is no longer processing */
-	if (core->fw_buf.daddr)
-		iommu_unmap(core->domain, core->fw_buf.daddr, core->fw_buf.map_size);
+	fw_buf = &core->fw_buf;
+	if (!fw_buf->dma_buf) {
+		mfc_core_err("[F/W] firmware memory is already freed\n");
+		return -EINVAL;
+	}
+	iommu_unmap(core->domain, fw_buf->daddr, fw_buf->map_size);
 
 #if IS_ENABLED(CONFIG_EXYNOS_CONTENT_PATH_PROTECTION)
 	/* free Secure-DVA region */
 	if (core->drm_fw_buf.daddr)
-		iommu_unmap(core->domain, core->drm_fw_buf.daddr, core->drm_fw_buf.map_size);
+		secure_iova_free(core->drm_fw_buf.daddr, core->drm_fw_buf.size);
+	core->drm_fw_buf.daddr = 0;
 	mfc_mem_special_buf_free(core->dev, &core->drm_fw_buf);
 #endif
 

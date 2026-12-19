@@ -24,12 +24,9 @@
 #include <linux/of_reserved_mem.h>
 #include <linux/sched/clock.h>
 #include <linux/panic_notifier.h>
-#include <linux/stddef.h>
 #include <soc/samsung/exynos/exynos-itmon.h>
 #include <soc/samsung/exynos/debug-snapshot.h>
 #include "exynos-itmon-local.h"
-
-#include <linux/sec_debug_built.h>
 
 static struct itmon_policy err_policy[] = {
 	[TMOUT]		= {"err_tmout",		0, 0, 0, false},
@@ -68,18 +65,6 @@ const static char *itmon_errcode[] = {
 	"Invalid errorcode",
 };
 
-/* Short Error Code Description */
-const static char *itmon_errcode_short[] = {
-	"SLVERR",
-	"DECERR",
-	"UNSUPPORTED",
-	"PWRDOWNACCESS",
-	"UNSUPPORTED",
-	"UNSUPPORTED",
-	"TIMEOUT",
-	"INVAL",
-};
-
 const static char *itmon_node_string[] = {
 	"M_NODE",
 	"TAXI_S_NODE",
@@ -109,8 +94,6 @@ const static unsigned int itmon_invalid_addr[] = {
 	0x03000000,
 	0x04000000,
 };
-
-static struct itmon_history *p_itmon_history;
 
 static struct itmon_dev *g_itmon;
 
@@ -754,34 +737,6 @@ static void itmon_reflect_policy(struct itmon_dev *itmon,
 	}
 }
 
-static void itmon_set_history_magic(void)
-{
-	if (p_itmon_history)
-		__raw_writel(HISTORY_MAGIC, &p_itmon_history->magic);
-}
-
-void itmon_print_history(void)
-{
-	int idx;
-
-	pr_info("Too many ITMONs\n");
-	if (p_itmon_history) {
-		for (idx = p_itmon_history->idx + 1; idx < p_itmon_history->nr_entry; idx++) {
-			if (strlen(p_itmon_history->data[idx]) == 0)
-				break;
-			pr_info("%s/", p_itmon_history->data[idx]);
-		}
-		for (idx = 0; idx < p_itmon_history->idx - 1; idx++) {
-			if (strlen(p_itmon_history->data[idx]) == 0)
-				break;
-			pr_info("%s/", p_itmon_history->data[idx]);
-		}
-		if (strlen(p_itmon_history->data[idx]) != 0)
-			pr_cont("%s\n", p_itmon_history->data[idx]);
-	}
-}
-EXPORT_SYMBOL(itmon_print_history);
-
 static void itmon_post_handler(struct itmon_dev *itmon, bool err)
 {
 	struct itmon_platdata *pdata = itmon->pdata;
@@ -801,10 +756,8 @@ static void itmon_post_handler(struct itmon_dev *itmon, bool err)
 	/* delta < 1s */
 	if (delta > 0 && delta < 1000000000UL) {
 		pdata->last_errcnt++;
-		if (pdata->last_errcnt > ERR_THRESHOLD) {
-			itmon_print_history();
+		if (pdata->last_errcnt > ERR_THRESHOLD)
 			dbg_snapshot_do_dpm_policy(GO_S2D_ID);
-		}
 	} else {
 		pdata->last_errcnt = 0;
 	}
@@ -824,8 +777,6 @@ static void itmon_report_timeout(struct itmon_dev *itmon,
 	int i, num = (trans_type == TRANS_TYPE_READ ? SZ_128 : SZ_64);
 	int rw_offset = (trans_type == TRANS_TYPE_READ ? 0 : REG_TMOUT_BUF_WR_OFFSET);
 	u32 axburst, axprot, axlen, axsize, domain;
-	u64 ts_nsec = local_clock();
-	unsigned long rmem_nsec = do_div(ts_nsec, 1000000000);
 
 	if (!node)
 		return;
@@ -897,19 +848,6 @@ static void itmon_report_timeout(struct itmon_dev *itmon,
 				int_pow(2, axsize * (axlen + 1)),
 				axprot & BIT(1) ? "NSEC" : "SEC",
 				addr, payload0, payload2, payload3, payload4);
-
-		if (p_itmon_history) {
-			snprintf(p_itmon_history->data[p_itmon_history->idx],
-				 sizeof(p_itmon_history->data[0]),
-				 "%lu.%03lu,%s%s,%s,0x%lx,%s",
-				 (unsigned long)ts_nsec, rmem_nsec / 1000000,
-				 port ? port->port_name : NO_NAME,
-				 master ? master->master_name : NO_NAME,
-				 node->name, addr, "TOUTFZ");
-
-			p_itmon_history->idx = (p_itmon_history->idx + 1) %
-					       p_itmon_history->nr_entry;
-		}
 	}
 }
 
@@ -917,8 +855,6 @@ static void itmon_report_prt_chk_rawdata(struct itmon_dev *itmon,
 					 struct itmon_tracedata *data)
 {
 	struct itmon_nodeinfo *node = data->node;
-	u64 ts_nsec = local_clock();
-	unsigned long rmem_nsec = do_div(ts_nsec, 1000000000);
 
 	/* Output Raw register information */
 	dev_err(itmon->dev,
@@ -935,17 +871,6 @@ static void itmon_report_prt_chk_rawdata(struct itmon_dev *itmon,
 		data->prt_chk_ctl,
 		data->prt_chk_info,
 		data->prt_chk_int_id);
-
-	if (p_itmon_history) {
-		snprintf(p_itmon_history->data[p_itmon_history->idx],
-			 sizeof(p_itmon_history->data[0]),
-			 "%lu.%03lu,%s%s,%s,0x%llx,%s",
-			 (unsigned long)ts_nsec, rmem_nsec / 1000000,
-			 node->name, itmon_node_string[node->type],
-			 NO_NAME, node->phy_regs, "PRTCHKERR");
-
-		p_itmon_history->idx = (p_itmon_history->idx + 1) % p_itmon_history->nr_entry;
-	}
 }
 
 static void itmon_report_rawdata(struct itmon_dev *itmon,
@@ -981,18 +906,10 @@ static void itmon_report_traceinfo(struct itmon_dev *itmon,
 				   struct itmon_traceinfo *info,
 				   unsigned int trans_type)
 {
-	u64 ts_nsec = local_clock();
-	unsigned long rmem_nsec = do_div(ts_nsec, 1000000000);
-
-	/* SEC DEBUG FEATURE */
-	int acon = (itmon_get_dpm_policy(itmon) > 0) ? 1 : 0;
-	/* SEC DEBUG FEATURE */
-
 	if (!info->dirty)
 		return;
 
-	pr_auto_on(acon, ASL3,
-		"\n-----------------------------------------"
+	pr_err("\n-----------------------------------------"
 		"-----------------------------------------\n"
 		"\t\tTransaction Information\n\n"
 		"\t\t> Master         : %s %s\n"
@@ -1007,8 +924,7 @@ static void itmon_report_traceinfo(struct itmon_dev *itmon,
 		trans_type == TRANS_TYPE_READ ? "READ" : "WRITE",
 		itmon_errcode[info->errcode]);
 
-	pr_auto_on(acon, ASL3,
-		"\n-----------------------------------------"
+	pr_err("\n-----------------------------------------"
 		"-----------------------------------------\n"
 		"\t\t> Size           : %llu bytes x %u burst => %llu bytes\n"
 		"\t\t> Burst Type     : %u (0:FIXED, 1:INCR, 2:WRAP)\n"
@@ -1022,17 +938,13 @@ static void itmon_report_traceinfo(struct itmon_dev *itmon,
 		info->axprot & BIT(1) ? "Non-secure" : "Secure",
 		itmon_pathtype[info->path_type]);
 
-	if (p_itmon_history) {
-		snprintf(p_itmon_history->data[p_itmon_history->idx],
-			 sizeof(p_itmon_history->data[0]),
-			 "%lu.%03lu,%s%s,%s,0x%llx,%s",
-			 (unsigned long)ts_nsec, rmem_nsec / 1000000,
-			 info->port, info->master ? info->master : "",
-			 info->dest ? info->dest : NO_NAME,
-			 info->target_addr, itmon_errcode_short[info->errcode]);
-
-		p_itmon_history->idx = (p_itmon_history->idx + 1) % p_itmon_history->nr_entry;
-	}
+	dbg_snapshot_set_str_offset(OFFSET_DSS_CUSTOM, SZ_128, "%s %s/ %s/ 0x%zx %s/ %s/ %s",
+		info->port, info->master ? info->master : "",
+		info->dest ? info->dest : NO_NAME,
+		info->target_addr,
+		info->baaw_prot == true ? "(BAAW Remapped address)" : "",
+		trans_type == TRANS_TYPE_READ ? "READ" : "WRITE",
+		itmon_errcode[info->errcode]);
 }
 
 static void itmon_report_pathinfo(struct itmon_dev *itmon,
@@ -1042,16 +954,13 @@ static void itmon_report_pathinfo(struct itmon_dev *itmon,
 
 {
 	struct itmon_nodeinfo *node = data->node;
-	/* SEC DEBUG FEATURE */
-	int acon = (itmon_get_dpm_policy(itmon) > 0) ? 1 : 0;
-	/* SEC DEBUG FEATURE */
 
 	if (BIT_PRT_CHK_ERR_OCCURRED(data->prt_chk_info) &&
 		(data->prt_chk_info & GENMASK(8, 1)))
 		return;
 
 	if (!info->path_dirty) {
-		pr_auto_on(acon, ASL3,
+		dev_err(itmon->dev,
 			"\n-----------------------------------------"
 			"-----------------------------------------\n"
 			"\t\tITMON Report (%s)\n"
@@ -1063,19 +972,19 @@ static void itmon_report_pathinfo(struct itmon_dev *itmon,
 	}
 	switch (node->type) {
 	case M_NODE:
-		pr_auto_on(acon, ASL3, "\t\t> %14s, %8s(0x%08llX)\n",
+		pr_info("\t\t> %14s, %8s(0x%08llX)\n",
 			node->name, "M_NODE", node->phy_regs + data->offset);
 		break;
 	case T_S_NODE:
-		pr_auto_on(acon, ASL3, "\t\t> %14s, %8s(0x%08llX)\n",
+		pr_info("\t\t> %14s, %8s(0x%08llX)\n",
 			node->name, "T_S_NODE", node->phy_regs + data->offset);
 		break;
 	case T_M_NODE:
-		pr_auto_on(acon, ASL3, "\t\t> %14s, %8s(0x%08llX)\n",
+		pr_info("\t\t> %14s, %8s(0x%08llX)\n",
 			node->name, "T_M_NODE", node->phy_regs + data->offset);
 		break;
 	case S_NODE:
-		pr_auto_on(acon, ASL3, "\t\t> %14s, %8s(0x%08llX)\n",
+		pr_info("\t\t> %14s, %8s(0x%08llX)\n",
 			node->name, "S_NODE", node->phy_regs + data->offset);
 		break;
 	}
@@ -1324,14 +1233,14 @@ static void itmon_collect_errnode(struct itmon_dev *itmon,
 		/* Only NOT S-Node is able to make log to registers */
 		break;
 	default:
-		pr_auto(ASL3,
+		dev_err(itmon->dev,
 			"Unknown Error - node:%s offset:%u\n", node->name, offset);
 		break;
 	}
 
 	new_data = kzalloc(sizeof(struct itmon_tracedata), GFP_ATOMIC);
 	if (!new_data) {
-		pr_auto(ASL3,
+		dev_err(itmon->dev,
 			"failed to kmalloc for %s node %x offset\n",
 			node->name, offset);
 		return;
@@ -1733,60 +1642,6 @@ static int itmon_adv_tracer_set_enable(struct itmon_dev *itmon, bool enable)
 	}
 
 	pdata->adv_enabled = enable;
-
-	return 0;
-}
-
-static int itmon_history_rmem_setup(struct itmon_dev *itmon)
-{
-	struct reserved_mem *rmem;
-	struct device_node *rmem_np;
-	struct device *dev = itmon->dev;
-	pgprot_t prot = __pgprot(PROT_NORMAL_NC);
-	size_t header_size = offsetof(struct itmon_history, data);
-	int page_size, i;
-	struct page *page, **pages;
-	unsigned long flags = VM_MAP;
-	void *vaddr;
-
-	rmem_np = of_parse_phandle(dev->of_node, "memory-region", 1);
-	if (!rmem_np) {
-		dev_err(dev, "failed to acquire itmon history phandle\n");
-		return -ENOMEM;
-	}
-
-	rmem = of_reserved_mem_lookup(rmem_np);
-	if (!rmem) {
-		dev_err(dev, "failed to acquire memory region\n");
-		return -ENOMEM;
-	}
-
-	if (rmem->size < header_size + ITMON_HISTROY_STRING_SIZE)
-		return -EINVAL;
-
-	page_size = (rmem->size - 1) / PAGE_SIZE + 1;
-	pages = kzalloc(sizeof(struct page *) * page_size, GFP_KERNEL);
-	if (!pages)
-		return -ENOMEM;
-
-	page = phys_to_page(rmem->base);
-
-	for (i = 0; i < page_size; i++)
-		pages[i] = page++;
-
-	vaddr = vmap(pages, page_size, flags, prot);
-	kfree(pages);
-	if (!vaddr) {
-		dev_err(dev, "paddr:%llx page_size:%x failed to vmap\n",
-				rmem->base, page_size);
-		return -ENOMEM;
-	}
-
-	memset((void *)vaddr, 0, rmem->size);
-	p_itmon_history = (struct itmon_history *)vaddr;
-	p_itmon_history->idx = 0;
-	p_itmon_history->nr_entry = (rmem->size - header_size) / ITMON_HISTROY_STRING_SIZE;
-	itmon_set_history_magic();
 
 	return 0;
 }
@@ -2260,9 +2115,6 @@ static int itmon_probe(struct platform_device *pdev)
 
 	if (itmon_load_keepdata(itmon) < 0)
 		return -ENOMEM;
-
-	if (itmon_history_rmem_setup(itmon) < 0)
-		dev_err(&pdev->dev, "Failed to setup history rmem\n");
 
 	itmon->pdata->policy = err_policy;
 

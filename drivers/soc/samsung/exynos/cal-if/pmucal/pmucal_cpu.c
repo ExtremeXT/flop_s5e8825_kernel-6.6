@@ -1,6 +1,6 @@
-#include "include/pmucal_cpu.h"
-#include "include/pmucal_powermode.h"
-#include "include/pmucal_rae.h"
+#include <soc/samsung/pmucal/pmucal_cpu.h>
+#include <soc/samsung/pmucal/pmucal_powermode.h>
+#include <soc/samsung/pmucal/pmucal_rae.h>
 
 unsigned int cpu_inform_c2;
 unsigned int cpu_inform_cpd;

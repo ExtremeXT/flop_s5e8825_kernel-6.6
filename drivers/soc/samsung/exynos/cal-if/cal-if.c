@@ -12,7 +12,7 @@
 #include <soc/samsung/cmu_ewf.h>
 #endif
 
-#include "pwrcal-env.h"
+#include <soc/samsung/pwrcal-env.h>
 #include "pwrcal-rae.h"
 #include "cmucal.h"
 #include "ra.h"
@@ -20,19 +20,19 @@
 #include <soc/samsung/fvmap.h>
 #include "asv.h"
 
-#include "pmucal/include/pmucal_system.h"
-#include "pmucal/include/pmucal_local.h"
-#include "pmucal/include/pmucal_cpu.h"
-#include "pmucal/include/pmucal_dbg.h"
-#include "pmucal/include/pmucal_cp.h"
+#include <soc/samsung/pmucal/pmucal_system.h>
+#include <soc/samsung/pmucal/pmucal_local.h>
+#include <soc/samsung/pmucal/pmucal_cpu.h>
+#include <soc/samsung/pmucal/pmucal_dbg.h>
+#include <soc/samsung/pmucal/pmucal_cp.h>
 #if IS_ENABLED(CONFIG_GNSS_PMUCAL)
-#include "pmucal/include/pmucal_gnss.h"
+#include <soc/samsung/pmucal/pmucal_gnss.h>
 #endif
 #if IS_ENABLED(CONFIG_CHUB_PMUCAL)
-#include "pmucal/include/pmucal_chub.h"
+#include <soc/samsung/pmucal/pmucal_chub.h>
 #endif
-#include "pmucal/include/pmucal_rae.h"
-#include "pmucal/include/pmucal_powermode.h"
+#include <soc/samsung/pmucal/pmucal_rae.h>
+#include <soc/samsung/pmucal/pmucal_powermode.h>
 
 #include "../acpm/acpm.h"
 
@@ -737,7 +737,4 @@ err_out:
 }
 arch_initcall(exynos_cal_if_init);
 
-/* CONFIG_SEC_DEBUG */
-MODULE_SOFTDEP("pre: sec_debug_base_early");
-/* end CONFIG_SEC_DEBUG */
 MODULE_LICENSE("GPL");

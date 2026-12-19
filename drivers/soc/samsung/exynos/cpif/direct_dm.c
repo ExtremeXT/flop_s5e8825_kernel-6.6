@@ -144,7 +144,7 @@ static int direct_dm_send_to_usb(struct direct_dm_ctrl *dc,
 	}
 	dc->usb_req_failed = false;
 #else
-	 mif_err_limited("f_dm is not enabled\n");
+	mif_err_limited("f_dm is not enabled\n");
 #endif
 
 	dc->curr_desc_pos = circ_new_ptr(dc->num_desc,
@@ -377,7 +377,7 @@ static void direct_dm_usb_completion_noti(void *addr, int length, void *arg)
 
 	spin_unlock_irqrestore(&dc->rx_lock, flags);
 }
-#endif
+#endif /* CONFIG_USB_CONFIGFS_F_DM */
 
 /* sysfs */
 static ssize_t ctrl_status_show(struct device *dev,
@@ -822,12 +822,6 @@ int direct_dm_init(struct link_device *ld)
 		return -EPERM;
 	}
 
-	/* To support ligth CP, return 0 when ddm_pbase is 0 */
-	if (dc->cp_ddm_pbase == 0) {
-		mif_info("ddm_pbase is 0. Ligth CP model should skip ddm init\n");
-		return 0;
-	}
-
 	dc->ld = ld;
 
 	dc->info_rgn->version = dc->version;
@@ -896,13 +890,6 @@ static int direct_dm_setup_region(struct direct_dm_ctrl *dc)
 		return -ENOMEM;
 	}
 	ddm_pbase = cp_shmem_get_base(0, dc->shm_rgn_index);
-
-	/* To support ligth CP, return 0 when ddm_pbase is 0 */
-	if (ddm_pbase == 0) {
-		mif_info("ddm_pbase is 0. Ligth CP model should skip ddm setup\n");
-		return 0;
-	}
-
 	if (!ddm_pbase) {
 		mif_err("ddm_pbase is null\n");
 		return -ENOMEM;

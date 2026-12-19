@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Samsung Electronics Co., Ltd.
+ * Copyright (c) 2012 Samsung Electronics Co., Ltd.
  *		http://www.samsung.com
  *
  * Header file for Kunit of Exynos Scaler driver

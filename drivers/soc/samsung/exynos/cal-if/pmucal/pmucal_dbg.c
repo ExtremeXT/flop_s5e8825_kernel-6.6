@@ -18,9 +18,9 @@
 #include <linux/uaccess.h>
 #include <linux/slab.h>
 
-#include "include/pmucal_cpu.h"
-#include "include/pmucal_local.h"
-#include "include/pmucal_system.h"
+#include <soc/samsung/pmucal/pmucal_cpu.h>
+#include <soc/samsung/pmucal/pmucal_local.h>
+#include <soc/samsung/pmucal/pmucal_system.h>
 
 #define PMUCAL_DBG_PREFIX	"PMUCAL-DBG"
 

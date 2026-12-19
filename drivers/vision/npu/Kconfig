@@ -1,1 +1,1 @@
-source "drivers/vision/npu/core/Kconfig"
+source "$(KCONFIG_EXT_SOC_PREFIX)drivers/vision/npu/core/Kconfig"

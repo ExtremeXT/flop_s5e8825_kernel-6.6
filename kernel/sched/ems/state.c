@@ -734,10 +734,11 @@ static struct attribute *stt_attrs[] = {
 	&weighted_ratio_attr.attr,
 	NULL
 };
+ATTRIBUTE_GROUPS(stt);
 
 static struct kobj_type ktype_stt = {
 	.sysfs_ops	= &stt_sysfs_ops,
-	.default_attrs	= stt_attrs,
+	.default_groups = stt_groups,
 };
 
 

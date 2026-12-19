@@ -52,8 +52,10 @@ static int carveout_heap_buffer_allocate(struct samsung_dma_buffer *buffer)
 	}
 
 	sg_set_page(buffer->sg_table.sgl, pages, size, 0);
-	heap_page_clean(pages, size);
-	heap_cache_flush(buffer);
+	if (!dma_heap_flags_untouchable(heap->flags)) {
+		heap_page_clean(pages, size);
+		heap_cache_flush(buffer);
+	}
 
 	if (dma_heap_flags_protected(heap->flags)) {
 	       buffer->priv = samsung_dma_buffer_protect(heap, size, paddr);

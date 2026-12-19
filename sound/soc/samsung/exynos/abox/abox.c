@@ -63,10 +63,6 @@
 #include "abox_vss.h"
 #include "abox.h"
 
-#if IS_ENABLED(CONFIG_SND_SOC_SAMSUNG_AUDIO)
-#include <sound/samsung/sec_audio_exynos.h>
-#endif
-
 #ifdef CONFIG_SOC_EXYNOS8895
 #define ABOX_PAD_NORMAL				(0x3048)
 #define ABOX_PAD_NORMAL_MASK			(0x10000000)
@@ -105,6 +101,8 @@
 #define BOOT_DONE_TIMEOUT_MS		(10000)
 #define DRAM_TIMEOUT_NS			(10000000)
 #define IPC_RETRY			(10)
+
+#define BARGEIN_TRIGGERED_TIMEOUT_MS    (5000)
 
 /* For only external static functions */
 static struct abox_data *p_abox_data;
@@ -559,6 +557,19 @@ out:
 	return ret;
 }
 
+//extern void vts_bargein_call_notifier(void);
+
+static void abox_notify_bargein_detect_work_func(struct work_struct *work)
+{
+	struct abox_data *data = container_of(work, struct abox_data, notify_bargein_detect_work);
+	struct device *dev = data->dev;
+
+	dev_info(dev, "%s: bargein detection\n", __func__);
+	//vts_bargein_call_notifier();
+
+	pm_wakeup_event(dev, BARGEIN_TRIGGERED_TIMEOUT_MS);
+}
+
 static bool __abox_ipc_queue_empty(struct abox_data *data)
 {
 	return (data->ipc_queue_end == data->ipc_queue_start);
@@ -751,25 +762,10 @@ bool abox_is_on(void)
 }
 EXPORT_SYMBOL(abox_is_on);
 
-static int abox_correct_pll_rate(struct device *dev,
-		long long src_rate, int diff_ppb)
-{
-	const int unit_ppb = 1000000000;
-	long long correction;
-
-	correction = src_rate * (diff_ppb + unit_ppb);
-	do_div(correction, unit_ppb);
-	abox_dbg(dev, "correct AUD_PLL %dppb: %lldHz -> %lldHz\n",
-			diff_ppb, src_rate, correction);
-
-	return (unsigned long)correction;
-}
-
 int abox_register_bclk_usage(struct device *dev, struct abox_data *data,
 		enum abox_dai dai_id, unsigned int rate, unsigned int channels,
 		unsigned int width)
 {
-	static int correction;
 	unsigned long target_pll, audif_rate;
 	int id = dai_id - ABOX_UAIF0;
 	int ret = 0;
@@ -790,27 +786,8 @@ int abox_register_bclk_usage(struct device *dev, struct abox_data *data,
 	target_pll = ((rate % 44100) == 0) ? AUD_PLL_RATE_HZ_FOR_44100 :
 			AUD_PLL_RATE_HZ_FOR_48000;
 
-	if (data->clk_diff_ppb) {
-		/* run only when correction value is changed */
-		if (correction != data->clk_diff_ppb) {
-			target_pll = abox_correct_pll_rate(dev, target_pll,
-					data->clk_diff_ppb);
-			correction = data->clk_diff_ppb;
-		} else {
-			target_pll = clk_get_rate(data->clk_pll);
-		}
-	}
-
-	if (abs(target_pll - clk_get_rate(data->clk_pll)) >
-			(target_pll / 100000)) {
-		abox_info(dev, "Set AUD_PLL rate: %lu -> %lu\n",
-			clk_get_rate(data->clk_pll), target_pll);
-		ret = clk_set_rate(data->clk_pll, target_pll);
-		if (ret < 0) {
-			abox_err(dev, "AUD_PLL set error=%d\n", ret);
-			return ret;
-		}
-	}
+	abox_info(dev, "current pll_aud: %lu(target: %lu)\n",
+		clk_get_rate(data->clk_pll), target_pll);
 
 	if (data->uaif_max_div <= 16) {
 		/*LSI codec uses 24.576Mhz*/
@@ -1129,11 +1106,6 @@ int abox_request_cpu_gear_sync(struct device *dev, struct abox_data *data,
 	return ret;
 }
 
-void abox_clear_cpu_gear_requests(struct device *dev)
-{
-	abox_qos_clear(dev, ABOX_QOS_AUD);
-}
-
 int abox_request_power(struct device *dev, unsigned int id, const char *name)
 {
 	struct abox_data *data = dev_get_drvdata(dev);
@@ -1156,16 +1128,10 @@ void abox_synchronize_power(void)
 }
 EXPORT_SYMBOL(abox_synchronize_power);
 
-void abox_request_power_autosuspend(struct device *dev, unsigned int id, const char *name)
+void abox_clear_cpu_gear_requests(struct device *dev)
 {
-	struct abox_data *data = dev_get_drvdata(dev);
-
-	abox_request_cpu_gear(dev, data, id, data->cpu_gear_min, name);
-
-	cancel_delayed_work(&data->usb_ipc_work);
-	schedule_delayed_work(&data->usb_ipc_work, HZ * 3); // 3 seconds
+	abox_qos_clear(dev, ABOX_QOS_AUD);
 }
-EXPORT_SYMBOL(abox_request_power_autosuspend);
 
 void abox_clear_mif_requests(struct device *dev)
 {
@@ -2168,17 +2134,6 @@ static void abox_boot_clear_work_func(struct work_struct *work)
 	}
 }
 
-static void abox_usb_ipc_work_func(struct work_struct *work)
-{
-	struct delayed_work *dwork = to_delayed_work(work);
-	struct abox_data *data = container_of(dwork, struct abox_data,
-			usb_ipc_work);
-	struct device *dev = data->dev;
-
-	abox_dbg(dev, "%s\n", __func__);
-	abox_request_cpu_gear(dev, data, 0x7008, 0, "USBOPEN");
-}
-
 static void abox_boot_done_work_func(struct work_struct *work)
 {
 	struct abox_data *data = container_of(work, struct abox_data,
@@ -2339,6 +2294,9 @@ static void abox_system_ipc_handler(struct device *dev,
 			break;
 		}
 		break;
+	case ABOX_RECORD_GEAR:
+		abox_qos_request_fw0(dev, system_msg->param2, system_msg->param1, "");
+		break;
 	case ABOX_REPORT_LOG:
 		area = abox_addr_to_kernel_addr(data, system_msg->param2);
 		ret = abox_log_register_buffer(dev, system_msg->param1, area);
@@ -2460,18 +2418,9 @@ static void abox_system_ipc_handler(struct device *dev,
 					type);
 			break;
 		}
-#if IS_ENABLED(CONFIG_SND_SOC_SAMSUNG_AUDIO)
-		set_abox_fault_state(system_msg->param1, system_msg->param2,
-				system_msg->param3, system_msg->bundle.param_s32[1]);
-		set_audio_mode_state(data->audio_mode, data->audio_mode_time);
-		abox_debug_string_update();
-#endif
 		abox_failsafe_report(dev, true);
 		break;
 	}
-	case ABOX_REPORT_CLK_DIFF_PPB:
-		data->clk_diff_ppb = system_msg->param1;
-		break;
 	default:
 		abox_warn(dev, "Redundant system message: %d(%d, %d, %d)\n",
 				system_msg->msgtype, system_msg->param1,
@@ -2624,9 +2573,6 @@ void abox_silent_reset(struct abox_data *data, bool reset)
 		if (reset) {
 			abox_info(data->dev, "silent reset\n");
 			exynos_pmu_write(ABOX_OPTION, ABOX_OPTION_MASK);
-#if IS_ENABLED(CONFIG_SND_SOC_SAMSUNG_AUDIO)
-			send_adsp_silent_reset_ev();
-#endif
 		} else {
 			exynos_pmu_write(ABOX_OPTION, 0x0);
 		}
@@ -2751,11 +2697,9 @@ static int abox_ext_bin_request(struct device *dev,
 	mutex_lock(&efw->lock);
 
 	release_firmware(efw->firmware);
-	ret = abox_request_firmware(&efw->firmware, efw->name, dev);
+	ret = request_firmware_direct(&efw->firmware, efw->name, dev);
 	if (ret == -ENOENT)
 		abox_warn(dev, "%s doesn't exist\n", efw->name);
-	else if (ret == -EAGAIN)
-		abox_warn(dev, "%s is empty, will retry later\n", efw->name);
 	else if (ret < 0)
 		abox_err(dev, "%s request fail: %d\n", efw->name, ret);
 	else
@@ -2776,7 +2720,7 @@ static void abox_ext_bin_download(struct abox_data *data,
 	abox_dbg(dev, "%s\n", __func__);
 
 	mutex_lock(&efw->lock);
-	if (!efw->firmware || !efw->firmware->size)
+	if (!efw->firmware)
 		goto unlock;
 
 	switch (efw->area) {
@@ -3119,11 +3063,10 @@ static void abox_reload_extra_firmware(struct abox_data *data, const char *name)
 	}
 }
 
-static bool abox_request_extra_firmware(struct abox_data *data)
+static void abox_request_extra_firmware(struct abox_data *data)
 {
 	struct device *dev = data->dev;
 	struct abox_extra_firmware *efw;
-	bool complete = true;
 
 	abox_dbg(dev, "%s\n", __func__);
 
@@ -3131,11 +3074,8 @@ static bool abox_request_extra_firmware(struct abox_data *data)
 		if (efw->firmware)
 			continue;
 
-		if (abox_ext_bin_request(dev, efw) == -EAGAIN)
-			complete = false;
+		abox_ext_bin_request(dev, efw);
 	}
-
-	return complete;
 }
 
 static void abox_download_extra_firmware(struct abox_data *data)
@@ -3147,7 +3087,7 @@ static void abox_download_extra_firmware(struct abox_data *data)
 
 	list_for_each_entry(efw, &data->firmware_extra, list) {
 		abox_ext_bin_download(data, efw);
-		if (efw->kcontrol && efw->firmware)
+		if (efw->kcontrol)
 			abox_register_void_component(data, efw->firmware->data);
 	}
 }
@@ -3189,7 +3129,7 @@ static void abox_parse_extra_firmware(struct abox_data *data)
 				"mixer-control");
 
 		changeable = of_samsung_property_read_bool(dev, child_np,
-				"changable");
+				"changeable");
 
 		efw = devm_kzalloc(dev, sizeof(*efw), GFP_KERNEL);
 		if (!efw)
@@ -3216,16 +3156,14 @@ static int abox_download_firmware(struct device *dev)
 	int ret;
 
 	ret = abox_core_download_firmware();
-	if (ret == -EAGAIN) {
-		msleep(100);
-		ret = abox_core_download_firmware();
-	}
 	if (ret)
 		return ret;
 
 	/* Requesting missing extra firmware is waste of time. */
-	if (!requested)
-		requested = abox_request_extra_firmware(data);
+	if (!requested) {
+		abox_request_extra_firmware(data);
+		requested = true;
+	}
 	abox_download_extra_firmware(data);
 
 	return 0;
@@ -3590,7 +3528,7 @@ static int abox_disable(struct device *dev)
 	abox_gic_disable_irq(data->dev_gic);
 	abox_failsafe_report_reset(dev);
 	if (data->debug_mode != DEBUG_MODE_NONE)
-		abox_dbg_dump_suspend(dev, data);
+		abox_dbg_dump_simple(dev, data, "suspend");
 	abox_power_notifier_call_chain(data, false);
 	abox_cleanup(data);
 	abox_set_minimum_stable_qos(data, false);
@@ -3654,7 +3592,7 @@ static int abox_qos_notifier(struct notifier_block *nb,
 	return NOTIFY_DONE;
 }
 
-static int abox_print_power_usage(struct device *dev, void *data)
+int abox_print_power_usage(struct device *dev, void *data)
 {
 	abox_dbg(dev, "%s\n", __func__);
 
@@ -3737,15 +3675,6 @@ int abox_notify_modem_event(enum abox_modem_event event)
 
 	if (system_msg->msgtype)
 		abox_request_ipc(dev, msg.ipcid, &msg, sizeof(msg), 1, 0);
-
-#if IS_ENABLED(CONFIG_SND_SOC_SAMSUNG_AUDIO)
-	set_modem_state(event);
-	if (event == ABOX_MODEM_EVENT_EXIT) {
-		set_abox_fault_state(TYPE_ABOX_VSSERROR, 0, 0, 0);
-		set_audio_mode_state(data->audio_mode, data->audio_mode_time);
-		abox_debug_string_update();
-	}
-#endif
 
 	return NOTIFY_DONE;
 }
@@ -4081,11 +4010,11 @@ static int samsung_abox_probe(struct platform_device *pdev)
 	INIT_WORK(&data->restore_data_work, abox_restore_data_work_func);
 	INIT_WORK(&data->boot_done_work, abox_boot_done_work_func);
 	INIT_DEFERRABLE_WORK(&data->boot_clear_work, abox_boot_clear_work_func);
-	INIT_DEFERRABLE_WORK(&data->usb_ipc_work, abox_usb_ipc_work_func);
 	INIT_DELAYED_WORK(&data->wdt_work, abox_wdt_work_func);
 	INIT_LIST_HEAD(&data->firmware_extra);
 	INIT_LIST_HEAD(&data->ipc_actions);
 	INIT_LIST_HEAD(&data->iommu_maps);
+	INIT_WORK(&data->notify_bargein_detect_work, abox_notify_bargein_detect_work_func);
 
 	data->ipc_workqueue = alloc_workqueue("%s", WQ_HIGHPRI | WQ_UNBOUND |
 			WQ_MEM_RECLAIM | WQ_SYSFS, 1, "abox_ipc");
@@ -4372,16 +4301,6 @@ static int samsung_abox_probe(struct platform_device *pdev)
 	of_platform_populate(np, NULL, NULL, dev);
 
 	pm_runtime_put(dev);
-
-#if IS_ENABLED(CONFIG_SND_SOC_SAMSUNG_AUDIO)
-#if IS_ENABLED(CONFIG_SAMSUNG_PRODUCT_SHIP)
-	data->debug_mode = DEBUG_MODE_NONE;
-	abox_info(dev, "debug_mode NONE\n");
-#else
-	data->debug_mode = DEBUG_MODE_FILE;
-	abox_info(dev, "debug_mode FILE\n");
-#endif
-#endif
 
 	abox_info(dev, "%s: probe complete\n", __func__);
 	return 0;

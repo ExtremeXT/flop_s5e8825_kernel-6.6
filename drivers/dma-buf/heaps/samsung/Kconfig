@@ -68,10 +68,3 @@ config DMABUF_SAMSUNG_HEAPS_KUNIT_TEST
 	depends on DMABUF_SAMSUNG_HEAPS && KUNIT
 	help
 	  Enable DMA-BUF Samsung Heap KUnit Test Module.
-
-config RBIN
-	bool "DMA-BUF RBIN Samsung Heap"
-	depends on DMABUF_SAMSUNG_HEAPS && CLEANCACHE
-	default y
-	help
-	  Choose this option to enable dma-buf rbin heap for samsung.

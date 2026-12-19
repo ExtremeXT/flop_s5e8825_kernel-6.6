@@ -36,10 +36,4 @@ bool hdr_reg_verify(u32 id, u32 hw_type, u32 start_offset, u32 length);
 void hdr_reg_set_lut(u32 id, u32 offset, u32 length, const u32 *lut);
 void hdr_regs_desc_init(u32 id, void __iomem *regs, const char *name,
 		enum hdr_regs_type type);
-
-#if IS_ENABLED(CONFIG_DRM_MCD_HDR)
-void hdr_write_reg(u32 id, u32 offset, u32 value);
-uint32_t hdr_read_reg(u32 id, u32 offset);
-#endif
-
 #endif /* __SAMSUNG_HDR_CAL_H__ */

@@ -23,7 +23,6 @@
 #include <drm/drm_atomic.h>
 #include <drm/drm_atomic_helper.h>
 #include <drm/drm_encoder.h>
-#include <drm/drm_framebuffer.h>
 #include <drm/drm_color_mgmt.h>
 #include <drm/drm_vblank.h>
 #include <drm/drm_fourcc.h>
@@ -34,17 +33,12 @@
 #include <exynos_drm_drv.h>
 #include <exynos_drm_plane.h>
 #include <exynos_drm_tui.h>
-#include <exynos_drm_migov.h>
+#include <exynos_drm_profiler.h>
 #include <exynos_drm_format.h>
 #include <exynos_drm_hibernation.h>
 #include <exynos_drm_partial.h>
 #include <exynos_drm_decon.h>
 #include <dqe_cal.h>
-
-#if IS_ENABLED(CONFIG_DRM_MCD_COMMON)
-#include <mcd_drm_decon.h>
-#include <mcd_drm_helper.h>
-#endif
 
 static void exynos_drm_crtc_atomic_enable(struct drm_crtc *crtc,
 					  struct drm_atomic_state *old_state)
@@ -60,9 +54,8 @@ static void exynos_drm_crtc_atomic_enable(struct drm_crtc *crtc,
 static void exynos_drm_crtc_atomic_disable(struct drm_crtc *crtc,
 					   struct drm_atomic_state *old_state)
 {
-	struct drm_crtc_state *old_crtc_state =
-		drm_atomic_get_old_crtc_state(old_state, crtc);
 	const struct drm_plane_helper_funcs *plane_funcs;
+	struct drm_crtc_state *old_crtc_state = drm_atomic_get_old_crtc_state(old_state, crtc);
 	struct drm_plane *plane;
 	struct drm_plane_state *old_plane_state;
 	struct exynos_drm_crtc *exynos_crtc = to_exynos_crtc(crtc);
@@ -109,7 +102,7 @@ static void exynos_crtc_check_input_bpc(struct drm_crtc *crtc,
 		max_bpc = 10; /* extend to 10 bit for ATC dimming duration */
 
 	drm_atomic_crtc_state_for_each_plane_state(plane, plane_state, crtc_state) {
-		const struct drm_format_info *info = NULL;
+		const struct drm_format_info *info;
 		const struct dpu_fmt *fmt_info;
 
 		info = plane_state->fb->format;
@@ -122,7 +115,7 @@ static void exynos_crtc_check_input_bpc(struct drm_crtc *crtc,
 }
 
 static int exynos_crtc_atomic_check(struct drm_crtc *crtc,
-				    struct drm_atomic_state *state)
+				     struct drm_atomic_state *state)
 {
 	int ret = 0;
 	struct drm_crtc_state *new_crtc_state =
@@ -149,10 +142,6 @@ static void exynos_crtc_atomic_begin(struct drm_crtc *crtc,
 {
 	struct exynos_drm_crtc *exynos_crtc = to_exynos_crtc(crtc);
 
-#if IS_ENABLED(CONFIG_DRM_MCD_COMMON)
-	if (mcd_drm_check_commit_skip(exynos_crtc, __func__))
-		return;
-#endif
 	if (exynos_crtc->ops->atomic_begin)
 		exynos_crtc->ops->atomic_begin(exynos_crtc);
 }
@@ -304,8 +293,8 @@ static void exynos_drm_crtc_destroy(struct drm_crtc *crtc)
 {
 	struct exynos_drm_crtc *exynos_crtc = to_exynos_crtc(crtc);
 
-	if (exynos_crtc->migov)
-		kfree(exynos_crtc->migov);
+	if (exynos_crtc->profiler)
+		kfree(exynos_crtc->profiler);
 
 	exynos_hibernation_destroy(exynos_crtc->hibernation);
 
@@ -437,8 +426,6 @@ static int exynos_drm_crtc_set_property(struct drm_crtc *crtc,
 		ret = 0; /* adj_vblank setting is not supported  */
 	} else if ((p->dsr_status) && (property == p->dsr_status)) {
 		exynos_crtc_state->dsr_status = val;
-	} else if ((p->modeset_only) && (property == p->modeset_only)) {
-		exynos_crtc_state->skip_frameupdate = val;
 	} else if ((p->skip_frameupdate) && (property == p->skip_frameupdate)) {
 		exynos_crtc_state->skip_frameupdate = val;
 	} else if ((p->partial) && (property == p->partial)) {
@@ -471,17 +458,13 @@ static int exynos_drm_crtc_set_property(struct drm_crtc *crtc,
 	return ret;
 }
 
-#define NEXT_ADJ_VBLANK_OFFSET	2
+#define NEXT_ADJ_VBLANK_OFFSET	1
 static int get_next_adjusted_vblank_timestamp(struct drm_crtc *crtc, uint64_t *val)
 {
 	struct drm_vblank_crtc *vblank;
 	struct exynos_drm_crtc *exynos_crtc = to_exynos_crtc(crtc);
-	int count = 0;
+	int count = NEXT_ADJ_VBLANK_OFFSET;
 	ktime_t timestamp, cur_time, diff;
-#if IS_ENABLED(CONFIG_DRM_MCD_COMMON)
-	s64 elapsed_time;
-	ktime_t s_time = ktime_get();
-#endif
 
 	if (drm_crtc_index(crtc) >= crtc->dev->num_crtcs) {
 		pr_err("%s: invalid param, crtc index is out of range\n", __func__);
@@ -493,15 +476,8 @@ static int get_next_adjusted_vblank_timestamp(struct drm_crtc *crtc, uint64_t *v
 		count++;
 	spin_unlock(&crtc->commit_lock);
 
-#if IS_ENABLED(CONFIG_DRM_MCD_COMMON)
-	elapsed_time = ktime_to_us(ktime_sub(ktime_get(), s_time));
-	if ((count >= 10) || (elapsed_time > 50000))
-		pr_info("%s: elapsed time: %lld, count: %d\n", __func__, elapsed_time, count);
-#endif
-
 	vblank = &crtc->dev->vblank[drm_crtc_index(crtc)];
-	timestamp = vblank->time + (count + NEXT_ADJ_VBLANK_OFFSET) *
-		vblank->framedur_ns;
+	timestamp = vblank->time + count * vblank->framedur_ns;
 	cur_time = ktime_get();
 	if (cur_time > timestamp) {
 		diff = cur_time - timestamp;
@@ -546,8 +522,6 @@ static int exynos_drm_crtc_get_property(struct drm_crtc *crtc,
 		return get_next_adjusted_vblank_timestamp(crtc, val);
 	else if ((p->dsr_status) && (property == p->dsr_status))
 		*val = exynos_crtc_state->dsr_status;
-	else if ((p->modeset_only) && (property == p->modeset_only))
-		*val = exynos_crtc_state->skip_frameupdate;
 	else if ((p->skip_frameupdate) && (property == p->skip_frameupdate))
 		*val = exynos_crtc_state->skip_frameupdate;
 	else if ((p->partial) && (property == p->partial))
@@ -580,7 +554,6 @@ static void exynos_drm_crtc_print_state(struct drm_printer *p,
 	drm_printf(p, "\tdsr_status=%d\n", exynos_crtc_state->dsr_status);
 	drm_printf(p, "\tcolor_mode=%d\n", exynos_crtc_state->color_mode);
 	drm_printf(p, "\trender_intent=%d\n", exynos_crtc_state->render_intent);
-	drm_printf(p, "\tmodeset_only=%d\n", exynos_crtc_state->skip_frameupdate);
 	drm_printf(p, "\tskip_frameupdate=%d\n", exynos_crtc_state->skip_frameupdate);
 	drm_printf(p, "\tcolor_fd_slot0=%lld\n", exynos_crtc_state->color_fd_slot0);
 	drm_printf(p, "\texpected_present_time=%lld\n",
@@ -903,24 +876,6 @@ static int exynos_drm_crtc_create_dsr_property(struct drm_device *drm_dev)
 	return 0;
 }
 
-static int exynos_drm_crtc_create_modeset_only_property(
-		struct drm_device *drm_dev)
-{
-	struct exynos_drm_crtc_properties *p =
-		dev_get_exynos_properties(drm_dev, DRM_MODE_OBJECT_CRTC);
-
-	if (!p) {
-		pr_err("%s: invalid param, properties is null\n", __func__);
-		return -EINVAL;
-	}
-
-	p->modeset_only = drm_property_create_bool(drm_dev, 0, "modeset_only");
-	if (!p->modeset_only)
-		return -ENOMEM;
-
-	return 0;
-}
-
 static int exynos_drm_crtc_create_skip_frameupdate_property(
 		struct drm_device *drm_dev)
 {
@@ -938,6 +893,7 @@ static int exynos_drm_crtc_create_skip_frameupdate_property(
 
 	return 0;
 }
+
 static int
 exynos_drm_crtc_create_partial_property(struct drm_device *drm_dev)
 {
@@ -1111,10 +1067,6 @@ int exynos_drm_crtc_create_properties(struct drm_device *drm_dev)
 	if (ret)
 		return ret;
 
-	ret = exynos_drm_crtc_create_modeset_only_property(drm_dev);
-	if (ret)
-		return ret;
-
 	ret = exynos_drm_crtc_create_skip_frameupdate_property(drm_dev);
 	if (ret)
 		return ret;
@@ -1136,8 +1088,8 @@ int exynos_drm_crtc_create_properties(struct drm_device *drm_dev)
 		return ret;
 
 	ret = exynos_drm_crtc_create_restriction_property(drm_dev);
-    if (ret)
-		return ret;
+        if (ret)
+                return ret;
 
 	ret = exynos_drm_crtc_create_expected_present_time_property(drm_dev);
         if (ret)
@@ -1191,14 +1143,13 @@ struct exynos_drm_crtc *exynos_drm_crtc_create(struct drm_device *drm_dev,
 		drm_object_attach_property(&crtc->base, p->adjusted_vblank, 0);
 		drm_object_attach_property(&crtc->base, p->dsr_status, 0);
 		drm_object_attach_property(&crtc->base, p->operation_mode, op_mode);
-		drm_object_attach_property(&crtc->base, p->modeset_only, 0);
 		drm_object_attach_property(&crtc->base, p->skip_frameupdate, 0);
 		drm_object_attach_property(&crtc->base, p->partial, 0);
 		drm_object_attach_property(&crtc->base, p->bts_fps, 0);
 		drm_object_attach_property(&crtc->base, p->expected_present_time_ns, 0);
 	}
 
-	exynos_drm_crtc_attach_restrictions_property(drm_dev, &crtc->base, res);
+	exynos_drm_crtc_attach_restrictions_property(drm_dev, &crtc->base,	res);
 
 	drm_crtc_enable_color_mgmt(crtc, 0, false, 0);
 
@@ -1213,7 +1164,7 @@ struct exynos_drm_crtc *exynos_drm_crtc_create(struct drm_device *drm_dev,
 	sched_setscheduler_nocheck(exynos_crtc->thread, SCHED_FIFO, &param);
 
 	exynos_crtc->hibernation = exynos_hibernation_register(exynos_crtc);
-	exynos_crtc->migov = exynos_migov_register(exynos_crtc);
+	exynos_crtc->profiler = exynos_profiler_register(exynos_crtc);
 	exynos_tui_register(&exynos_crtc->base);
 
 	return exynos_crtc;

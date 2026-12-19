@@ -12,6 +12,8 @@
 #include <linux/of.h>
 #include <video/mipi_display.h>
 #include <drm/drm_fourcc.h>
+#include <drm/drm_blend.h>
+
 #include <exynos_drm_partial.h>
 #include <exynos_drm_crtc.h>
 #include <exynos_drm_decon.h>
@@ -19,10 +21,6 @@
 #include <exynos_drm_dsim.h>
 #include <exynos_drm_connector.h>
 #include <dsim_cal.h>
-
-#if IS_ENABLED(CONFIG_DRM_MCD_COMMON)
-#include <mcd_drm_helper.h>
-#endif
 
 #define MIN_WIN_BLOCK_WIDTH	8
 #define MIN_WIN_BLOCK_HEIGHT	2
@@ -386,14 +384,6 @@ void exynos_partial_prepare(struct exynos_partial *partial,
 		exynos_partial_set_full(&crtc_state->mode, partial_r);
 		return;
 	}
-
-#if IS_ENABLED(CONFIG_DRM_MCD_COMMON)
-	/* Code for bypass commit when panel was not connected */
-	if (mcd_drm_check_commit_skip(NULL, __func__)) {
-		exynos_partial_set_full(&crtc_state->mode, partial_r);
-		return;
-	}
-#endif
 
 	if (old_exynos_crtc_state->partial != new_exynos_crtc_state->partial) {
 		if (new_exynos_crtc_state->partial) {
