@@ -206,6 +206,10 @@ ccflags-$(CONFIG_REGULATOR_DEBUG) += -DDEBUG
 # SoC PMIC
 obj-$(CONFIG_DRV_SAMSUNG_PMIC) += pmic_class.o
 obj-$(CONFIG_REGULATOR_S2P) += s2p_regulator.o
+obj-$(CONFIG_REGULATOR_S2MPS25)		+= s2mps25-regulator.o
+s2mps25-regulator-$(CONFIG_REGULATOR_S2MPS25)	+= s2mps25_regulator.o s2mps25_powermeter.o
+obj-$(CONFIG_REGULATOR_S2MPS26)		+= s2mps26-regulator.o
+s2mps26-regulator-$(CONFIG_REGULATOR_S2MPS26)	+= s2mps26_regulator.o s2mps26_powermeter.o
 obj-$(CONFIG_REGULATOR_S2MPS27)	+= s2mps27_regulator.o
 obj-$(CONFIG_REGULATOR_S2MPS28)	+= s2mps28_regulator.o
 obj-$(CONFIG_REGULATOR_S2MPM07) += s2mpm07_regulator.o

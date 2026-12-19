@@ -1684,6 +1684,22 @@ config REGULATOR_S2P
 	help
 	 This driver supports a Samsung PMIC common.
 
+config REGULATOR_S2MPS25
+	tristate "Samsung S2MPS25 voltage regulator for s5e9945"
+	depends on MFD_S2MPS25
+	help
+	  This driver supports a Samsung S2MPS25 voltage output regulator
+	  via SPMI bus. S2MPS25 is comprised of high efficient Buck converters
+	  including Dual-Phase Buck converter, Buck-Boost converter, various LDOs.
+
+config REGULATOR_S2MPS26
+	tristate "Samsung S2MPS26 voltage regulator for s5e9945"
+	depends on MFD_S2MPS26
+	help
+	  This driver supports a Samsung S2MPS26 voltage output regulator
+	  via SPMI bus. S2MPS26 is comprised of high efficient Buck converters
+	  including Dual-Phase Buck converter, Buck-Boost converter, various LDOs.
+
 config REGULATOR_S2MPS27
 	tristate "Samsung S2MPS27 voltage regulator for s5e9945"
 	depends on MFD_S2MPS27
