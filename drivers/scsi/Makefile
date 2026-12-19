@@ -223,7 +223,7 @@ endif
 # *!*!*!*!*!*!*!*!*!*!*!*!*!*!*!*!*!*!*!*!*!*!*!*!*!*!*!*!*!*!*!*!
 
 ifdef CONFIG_UFS_SRPMB
-ccflags-y += -I$(srctree)/drivers/ufs/host/s5e8825
+ccflags-y += -I$(srctree)/drivers/ufs/host/s5e9925
 ccflags-y += -I$(srctree)/drivers/ufs/host
 endif
 
