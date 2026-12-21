@@ -315,5 +315,13 @@ source "drivers/muic/sm/sm5714/Kconfig"
 source "drivers/mfd/sm/sm5714/Kconfig"
 source "drivers/usb/typec/sm/sm5714/Kconfig"
 source "drivers/input/misc/hall/Kconfig"
+source "drivers/battery/charger/max77705_charger/Kconfig"
+source "drivers/battery/core/Kconfig"
+source "drivers/battery/charger/pca9468_charger/Kconfig"
+source "drivers/battery/charger/pca9481_charger/Kconfig"
+source "drivers/battery/charger/pca9482_charger/Kconfig"
+source "drivers/battery/fuelgauge/max77705_fuelgauge/Kconfig"
+source "drivers/battery/common/Kconfig"
+source "drivers/battery/wireless/Kconfig"
 
 endmenu

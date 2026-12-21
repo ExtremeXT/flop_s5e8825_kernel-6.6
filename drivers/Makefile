@@ -261,6 +261,14 @@ obj-y += muic/sm/sm5714/
 obj-y += mfd/sm/sm5714/
 obj-y += usb/typec/sm/sm5714/
 obj-y += input/misc/hall/
+obj-y += battery/charger/max77705_charger/
+obj-y += battery/core/
+obj-y += battery/charger/pca9468_charger/
+obj-y += battery/charger/pca9481_charger/
+obj-y += battery/charger/pca9482_charger/
+obj-y += battery/fuelgauge/max77705_fuelgauge/
+obj-y += battery/common/
+obj-y += battery/wireless/
 
 # Exynos SoC subdirs
 obj-y += soc/samsung/exynos/cpif/
