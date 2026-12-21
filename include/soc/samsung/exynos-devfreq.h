@@ -246,7 +246,6 @@ struct exynos_devfreq_data {
 	u32					last_um_usage_rate;
 
 	struct exynos_pm_domain *pm_domain;
-	struct generic_pm_domain *gpd;
 	unsigned long previous_freq;
 	unsigned long *time_in_state;
 	unsigned long last_stat_updated;

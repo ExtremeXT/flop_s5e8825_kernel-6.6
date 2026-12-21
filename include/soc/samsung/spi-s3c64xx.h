@@ -123,6 +123,7 @@ struct s3c64xx_spi_dma_data {
  */
 struct s3c64xx_spi_driver_data {
 	void __iomem                    *regs;
+	struct clk                      *clk;
 	struct clk                      *src_clk;
 	struct platform_device          *pdev;
 	struct spi_master               *master;

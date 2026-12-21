@@ -208,7 +208,7 @@ struct exynos_sci_dbg_data {
 	void __iomem			*cacheaid_base;
 };
 
-bool get_exynos_sci_llc_debug_mode(void);
+extern bool get_exynos_sci_llc_debug_mode(void);
 
 extern void smc_ppc_enable(unsigned int enable);
 extern void sci_ppc_enable(unsigned int enable);

@@ -14,7 +14,7 @@ static inline int cal_if_init(void)
 	return 0;
 }
 #else
-#include "../../../drivers/soc/samsung/exynos/cal-if/pmucal/include/pmucal_system.h"
+#include <soc/samsung/pmucal/pmucal_system.h>
 
 #define BLKPWR_MAGIC	0xB1380000
 

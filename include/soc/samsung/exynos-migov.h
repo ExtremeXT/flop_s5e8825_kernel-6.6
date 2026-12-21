@@ -17,6 +17,8 @@
 
 #include <dt-bindings/soc/samsung/exynos-migov.h>
 
+#define NUM_OF_PID 20
+
 /* SHOULD SYNC-UP with definition in "dt-bindings/../exynos-migov.h" */
 static char *domain_name[] = {
 	"cl0",
@@ -42,13 +44,6 @@ enum timeinfo {
 	V2FAVG,
 	V2FMAX,
 
-	NRSWAP,
-	NRFRAMEDROP,
-	NRFRAME,
-
-	TARGETFRAMETIME,
-	STC_CONFIG,
-
 	NUM_OF_TIMEINFO,
 };
 
@@ -62,6 +57,7 @@ struct private_fn_gpu {
 	u64 (*get_input_nr_avg_cnt)(void);
 
 	u64 (*get_timeinfo)(enum timeinfo);
+	u16 (*get_pidinfo)(int idx);
 	void (*set_targetframetime)(int);
 	void (*set_targettime_margin)(int);
 	void (*set_util_margin)(int);

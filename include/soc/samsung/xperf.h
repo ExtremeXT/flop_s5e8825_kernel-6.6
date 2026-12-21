@@ -26,4 +26,6 @@ extern void exynos_gmc_register_frame_cnt(void (*fn)(u64 *cnt, ktime_t *time));
 static inline void exynos_gmc_register_frame_cnt(void (*fn)(u64 *cnt, ktime_t *time)) { }
 #endif
 
+extern int xperf_gpu_fn_init(const struct platform_device *pdev, const struct gpu_dvfs_fn* fn);
+
 #endif /* EXYNOS_PERF_H */

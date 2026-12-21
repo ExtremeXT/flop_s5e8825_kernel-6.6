@@ -150,9 +150,6 @@ struct exynos_wow_data {
 	unsigned int nr_ip;
 	bool mode;
 };
-#if IS_ENABLED(CONFIG_EXYNOS_WOW)
+
 extern int exynos_wow_get_data(struct exynos_wow_profile *result);
-#else
-static inline int exynos_wow_get_data(struct exynos_wow_profile *result)	{ return -1; }
-#endif
 #endif	/* __EXYNOS_WOW_H_ */

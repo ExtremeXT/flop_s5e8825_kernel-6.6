@@ -49,4 +49,3 @@ TRACE_EVENT(acme_scale_freq,
 
 /* This part must be outside protection */
 #include <trace/define_trace.h>
-
