@@ -323,5 +323,7 @@ source "drivers/battery/charger/pca9482_charger/Kconfig"
 source "drivers/battery/fuelgauge/max77705_fuelgauge/Kconfig"
 source "drivers/battery/common/Kconfig"
 source "drivers/battery/wireless/Kconfig"
+source "drivers/phy/common/Kconfig"
+source "drivers/phy/ti/tusb2e11/Kconfig"
 
 endmenu

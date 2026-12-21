@@ -46,6 +46,10 @@
 #include <linux/of_gpio.h>
 #endif
 
+#if IS_ENABLED(CONFIG_USB_REPEATER)
+#include <linux/phy/repeater_core.h>
+#endif
+
 #include "phy-exynos-usbdrd.h"
 #include "phy-exynos-eusb.h"
 #include "exynos-usb-blkcon.h"
@@ -1476,8 +1480,8 @@ static void exynos_usbdrd_utmi_exit(struct exynos_usbdrd_phy *phy_drd)
 	exynos_usbdrd_utmi_phy_isol(&phy_drd->phys[0], 1,
 				    phy_drd->phys[0].pmu_mask);
 
-#if IS_ENABLED(CONFIG_PHY_EXYNOS_EUSB_REPEATER)
-	eusb_repeater_power_off();
+#if IS_ENABLED(CONFIG_USB_REPEATER)
+	repeater_enable(false);
 #endif
 }
 
@@ -1579,8 +1583,8 @@ static void exynos_usbdrd_utmi_init(struct exynos_usbdrd_phy *phy_drd)
 #endif
 	pr_info("%s: +++\n", __func__);
 
-#if IS_ENABLED(CONFIG_PHY_EXYNOS_EUSB_REPEATER)
-	eusb_repeater_power_on();
+#if IS_ENABLED(CONFIG_USB_REPEATER)
+	repeater_enable(true);
 #endif
 
 	exynos_usbdrd_utmi_phy_isol(&phy_drd->phys[0], 0,
@@ -1786,7 +1790,7 @@ static void exynos_usbdrd_utmi_tune(struct exynos_usbdrd_phy *phy_drd,
 		}
 	}
 	/* HW setting isn't needed because it's done in phy_enable */
-	/* phy_exynos_eusb_tune(&phy_drd->usbphy_info); */
+	// phy_exynos_eusb_tune(&phy_drd->usbphy_info);
 }
 
 int exynos_usbdrd_phy_tune(struct phy *phy, int phy_state)

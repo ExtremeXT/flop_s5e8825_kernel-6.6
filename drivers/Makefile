@@ -269,6 +269,8 @@ obj-y += battery/charger/pca9482_charger/
 obj-y += battery/fuelgauge/max77705_fuelgauge/
 obj-y += battery/common/
 obj-y += battery/wireless/
+obj-y += phy/common/
+obj-y += phy/ti/tusb2e11/
 
 # Exynos SoC subdirs
 obj-y += soc/samsung/exynos/cpif/
