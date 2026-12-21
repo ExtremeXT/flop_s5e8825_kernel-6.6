@@ -24,11 +24,8 @@
 #include <linux/ifconn/ifconn_notifier.h>
 #endif
 
-#if defined(CONFIG_PHY_SAMSUNG_USB_CAL)
-#include "../../../../../../drivers/phy/samsung/phy-samsung-usb-cal.h"
-#include "../../../../../../drivers/phy/samsung/phy-exynos-usbdp.h"
-#include <linux/usb/otg-fsm.h>
-#include "../../../../../../drivers/usb/dwc3/dwc3-exynos.h"
+#if IS_ENABLED(CONFIG_USB_DWC3_EXYNOS_MODULE)
+#include "../../usb/dwc3/exynos-otg.h"
 #endif
 
 #include <linux/soc/samsung/exynos-soc.h>
@@ -580,5 +577,6 @@ void dp_reg_set_hdr_infoframe(struct infoframe hdr_infofrmae, u32 en);
 
 /* External API, It can be used by driver layer and CAL */
 extern int exynos_usbdrd_inform_dp_use(int use, int lane_cnt);
+extern int dwc3_exynos_otg_is_usb_ready(void);
 
 #endif /* __SAMSUNG_DP_CAL_H__ */

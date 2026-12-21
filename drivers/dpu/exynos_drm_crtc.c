@@ -34,7 +34,7 @@
 #include <exynos_drm_drv.h>
 #include <exynos_drm_plane.h>
 #include <exynos_drm_tui.h>
-#include <exynos_drm_migov.h>
+#include <exynos_drm_profiler.h>
 #include <exynos_drm_format.h>
 #include <exynos_drm_hibernation.h>
 #include <exynos_drm_partial.h>
@@ -304,8 +304,8 @@ static void exynos_drm_crtc_destroy(struct drm_crtc *crtc)
 {
 	struct exynos_drm_crtc *exynos_crtc = to_exynos_crtc(crtc);
 
-	if (exynos_crtc->migov)
-		kfree(exynos_crtc->migov);
+	if (exynos_crtc->profiler)
+		kfree(exynos_crtc->profiler);
 
 	exynos_hibernation_destroy(exynos_crtc->hibernation);
 
@@ -471,12 +471,12 @@ static int exynos_drm_crtc_set_property(struct drm_crtc *crtc,
 	return ret;
 }
 
-#define NEXT_ADJ_VBLANK_OFFSET	2
+#define NEXT_ADJ_VBLANK_OFFSET	1
 static int get_next_adjusted_vblank_timestamp(struct drm_crtc *crtc, uint64_t *val)
 {
 	struct drm_vblank_crtc *vblank;
 	struct exynos_drm_crtc *exynos_crtc = to_exynos_crtc(crtc);
-	int count = 0;
+	int count = NEXT_ADJ_VBLANK_OFFSET;
 	ktime_t timestamp, cur_time, diff;
 #if IS_ENABLED(CONFIG_DRM_MCD_COMMON)
 	s64 elapsed_time;
@@ -500,8 +500,7 @@ static int get_next_adjusted_vblank_timestamp(struct drm_crtc *crtc, uint64_t *v
 #endif
 
 	vblank = &crtc->dev->vblank[drm_crtc_index(crtc)];
-	timestamp = vblank->time + (count + NEXT_ADJ_VBLANK_OFFSET) *
-		vblank->framedur_ns;
+	timestamp = vblank->time + count * vblank->framedur_ns;
 	cur_time = ktime_get();
 	if (cur_time > timestamp) {
 		diff = cur_time - timestamp;
@@ -1212,7 +1211,7 @@ struct exynos_drm_crtc *exynos_drm_crtc_create(struct drm_device *drm_dev,
 	sched_setscheduler_nocheck(exynos_crtc->thread, SCHED_FIFO, &param);
 
 	exynos_crtc->hibernation = exynos_hibernation_register(exynos_crtc);
-	exynos_crtc->migov = exynos_migov_register(exynos_crtc);
+	exynos_crtc->profiler = exynos_profiler_register(exynos_crtc);
 	exynos_tui_register(&exynos_crtc->base);
 
 	return exynos_crtc;

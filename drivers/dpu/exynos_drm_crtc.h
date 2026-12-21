@@ -243,7 +243,7 @@ struct exynos_drm_crtc {
 	struct exynos_hibernation	*hibernation;
 	struct task_struct		*thread;
 	struct kthread_worker		worker;
-	struct exynos_migov 		*migov;
+	struct exynos_profiler 		*profiler;
 	struct exynos_partial 		*partial;
 	struct dpu_bts			*bts;
 	struct dpu_freq_hop_ops *freq_hop;

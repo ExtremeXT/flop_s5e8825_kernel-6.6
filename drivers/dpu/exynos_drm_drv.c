@@ -33,7 +33,7 @@
 #include <exynos_drm_gem.h>
 #include <exynos_drm_writeback.h>
 #include <exynos_display_common.h>
-#include <exynos_drm_migov.h>
+#include <exynos_drm_profiler.h>
 #include <exynos_drm_freq_hop.h>
 #include <exynos_drm_partial.h>
 #include <exynos_drm_tui.h>
@@ -555,8 +555,8 @@ static void commit_tail(struct drm_atomic_state *old_state)
 	for_each_crtc_in_state(old_state, crtc, i) {
 		const struct exynos_drm_crtc *exynos_crtc = to_exynos_crtc(crtc);
 
-		if (exynos_crtc->migov)
-			exynos_migov_update_ems_fence_cnt(exynos_crtc->migov);
+		if (exynos_crtc->profiler)
+			exynos_profiler_update_ems_fence_cnt(exynos_crtc->profiler);
 
 		recovery = check_recovery_state(crtc);
 	}

@@ -59,6 +59,7 @@ config DRM_SAMSUNG_WB
 config DRM_SAMSUNG_DP
 	bool "DP on Exynos"
 	depends on DRM_SAMSUNG_DECON
+	select DRM_DISPLAY_HDMI_HELPER
 	default n
 	help
 	  This enables support for Exynos DisplayPort device. It will encode
