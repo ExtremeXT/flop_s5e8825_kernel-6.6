@@ -40,3 +40,6 @@ obj-$(CONFIG_EXYNOS_PPMPU_FAIL_DETECTOR) += exynos-ppmpu.o
 
 # hdcp
 obj-$(CONFIG_EXYNOS_HDCP2)  += exynos-hdcp/
+
+# profiler
+obj-y += profiler/
