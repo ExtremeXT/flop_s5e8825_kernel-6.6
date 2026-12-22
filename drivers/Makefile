@@ -275,6 +275,7 @@ obj-y += mfd/maxim/max77705/
 obj-y += usb/typec/maxim/
 obj-y += input/sec_input/stm/
 obj-y += input/sec_input/synaptics/
+obj-y += irqchip/exynos/
 
 # Exynos SoC subdirs
 obj-y += soc/samsung/exynos/cpif/

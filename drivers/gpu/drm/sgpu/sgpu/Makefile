@@ -29,8 +29,8 @@ ccflags-y := -I$(FULL_SGPU_PATH)/include/asic_reg \
 	-I$(FULL_SGPU_PATH)/include \
 	-I$(FULL_SGPU_PATH)/sgpu\
 	-I$(FULL_SGPU_PATH)/pm/inc \
-	-I$(KERNEL_SRC)/drivers/devfreq \
-	-I$(KERNEL_SRC)/drivers/gpu/drm/amd/display/dc
+	-I$(srctree)/drivers/devfreq \
+	-I$(srctree)/drivers/gpu/drm/amd/display/dc
 
 
 ifneq ($(CONFIG_GPU_THERMAL), )

@@ -354,4 +354,19 @@ static inline struct power_supply *get_power_supply_by_name(char *name)
 })
 #endif
 
+
+#define sb_of_gpio_named_count(np, dt_name) \
+({ \
+	int ret = 0; \
+	ret = of_count_phandle_with_args(np, dt_name, "#gpio-cells"); \
+	ret;\
+})
+
+#define sb_of_get_named_gpio_flags(np, dt_name) \
+({ \
+	int ret = 0; \
+	ret = of_get_named_gpio(np, dt_name, 0); \
+	ret;\
+})
+
 #endif /* __SEC_BATTERY_COMMON_H */

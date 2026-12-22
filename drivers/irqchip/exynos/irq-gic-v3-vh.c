@@ -17,7 +17,7 @@
 
 
 #include <trace/hooks/gic.h>
-#include "irq-gic-common.h"
+#include "../irq-gic-common.h"
 
 #define GICD_ICLAR			0xE000
 

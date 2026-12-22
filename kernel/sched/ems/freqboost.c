@@ -16,8 +16,8 @@
 
 #include <trace/events/ems.h>
 #include <trace/events/ems_debug.h>
-#include <kernel/cgroup/cgroup-internal.h>
-#include <kernel/sched/sched.h>
+#include "../kernel/cgroup/cgroup-internal.h"
+#include "../kernel/sched/sched.h"
 
 /******************************************************************************
  * data structure and API                                                     *

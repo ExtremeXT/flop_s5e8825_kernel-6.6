@@ -2816,7 +2816,7 @@ static int max77705_fuelgauge_parse_dt(struct max77705_fuelgauge_data *fuelgauge
 			pr_err("%s: error reading fullsocthr_2nd %d\n", __func__, ret);
 #endif
 
-		pdata->bat_gpio_cnt = of_gpio_named_count(np, "fuelgauge,bat_id_gpio");
+		pdata->bat_gpio_cnt = sb_of_gpio_named_count(np, "fuelgauge,bat_id_gpio");
 		/* not run if gpio gpio cnt is less than 1 */
 		if (pdata->bat_gpio_cnt > 0) {
 			pr_info("%s: Has %d bat_id_gpios\n", __func__, pdata->bat_gpio_cnt);
@@ -2844,7 +2844,7 @@ static int max77705_fuelgauge_parse_dt(struct max77705_fuelgauge_data *fuelgauge
 		pr_info("%s: battery_id(batt_id:%d) = %d\n", __func__, fuelgauge->battery_data->battery_id, battery_id);
 
 #if IS_ENABLED(CONFIG_DUAL_BATTERY)
-		pdata->sub_bat_gpio_cnt = of_gpio_named_count(np, "fuelgauge,sub_bat_id_gpio");
+		pdata->sub_bat_gpio_cnt = sb_of_gpio_named_count(np, "fuelgauge,sub_bat_id_gpio");
 		/* not run if gpio gpio cnt is less than 1 */
 		if (pdata->sub_bat_gpio_cnt > 0) {
 			pr_info("%s: Has %d sub_bat_id_gpios\n", __func__, pdata->sub_bat_gpio_cnt);

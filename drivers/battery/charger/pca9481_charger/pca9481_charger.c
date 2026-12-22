@@ -5953,8 +5953,7 @@ static int pca9481_create_debugfs_entries(struct pca9481_charger *chip)
 	return rc;
 }
 
-static int pca9481_probe(struct i2c_client *client,
-			const struct i2c_device_id *id)
+static int pca9481_probe(struct i2c_client *client)
 {
 	struct power_supply_config mains_cfg = {};
 	struct pca9481_platform_data *pdata;
@@ -6097,7 +6096,7 @@ error:
 	return ret;
 }
 
-static int pca9481_remove(struct i2c_client *client)
+static void pca9481_remove(struct i2c_client *client)
 {
 	struct pca9481_charger *pca9481_chg = i2c_get_clientdata(client);
 
@@ -6118,7 +6117,6 @@ static int pca9481_remove(struct i2c_client *client)
 	power_supply_unregister(pca9481_chg->mains);
 
 	debugfs_remove(pca9481_chg->debug_root);
-	return 0;
 }
 
 static void pca9481_shutdown(struct i2c_client *client)

@@ -16,7 +16,7 @@
 
 #include <linux/ems.h>
 
-#include <kernel/sched/sched.h>
+#include "../kernel/sched/sched.h"
 #include <linux/platform_device.h>
 
 enum task_cgroup {

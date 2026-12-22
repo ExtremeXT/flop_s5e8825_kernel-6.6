@@ -259,8 +259,7 @@ static struct tusb2e11_pdata *tusb2e11_parse_dt(struct device *dev)
 	return pdata;
 }
 
-static int tusb2e11_probe(struct i2c_client *client,
-				const struct i2c_device_id *id)
+static int tusb2e11_probe(struct i2c_client *client)
 {
 	struct tusb2e11_ddata *ddata;
 	struct tusb2e11_pdata *pdata;
@@ -325,14 +324,13 @@ static void tusb2e11_shutdown(struct i2c_client *client)
 	repeater_core_unregister();
 }
 
-static int tusb2e11_remove(struct i2c_client *client)
+static void tusb2e11_remove(struct i2c_client *client)
 {
 	struct tusb2e11_ddata *ddata = i2c_get_clientdata(client);
 
 	repeater_core_unregister();
 
 	mutex_destroy(&ddata->i2c_mutex);
-	return 0;
 }
 
 #if IS_ENABLED(CONFIG_PM)
