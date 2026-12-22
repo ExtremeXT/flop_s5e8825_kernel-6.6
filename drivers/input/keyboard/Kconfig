@@ -819,6 +819,11 @@ config KEYBOARD_S2P
         tristate "Samsung Electronics Key Controller for S.LSI Power Product"
 	depends on I2C
 
+config KEYBOARD_S2MPS25
+	tristate "Samsung Electronics S2MPS25 Powerkey/Vol-down Controller"
+	depends on I2C
+	depends on MFD_S2MPS25
+
 config KEYBOARD_S2MPS27
 	tristate "Samsung Electronics S2MPS27 Powerkey/Vol-down Controller"
 	depends on I2C

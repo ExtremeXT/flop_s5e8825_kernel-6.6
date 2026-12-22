@@ -78,6 +78,7 @@ obj-$(CONFIG_KEYBOARD_XTKBD)		+= xtkbd.o
 #
 
 obj-$(CONFIG_KEYBOARD_S2P)              += s2p_key.o
+obj-$(CONFIG_KEYBOARD_S2MPS25)          += s2mps25-key.o
 obj-$(CONFIG_KEYBOARD_S2MPS27)          += s2mps27_key.o
 obj-$(CONFIG_KEYBOARD_S2SE910)          += s2se910_key.o
 obj-$(CONFIG_KEYBOARD_S2MPU15)          += s2mpu15_key.o
