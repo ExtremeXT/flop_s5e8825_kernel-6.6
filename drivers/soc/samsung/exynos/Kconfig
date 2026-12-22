@@ -274,6 +274,11 @@ config EXYNOS_UFCC
 	help
 	  Control Frequency & C-state by user
 
+config EXYNOS_SCI
+	tristate "EXYNOS SCI interface driver support"
+	help
+	  Enable exynos sci interface driver support
+
 config EXYNOS_PPMPU_FAIL_DETECTOR
 	tristate "Exynos PPMPU Fail Detector"
 	default m
