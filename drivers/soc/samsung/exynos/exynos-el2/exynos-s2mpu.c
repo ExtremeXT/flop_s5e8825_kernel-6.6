@@ -29,6 +29,7 @@
 
 #include <soc/samsung/exynos/exynos-hvc.h>
 #include <soc/samsung/exynos/exynos-s2mpu.h>
+
 #include <soc/samsung/exynos-smc.h>
 #if IS_ENABLED(CONFIG_DEBUG_SNAPSHOT)
 #include <soc/samsung/exynos/debug-snapshot.h>
@@ -86,8 +87,8 @@ unsigned long exynos_s2mpu_notifier_call_register(struct s2mpu_notifier_block *s
 	}
 
 	if (subsys_idx >= subsystem_num) {
-		pr_err("%s: %s is invalid subsystem name or not suported subsystem\n",
-				__func__, snb->subsystem);
+		pr_info("%s: %s not managed by this SoC\n", __func__,
+				snb->subsystem);
 		return ERROR_DO_NOT_SUPPORT_SUBSYSTEM;
 	}
 
@@ -243,7 +244,7 @@ static irqreturn_t exynos_s2mpu_irq_handler_thread(int irq, void *dev_id)
 					subsystem_list[fault_subsys_idx]);
 		}
 
-		pr_auto(ASL4, "  - Fault Address\t\t: %#lx\n",
+		pr_auto(ASL4, "  - Fault Address\t: %#lx\n",
 				addr_high ?
 				(addr_high << 32) | addr_low :
 				addr_low);
@@ -262,22 +263,22 @@ static irqreturn_t exynos_s2mpu_irq_handler_thread(int irq, void *dev_id)
 		}
 
 		if (fault_type == FAULT_TYPE_MPTW_ACCESS_FAULT) {
-			pr_auto(ASL4, "  - Fault Type\t\t\t: %s\n",
+			pr_auto(ASL4, "  - Fault Type\t\t: %s\n",
 					"Memory protection table walk access fault");
 		} else if (fault_type == FAULT_TYPE_AP_FAULT) {
-			pr_auto(ASL4, "  - Fault Type\t\t\t: %s\n",
+			pr_auto(ASL4, "  - Fault Type\t\t: %s\n",
 					"Access Permission fault");
 		} else if (fault_type == FAULT_TYPE_CONTEXT_FAULT) {
-			pr_auto(ASL4, "  - Fault Type\t\t\t: %s\n",
+			pr_auto(ASL4, "  - Fault Type\t\t: %s\n",
 					"Context fault");
 		} else {
-			pr_auto(ASL4, "  - Fault Type\t\t\t: %s, Num[%#x]\n",
+			pr_auto(ASL4, "  - Fault Type\t\t: %s, Num[%#x]\n",
 					"Anonymous type", fault_type);
 		}
 
 		pr_auto(ASL4, "  - Fault Direction\t: %s\n",
 				fault_rw ? "WRITE" : "READ");
-		pr_auto(ASL4, "  - Fault VID\t\t\t: %d\n", fault_vid);
+		pr_auto(ASL4, "  - Fault VID\t\t: %d\n", fault_vid);
 		pr_auto(ASL4, "  - Fault RW Length\t: %#x\n", len);
 		pr_auto(ASL4, "  - Fault AxID\t\t: %#x\n", axid);
 		pr_auto(ASL4, "  - Fault Context\t: CONTEXT%d_VID[%d] / %s\n",
@@ -380,7 +381,7 @@ unsigned long exynos_s2mpu_set_stage2_ap(const char *subsystem,
 }
 EXPORT_SYMBOL(exynos_s2mpu_set_stage2_ap);
 
-unsigned long exynos_s2mpu_set_blacklist(const char *subsystem,
+unsigned long exynos_s2mpu_set_blocklist(const char *subsystem,
 					 unsigned long base,
 					 unsigned long size)
 {
@@ -404,29 +405,29 @@ unsigned long exynos_s2mpu_set_blacklist(const char *subsystem,
 		return ERROR_DO_NOT_SUPPORT_SUBSYSTEM;
 	}
 
-	return exynos_hvc(HVC_FID_SET_S2MPU_BLACKLIST,
+	return exynos_hvc(HVC_FID_SET_S2MPU_BLOCKLIST,
 			  subsys_idx, base, size, 0);
 }
-EXPORT_SYMBOL(exynos_s2mpu_set_blacklist);
+EXPORT_SYMBOL(exynos_s2mpu_set_blocklist);
 
-unsigned long exynos_s2mpu_set_all_blacklist(unsigned long base,
+unsigned long exynos_s2mpu_set_all_blocklist(unsigned long base,
 					     unsigned long size)
 {
 	unsigned long ret = 0;
 
-	ret = exynos_hvc(HVC_FID_SET_ALL_S2MPU_BLACKLIST,
+	ret = exynos_hvc(HVC_FID_SET_ALL_S2MPU_BLOCKLIST,
 			 base, size, 0, 0);
 	if (ret) {
-		pr_err("%s: [ERROR] base[%#lx], size[%#lx]\n",
+		pr_err("%s: [ERROR] base[%lx], size[%lx]\n",
 				__func__, base, size);
 		return ret;
 	}
 
-	pr_info("%s: Set s2mpu blacklist done for test\n", __func__);
+	pr_info("%s: Set s2mpu blocklist done for test\n", __func__);
 
 	return ret;
 }
-EXPORT_SYMBOL(exynos_s2mpu_set_all_blacklist);
+EXPORT_SYMBOL(exynos_s2mpu_set_all_blocklist);
 
 #if IS_ENABLED(CONFIG_EXYNOS_PM_QOS)
 static void s2mpu_update_pm_qos_sss(bool update)
@@ -532,16 +533,16 @@ unsigned long exynos_s2mpu_verify_subsystem_fw(const char *subsystem,
 	if (ret) {
 		pr_err("%s: %s FW[%d] verification is failed (%#lx)\n",
 				__func__, subsystem, fw_id, ret);
-		return ret;
+	} else {
+		pr_info("%s: %s FW[%d] is verified!\n",
+				__func__, subsystem, fw_id);
 	}
 
 #if IS_ENABLED(CONFIG_EXYNOS_PM_QOS)
 	s2mpu_update_pm_qos_sss(PM_QOS_SSS_RELEASE);
 #endif
 
-	pr_info("%s: %s FW[%d] is verified!\n", __func__, subsystem, fw_id);
-
-	return 0;
+	return ret;
 }
 EXPORT_SYMBOL(exynos_s2mpu_verify_subsystem_fw);
 
@@ -611,7 +612,7 @@ EXPORT_SYMBOL(exynos_s2mpu_request_fw_stage2_ap);
  * This function must be called in case that only sub-system FW is verified.
  */
 unsigned long exynos_s2mpu_release_fw_stage2_ap(const char *subsystem,
-						uint32_t fw_id)
+						unsigned int fw_id)
 {
 	unsigned int idx;
 	unsigned long ret = 0;
@@ -749,7 +750,7 @@ static ssize_t exynos_s2mpu_enable_test(struct device *dev,
 		if (!(ret & ((unsigned long)0x1 << idx))) {
 			s2mpu_success[idx] = 0;
 			dev_err(dev,
-				"s2mpu(%lu) is not enable\n",
+				"s2mpu(%ld) is not enable\n",
 				idx);
 		} else {
 			s2mpu_success[idx] = 1;
@@ -765,7 +766,7 @@ static DEVICE_ATTR(exynos_s2mpu_enable, 0644,
 		   exynos_s2mpu_enable_check,
 		   exynos_s2mpu_enable_test);
 
-static void __init get_s2mpu_pd_bitmap(void)
+static void get_s2mpu_pd_bitmap(void)
 {
 	unsigned long bitmap;
 
@@ -783,9 +784,81 @@ static int exynos_s2mpu_probe(struct platform_device *pdev)
 {
 	struct s2mpu_info_data *data;
 	int i, ret = 0;
+	unsigned long hvc_ret = 0;
 #if IS_ENABLED(CONFIG_EXYNOS_PM_QOS)
 	const char *domain_name;
 #endif
+	struct device *dev = &pdev->dev;
+	struct device_node *np = dev->of_node;
+	struct reserved_mem *rmem;
+	struct device_node *rmem_np;
+
+	rmem_np = of_parse_phandle(np, "memory_region", 0);
+	if (!rmem_np) {
+		pr_err("%s: failed to acquire memory region phandle\n", __func__);
+		return -ENOENT;
+	}
+
+	rmem = of_reserved_mem_lookup(rmem_np);
+	if (!rmem) {
+		pr_err("%s: fail to acquire memory region\n", __func__);
+		return -EADDRNOTAVAIL;
+	}
+
+	pr_err("%s: Reserved memory for S2MPU table: addr=%llx, size=%llx\n",
+			__func__, rmem->base, rmem->size);
+
+	ret = of_property_read_u32(np, "subsystem-num", &subsystem_num);
+	if (ret) {
+		pr_err("%s: Fail to get S2MPU subsystem number from device tree\n",
+			__func__);
+		return ret;
+	}
+
+	pr_info("%s: S2MPU sub-system number : %d\n", __func__, subsystem_num);
+
+	ret = of_property_read_string_array(np, "subsystem-names",
+					    subsystem_list,
+					    subsystem_num);
+	if (ret < 0) {
+		pr_err("%s: Fail to get S2MPU subsystem list from device tree\n",
+			__func__);
+		return ret;
+	}
+
+	ret = of_property_read_u32(np, "instance-num", &s2mpu_num);
+	if (ret) {
+		pr_err("%s: Fail to get S2MPU instance number from device tree\n",
+			__func__);
+		return ret;
+	}
+
+	pr_info("%s: S2MPU instance number : %d\n", __func__, s2mpu_num);
+
+	ret = of_property_read_string_array(np, "instance-names",
+					    s2mpu_list,
+					    s2mpu_num);
+	if (ret < 0) {
+		pr_err("%s: Fail to get S2MPU instance list from device tree\n",
+			__func__);
+		return ret;
+	}
+
+	/* Set kernel_RO_region to all s2mpu blacklist */
+	hvc_ret = exynos_hvc(HVC_FID_BAN_KERNEL_RO_REGION, 0, 0, 0, 0);
+
+	if (hvc_ret != 0)
+		pr_info("%s: S2MPU blacklist set fail, hvc_ret[%lx]\n",
+				__func__, hvc_ret);
+	else
+		pr_info("%s: Set kernel RO region to all s2mpu blacklist done\n",
+				__func__);
+
+	get_s2mpu_pd_bitmap();
+
+	pr_info("%s: S2MPU PD bitmap - %lx\n", __func__, s2mpu_pd_bitmap);
+	pr_info("%s: Making S2MPU list is done\n", __func__);
+
 
 	spin_lock_init(&s2mpu_lock);
 
@@ -820,6 +893,34 @@ static int exynos_s2mpu_probe(struct platform_device *pdev)
 	dev_dbg(data->dev,
 		"PA of s2mpu_fault_info : %llx\n",
 		data->fault_info_pa);
+
+	ret = exynos_hvc(HVC_CMD_INIT_S2MPUFD,
+			data->fault_info_pa,
+			data->instance_num,
+			sizeof(struct s2mpu_fault_info),
+			0);
+	if (ret) {
+		switch (ret) {
+		case S2MPUFD_ERROR_INVALID_CH_NUM:
+			dev_err(data->dev,
+				"S2MPU instance number(%d) defined in DT is invalid\n",
+				data->instance_num);
+			break;
+		case S2MPUFD_ERROR_INVALID_FAULT_INFO_SIZE:
+			dev_err(data->dev,
+				"The size of struct s2mpu_fault_info(%#lx) is invalid\n",
+				sizeof(struct s2mpu_fault_info));
+			break;
+		default:
+			dev_err(data->dev,
+				"Unknown error from HVC - ret[%#x]\n",
+				ret);
+			break;
+		}
+
+		ret = -EINVAL;
+		goto out;
+	}
 
 	ret = of_property_read_u32(data->dev->of_node,
 				   "irqcnt",
@@ -864,39 +965,10 @@ static int exynos_s2mpu_probe(struct platform_device *pdev)
 		}
 	}
 
-	ret = exynos_hvc(HVC_CMD_INIT_S2MPUFD,
-			data->fault_info_pa,
-			data->instance_num,
-			sizeof(struct s2mpu_fault_info),
-			0);
-	if (ret) {
-		switch (ret) {
-		case S2MPUFD_ERROR_INVALID_CH_NUM:
-			dev_err(data->dev,
-				"S2MPU instance number(%d) defined in DT is invalid\n",
-				data->instance_num);
-			break;
-		case S2MPUFD_ERROR_INVALID_FAULT_INFO_SIZE:
-			dev_err(data->dev,
-				"The size of struct s2mpu_fault_info(%#lx) is invalid\n",
-				sizeof(struct s2mpu_fault_info));
-			break;
-		default:
-			dev_err(data->dev,
-				"Unknown error from HVC - ret[%#x]\n",
-				ret);
-			break;
-		}
-
-		ret = -EINVAL;
-		goto out;
-	}
-
 	/* S2MPU Notifier */
-	data->noti_info = devm_kzalloc(data->dev,
-				       sizeof(struct s2mpu_notifier_info) *
-				       subsystem_num,
-				       GFP_KERNEL);
+	data->noti_info = kzalloc(sizeof(struct s2mpu_notifier_info) *
+				  subsystem_num,
+				  GFP_KERNEL);
 	if (!data->noti_info) {
 		dev_err(data->dev,
 			"Fail to allocate memory(s2mpu_notifier_info)\n");
@@ -904,10 +976,9 @@ static int exynos_s2mpu_probe(struct platform_device *pdev)
 		goto out;
 	}
 
-	data->notifier_flag = devm_kzalloc(data->dev,
-					   sizeof(unsigned int) *
-					   subsystem_num,
-					   GFP_KERNEL);
+	data->notifier_flag = kzalloc(sizeof(unsigned int) *
+				      subsystem_num,
+				      GFP_KERNEL);
 	if (!data->notifier_flag) {
 		dev_err(data->dev,
 			"Fail to allocate memory(s2mpu_notifier_flag)\n");
@@ -997,6 +1068,9 @@ static int exynos_s2mpu_remove(struct platform_device *pdev)
 	for (i = 0; i < data->instance_num; i++)
 		data->irq[i] = 0;
 
+	kfree(data->noti_info);
+	kfree(data->notifier_flag);
+	kfree(data->fault_info);
 	data->instance_num = 0;
 	data->irqcnt = 0;
 
@@ -1027,79 +1101,6 @@ MODULE_DEVICE_TABLE(of, exynos_s2mpu_of_match_table);
 
 static int __init exynos_s2mpu_init(void)
 {
-	struct device_node *np = NULL;
-	int ret = 0;
-	struct reserved_mem *rmem;
-	struct device_node *rmem_np;
-	unsigned long hvc_ret = 0;
-
-	np = of_find_compatible_node(NULL, NULL, "samsung,exynos-s2mpu");
-	if (np == NULL) {
-		pr_err("%s: Do not support S2MPU\n", __func__);
-		return -ENODEV;
-	}
-
-	rmem_np = of_parse_phandle(np, "memory_region", 0);
-	rmem = of_reserved_mem_lookup(rmem_np);
-	if (!rmem) {
-		pr_err("%s: fail to acquire memory region\n", __func__);
-		return -EADDRNOTAVAIL;
-	}
-
-	pr_err("%s: Reserved memory for S2MPU table: addr=%llx, size=%llx\n",
-			__func__, rmem->base, rmem->size);
-
-	ret = of_property_read_u32(np, "subsystem-num", &subsystem_num);
-	if (ret) {
-		pr_err("%s: Fail to get S2MPU subsystem number from device tree\n",
-			__func__);
-		return ret;
-	}
-
-	pr_info("%s: S2MPU sub-system number : %d\n", __func__, subsystem_num);
-
-	ret = of_property_read_string_array(np, "subsystem-names",
-					    subsystem_list,
-					    subsystem_num);
-	if (ret < 0) {
-		pr_err("%s: Fail to get S2MPU subsystem list from device tree\n",
-			__func__);
-		return ret;
-	}
-
-	ret = of_property_read_u32(np, "instance-num", &s2mpu_num);
-	if (ret) {
-		pr_err("%s: Fail to get S2MPU instance number from device tree\n",
-			__func__);
-		return ret;
-	}
-
-	pr_info("%s: S2MPU instance number : %d\n", __func__, s2mpu_num);
-
-	ret = of_property_read_string_array(np, "instance-names",
-					    s2mpu_list,
-					    s2mpu_num);
-	if (ret < 0) {
-		pr_err("%s: Fail to get S2MPU instance list from device tree\n",
-			__func__);
-		return ret;
-	}
-
-	/* Set kernel_RO_region to all s2mpu blacklist */
-	hvc_ret = exynos_hvc(HVC_FID_BAN_KERNEL_RO_REGION, 0, 0, 0, 0);
-
-	if (hvc_ret != 0)
-		pr_info("%s: S2MPU blacklist set fail, hvc_ret[%lu]\n",
-				__func__, hvc_ret);
-	else
-		pr_info("%s: Set kernel RO region to all s2mpu blacklist done\n",
-				__func__);
-
-	get_s2mpu_pd_bitmap();
-
-	pr_info("%s: S2MPU PD bitmap - %lx\n", __func__, s2mpu_pd_bitmap);
-	pr_info("%s: Making S2MPU list is done\n", __func__);
-
 	return platform_driver_register(&exynos_s2mpu_driver);
 }
 

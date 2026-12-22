@@ -217,7 +217,7 @@ static ssize_t exynos_stage2_enable_test(struct device *dev,
 		if (!ret) {
 			stage2_success = 0;
 			dev_err(dev,
-				"%lu core Stage2 mapping is not enable\n",
+				"%lx core Stage2 mapping is not enable\n",
 				i);
 			return -EINVAL;
 		}
@@ -251,12 +251,13 @@ static ssize_t exynos_el2_log_print(struct device *dev,
 		dev_err(dev,
 			"Fail to get EL2 log buf, ret[%lx]\n",
 			ret_64);
-		return -EINVAL;
+		ret = -EINVAL;
+		goto out;
 	}
 
 	buf_tmp[PAGE_SIZE - 1] = 0;
 	ret = snprintf(buf, PAGE_SIZE, "%s", buf_tmp);
-
+out:
 	kfree(buf_tmp);
 
 	return ret;
@@ -466,7 +467,7 @@ static int __init exynos_el2_crash_info_init(void)
 		if (buf != NULL) {
 			el2_crash_buf = buf;
 			buf_pa = virt_to_phys(buf);
-			pr_info("%s: Allocate EL2 crash buffer VA[%#lx]/IPA[%#lx] len[%#zx]\n",
+			pr_info("%s: Allocate EL2 crash buffer VA[%#lx]/IPA[%#lx] len[%#lx]\n",
 					__func__, (unsigned long)el2_crash_buf, buf_pa, len);
 
 			break;
