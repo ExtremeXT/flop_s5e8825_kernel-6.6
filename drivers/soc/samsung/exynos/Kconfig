@@ -4,6 +4,12 @@ config SOC_S5E8825
 	help
 	  Support Samsung SOC S5E8825.
 
+config SOC_S5E9925
+	bool "Samsung S5E9925"
+	select ARCH_EXYNOS
+	help
+	  Support Samsung SOC S5E9925.
+
 # SPDX-License-Identifier: GPL-2.0-only
 #
 # Samsung SoC drivers
