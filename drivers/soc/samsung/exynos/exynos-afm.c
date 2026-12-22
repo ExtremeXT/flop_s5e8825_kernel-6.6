@@ -990,11 +990,21 @@ static int exynos_afm_suspend(struct device *dev)
 static int exynos_afm_resume(struct device *dev)
 {
 	struct afm_domain *afm_dom;
+	bool afm_dom_found = false;
 
-	list_for_each_entry(afm_dom, &afm_data->afm_domain_list, list){
-		irq_set_affinity_hint(afm_dom->irq, &afm_dom->interrupt_affinity);
-		control_afm_interrupt(afm_dom, SWI_ENABLE);
-	}
+	if (ocp_reactor_disabled)
+		return 0;
+
+	list_for_each_entry(afm_dom, &afm_data->afm_domain_list, list)
+		if (cpumask_test_cpu(BOOT_CPU, &afm_dom->cpus)) {
+			afm_dom_found = true;
+			break;
+		}
+	if (!afm_dom_found)
+		return 0;
+
+	irq_set_affinity_hint(afm_dom->irq, &afm_dom->interrupt_affinity);
+	control_afm_interrupt(afm_dom, SWI_ENABLE);
 
 	return 0;
 }
