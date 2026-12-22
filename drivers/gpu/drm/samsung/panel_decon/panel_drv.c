@@ -27,6 +27,7 @@
 #include <linux/of_address.h>
 #include <linux/of_platform.h>
 #include <linux/ctype.h>
+#include <linux/pinctrl/consumer.h>
 #include <video/mipi_display.h>
 #include "panel_kunit.h"
 #include "kernel/irq/internals.h"
@@ -2316,7 +2317,7 @@ __visible_for_testing int panel_create_lcd_class(void)
 		return 0;
 	}
 
-	lcd_class = class_create(THIS_MODULE, "lcd");
+	lcd_class = class_create("lcd");
 	if (IS_ERR_OR_NULL(lcd_class)) {
 		panel_err("failed to create lcd class\n");
 		return -EINVAL;

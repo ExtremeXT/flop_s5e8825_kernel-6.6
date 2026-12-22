@@ -19,6 +19,7 @@
 #include <linux/lcd.h>
 #include <linux/fb.h>
 #include <linux/pm_runtime.h>
+#include <linux/pinctrl/consumer.h>
 #include "panel_kunit.h"
 #include "panel_drv.h"
 #include "mdnie.h"
@@ -1648,7 +1649,7 @@ __visible_for_testing int mdnie_create_class(struct mdnie_info *mdnie)
 	if (!mdnie)
 		return -EINVAL;
 
-	mdnie->class = class_create(THIS_MODULE, mdnie_get_name(mdnie));
+	mdnie->class = class_create(mdnie_get_name(mdnie));
 	if (IS_ERR_OR_NULL(mdnie->class)) {
 		panel_err("failed to create mdnie class\n");
 		return -EINVAL;

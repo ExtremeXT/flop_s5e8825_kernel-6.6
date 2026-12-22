@@ -1630,7 +1630,7 @@ int show_abc_crc_log(struct dumpinfo *info)
 	}
 
 	panel_info("======= SHOW PANEL [FEh(0x09):MAFPC_CRC] INFO =======\n");
-	panel_info("* Reg Value : 0x%02x, 0x%02x Result : %s\n", abc_crc[0], abc_crc[1]);
+	panel_info("* Reg Value : 0x%02x, 0x%02x\n", abc_crc[0], abc_crc[1]);
 	panel_info("====================================================\n");
 
 	return 0;
