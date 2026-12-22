@@ -2482,6 +2482,18 @@ static int exynos_tmu_parse_ect(struct exynos_tmu_data *data)
 };
 #endif
 
+static int exynos_tmu_trip_update_cb(struct thermal_trip *trip, void *arg)
+{
+	struct exynos_tmu_data *data = (struct exynos_tmu_data *)arg;
+
+	if (data->num_trips >= MAX_NUM_TRIPS)
+		return -EINVAL;
+
+	data->trips[data->num_trips++] = trip;
+
+	return 0;
+}
+
 #if defined(CONFIG_MALI_DEBUG_KERNEL_SYSFS)
 struct exynos_tmu_data *gpu_thermal_data;
 #endif
@@ -2528,12 +2540,7 @@ static int exynos_tmu_probe(struct platform_device *pdev)
 	thermal_zone_device_disable(data->tzd);
 
 	mutex_lock(&data->tzd->lock);
-	for(int i = 0; i < data->tzd->num_trips; i++){
-		if(data->num_trips >= MAX_NUM_TRIPS){
-			break;
-		}
-		data->trips[data->num_trips++] = &data->tzd->trips[i];
-	}
+	for_each_thermal_trip(data->tzd, exynos_tmu_trip_update_cb, data);
 	mutex_unlock(&data->tzd->lock);
 
 #if IS_ENABLED(CONFIG_ECT)
@@ -2626,8 +2633,6 @@ static int exynos_tmu_probe(struct platform_device *pdev)
 
 	exynos_tmu_control(pdev, true);
 
-	device_enable_async_suspend(&pdev->dev);
-
 	return 0;
 
 err_thermal:
@@ -2708,10 +2713,8 @@ static int exynos_tmu_resume(struct device *dev)
 	return 0;
 }
 
-static const struct dev_pm_ops exynos_tmu_pm = {
-	.suspend_late = exynos_tmu_suspend,
-	.resume_early = exynos_tmu_resume,
-};
+static SIMPLE_DEV_PM_OPS(exynos_tmu_pm,
+			 exynos_tmu_suspend, exynos_tmu_resume);
 
 #define EXYNOS_TMU_PM	(&exynos_tmu_pm)
 #else
