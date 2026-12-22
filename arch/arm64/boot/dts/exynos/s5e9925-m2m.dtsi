@@ -86,4 +86,23 @@
 		samsung,mscl-votf_targets = < &drmdecon0 0x1AD00000 0x10000 0x1AD20000 0x10000
 					      &drmdecon0 0x1AF00000 0x10000 0x1AF20000 0x10000 >;
 	};
+
+	jsqz: jsqz@18980000 {
+		compatible = "samsung,exynos-jsqz";
+		reg = <0x0 0x18980000 0x200>;
+		interrupts = <0 INTREQ__M2M__JSQZ IRQ_TYPE_LEVEL_HIGH 0>;
+		iommus = <&sysmmu_d_m2m>;
+		samsung,iommu-group = <&iommu_group_mscl_smfc>;
+		jsqz,int_qos_minlock = <533000>;
+	};
+
+	mcfrc: mcfrc@0x18A50000 {
+		compatible = "samsung,exynos-mcfrc";
+		reg = <0x0 0x18A50000 0x1000>;
+		interrupts = <0 INTREQ__FRC_MC_DONE IRQ_TYPE_LEVEL_HIGH 0>,
+			     <0 INTREQ__FRC_MC_DBL_ERR IRQ_TYPE_LEVEL_HIGH 0>;
+		iommus = <&sysmmu_d_m2m>;
+		samsung,iommu-group = <&iommu_group_mscl_smfc>;
+		mcfrc,int_qos_minlock = <663000>;
+	};
 };

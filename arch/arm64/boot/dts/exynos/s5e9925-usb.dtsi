@@ -49,7 +49,7 @@
 		exynos,usb_host_device_timeout = <200>;
 		exynos,enable_sprs_transfer = <0>;
 
-		usb3-lpm-capable;
+		exynos,force_gen1;
 		samsung,no-extra-delay;
 		usb_host_device_timeout = <0x7ff>; /* Max value */
 
@@ -77,10 +77,9 @@
 			/* pm qos int minlock */
 			usb-pm-qos-int = <400000>;
 
-			usb3-lpm-capable;
 			snps,quirk-frame-length-adjustment = <0x20>;
 
-			snps,usb3_lpm_capable;
+			snps,usb2-lpm-disable;
 			snps,has-lpm-erratum;
 			snps,lpm-nyet-threshold = <0>;
 
@@ -166,11 +165,5 @@
 
 		#phy-cells = <1>;
 		ranges;
-	};
-
-	usb_notifier {
-		compatible = "samsung,usb-notifier";
-		udc = <&udc>;
-		status = "okay";
 	};
 };

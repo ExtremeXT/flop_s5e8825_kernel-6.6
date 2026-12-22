@@ -191,6 +191,22 @@
 					set = <&set4_2>;
 				};
 			};
+			mode5 {
+				desc = "camera";
+
+				level0 {
+					base = <&set5>;
+					set = <&set5>;
+				};
+				level1 {
+					base = <&set5>;
+					set = <&set5_1>;
+				};
+				level2 {
+					base = <&set5>;
+					set = <&set5_2>;
+				};
+			};
 		};
 
 		sysbusy {

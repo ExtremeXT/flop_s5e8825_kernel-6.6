@@ -242,4 +242,10 @@
 		compatible = "samsung,exynos-sdm";
 		sdm_enable = "true";
 	};
+
+	teegris {
+		compatible = "samsung,teegris";
+		interrupts = <GIC_SPI 228 IRQ_TYPE_LEVEL_HIGH 0>,
+			     <GIC_SPI 229 IRQ_TYPE_LEVEL_HIGH 0>;
+	};
 };

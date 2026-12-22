@@ -158,7 +158,7 @@
 		num_of_ypp = <1>;
 		num_of_mcfp = <1>;
 
-		memory-region = <&camera_rmem>;
+		memory-region = <&camera_bin>;
 		samsung,tzmp;
 
 		phy_ldos = "AVDD_CSI_0P85", "AVDD_CSI_1P2";
@@ -275,6 +275,28 @@
 			byrp_rdma	{ info = <0x174c0000 0x174c  2 C2SERV TRS M16S16>; };
 			cstat_wdma	{ info = <0x18510000 0x1851 12 C2SERV TWS M16S16>; };
 			cstat_rdma	{ info = <0x18500000 0x1850  4 C2SERV TRS M16S16>; };
+		};
+
+		service {
+			/* num, tws addr, trs addr, tws gap, trs gap */
+			m0s4	{ info = <0   0x0 0x100 0x1C 0x2C>; };
+			m2s2	{ info = <1 0x100 0x200 0x1C 0x2C>; };
+			m3s1	{ info = <2 0x100 0x200 0x1C 0x2C>; };
+			m16s16	{ info = <3 0x100 0x300 0x1C 0x2C>; };
+		};
+	};
+
+	camerapp_votf2: votf2 {
+		compatible = "samsung,exynos-camerapp-votf";
+		id = <2>;
+		iommus = <&sysmmu_d_lme>;
+		samsung,iommu-group = <&iommu_group_is_1>;
+		status = "okay";
+		use_axi;
+
+		table0 {
+			/* base address, ip num, id cnt, C2SERV/C2AGENT, TWS/TRS, module type */
+			gdc_wdma	{ info = <0x17710000 0x1771  2 C2SERV TWS M16S16>; };
 		};
 
 		service {
@@ -439,6 +461,15 @@
 		reg = <0x0 0x17151000 0x1000>;
 	};
 
+	camif_ebuf: camif-ebuf@17152000 {
+		compatible = "samsung,camif-ebuf";
+		reg = <0x0 0x17152000 0x1000>;
+		interrupts = <GIC_SPI INTREQ__SENSOR_ABORT IRQ_TYPE_LEVEL_HIGH 0>;
+		num_of_ebuf = <4>;
+		fake_done_offset = <4>;
+		status = "okay";
+	};
+
 	camif_bns: camif-bns@17153000 {
 		compatible = "samsung,camif-bns";
 		reg = <0x0 0x17153000 0x100>,
@@ -543,6 +574,114 @@
 		#phy-cells = <1>;
 	};
 
+	dphy_setfile: dphy-setfile@00 {
+		comm {
+			0 = <0x1000 0 32 0x10 5 0>;
+			1 = <0x1004 0 32 0x110 5 0>;
+			2 = <0x1008 0 32 0x3223 5 0>;
+			3 = <0x1010 0 32 0x200 5 0>;
+			4 = <0x1114 0 32 0x500 5 0>;
+			5 = <0x1118 0 32 0x8e 5 0>;
+			6 = <0x111c 0 32 0x3d40 5 0>;
+			7 = <0x1120 0 32 0x1e00 5 0>;
+			8 = <0x1124 0 32 0x1300 5 0>;
+			9 = <0x04 0 32 0x3d40 0 0>;
+			10 = <0x08 0 32 0x04 0 0>;
+			11 = <0x0c 0 32 0xa0f0 0 0>;
+			12 = <0x10 0 32 0x02 0 0>;
+			13 = <0x14 0 32 0x8600 0 0>;
+			14 = <0x18 0 32 0x4000 0 0>;
+			15 = <0x30 0 32 0x309 0 0>;
+			16 = <0x40 0 32 0x01 0 0>;
+			17 = <0x00 0 32 0x01 0 0>;
+		};
+
+		lane {
+			0 = <0x04 0 32 0x3d40 0 4>;
+			1 = <0x08 0 32 0x04 0 4>;
+			2 = <0x0c 0 32 0xa0f0 0 4>;
+			3 = <0x10 0 32 0x02 0 4>;
+			4 = <0x10 8 2 0x00 4 4>;
+			5 = <0x14 0 32 0x8600 0 4>;
+			6 = <0x18 0 32 0x2000 0 4>;
+			7 = <0x18 0 32 0x4000 0 3>;
+			8 = <0x30 0 8 0x00 1 4>;
+			9 = <0x30 8 1 0x00 2 4>;
+			10 = <0x34 0 32 0x03 0 4>;
+			11 = <0x40 0 1 0x00 3 4>;
+			12 = <0x50 0 32 0x81a 0 4>;
+			13 = <0x00 0 32 0x01 0 4>;
+		};
+	};
+
+	cphy_setfile: cphy-setfile@00 {
+		comm {
+			0 = <0x1000 0 32 0x10 5 0>;
+			1 = <0x1004 0 32 0x110 5 0>;
+			2 = <0x1008 0 32 0x3223 5 0>;
+			3 = <0x1010 0 32 0x240 5 0>;
+			4 = <0x1114 0 32 0x500 5 0>;
+			5 = <0x1118 0 32 0x10 5 0>;
+			6 = <0x111c 0 32 0x3d40 5 0>;
+			7 = <0x1120 0 32 0x1e00 5 0>;
+			8 = <0x1124 0 32 0x1300 5 0>;
+		};
+
+		lane {
+			0 = <0x04 0 32 0x3d40 0 3>;
+			1 = <0x08 0 32 0xf7 0 3>;
+			2 = <0x0c 0 32 0xff29 0 3>;
+			3 = <0x10 0 32 0x05 0 3>;
+			4 = <0x14 0 32 0x8600 0 3>;
+			5 = <0x18 0 32 0x4040 0 3>;
+			6 = <0x1c 0 32 0x2200 0 3>;
+			7 = <0x20 0 32 0xe08 0 3>;
+			8 = <0x24 0 32 0x40 0 3>;
+			9 = <0x30 0 8 0x00 1 3>;
+			10 = <0x30 8 1 0x00 2 3>;
+			11 = <0x34 0 32 0x34 0 3>;
+			12 = <0x5c 0 32 0x1000 0 3>;
+			13 = <0x64 0 32 0x1501 0 3>;
+			14 = <0x68 0 32 0x23 0 3>;
+			15 = <0x9c 0 32 0x80 0 3>;
+			16 = <0x00 0 32 0x01 0 3>;
+		};
+	};
+
+	cphy_univ_2la_setfile: cphy-univ-2la-setfile@00 {
+		comm {
+			0 = <0x1000 0 32 0x10 5 0>;
+			1 = <0x1004 0 32 0x110 5 0>;
+			2 = <0x1008 0 32 0x3223 5 0>;
+			3 = <0x1010 0 32 0x240 5 0>;
+			4 = <0x1114 0 32 0x500 5 0>;
+			5 = <0x1118 0 32 0x10 5 0>;
+			6 = <0x111c 0 32 0x3d40 5 0>;
+			7 = <0x1120 0 32 0x1e00 5 0>;
+			8 = <0x1124 0 32 0x1300 5 0>;
+		};
+
+		lane {
+			0 = <0x04 0 32 0x3d40 0 3>;
+			1 = <0x08 0 32 0xf7 0 3>;
+			2 = <0x0c 0 32 0xff29 0 3>;
+			3 = <0x10 0 32 0x05 0 3>;
+			4 = <0x14 0 32 0x8600 0 3>;
+			5 = <0x18 0 32 0x4040 0 3>;
+			6 = <0x1c 0 32 0x2200 0 3>;
+			7 = <0x20 0 32 0xe08 0 3>;
+			8 = <0x24 0 32 0x40 0 3>;
+			9 = <0x30 0 8 0x00 1 3>;
+			10 = <0x30 8 1 0x00 2 3>;
+			11 = <0x34 0 32 0x34 0 3>;
+			12 = <0x5c 0 32 0x1000 0 3>;
+			13 = <0x64 0 32 0x1501 0 3>;
+			14 = <0x68 0 32 0x23 0 3>;
+			15 = <0x9c 0 32 0x80 0 3>;
+			16 = <0x00 0 32 0x01 0 3>;
+		};
+	};
+
 	is_sensor0: is_sensor0@17030000 {
 		/* CSIS0 */
 		compatible = "samsung,exynos-is-sensor";
@@ -556,6 +695,7 @@
 		interrupt-names = "csi";
 		phys = <&mipi_phy_csis0_m0s4s4s4s4s4s4_s22 0>;
 		phy-names = "csis_dphy";
+		phy_setfile = <&dphy_setfile>;
 		iommus = <&sysmmu_d0_csis>, <&sysmmu_d1_csis>;
 		samsung,iommu-group = <&iommu_group_is>;
 	};
@@ -573,6 +713,7 @@
 		interrupt-names = "csi";
 		phys = <&mipi_phy_csis1_m0s4s4s4s4s4s4_s22 0>;
 		phy-names = "csis_dphy";
+		phy_setfile = <&dphy_setfile>;
 		iommus = <&sysmmu_d0_csis>, <&sysmmu_d1_csis>;
 		samsung,iommu-group = <&iommu_group_is>;
 		samsung,tzmp;
@@ -591,6 +732,7 @@
 		interrupt-names = "csi";
 		phys = <&mipi_phy_csis2_m0s4s4s4s4s4s4_s22 0>;
 		phy-names = "csis_dphy";
+		phy_setfile = <&dphy_setfile>;
 		iommus = <&sysmmu_d0_csis>, <&sysmmu_d1_csis>;
 		samsung,iommu-group = <&iommu_group_is>;
 	};
@@ -608,6 +750,7 @@
 		interrupt-names = "csi";
 		phys = <&mipi_phy_csis3_m0s4s4s4s4s4s4_s22 0>;
 		phy-names = "csis_dphy";
+		phy_setfile = <&dphy_setfile>;
 		iommus = <&sysmmu_d0_csis>, <&sysmmu_d1_csis>;
 		samsung,iommu-group = <&iommu_group_is>;
 	};
@@ -625,6 +768,7 @@
 		interrupt-names = "csi";
 		phys = <&mipi_phy_csis4_m0s4s4s4s4s4s4_s22 0>;
 		phy-names = "csis_dphy";
+		phy_setfile = <&dphy_setfile>;
 		iommus = <&sysmmu_d0_csis>, <&sysmmu_d1_csis>;
 		samsung,iommu-group = <&iommu_group_is>;
 	};
@@ -642,6 +786,7 @@
 		interrupt-names = "csi";
 		phys = <&mipi_phy_csis5_m0s4s4s4s4s4s4_s22 0>;
 		phy-names = "csis_dphy";
+		phy_setfile = <&dphy_setfile>;
 		iommus = <&sysmmu_d0_csis>, <&sysmmu_d1_csis>;
 		samsung,iommu-group = <&iommu_group_is>;
 	};
@@ -704,8 +849,6 @@
 		en =  <0 1 2 3 4 5 6>; /* bit postion: <csi0 csi1 csi2 csi3 csi4 csi5 csi6> */
 		leader; /* have RDMA & create video node */
 		lic_lut = <&lic_lut_origin>;
-		clocks = <&clock GATE_CSIS_PDP_QCH_PDP>;
-		clock-names = "GATE_CSIS_PDP_QCH_PDP";
 	};
 
 	sensor_paf_pdp_1: sensor-paf-pdp@17110000 {
@@ -731,8 +874,6 @@
 		en =  <0 1 2 3 4 5 6>; /* bit postion: <csi0 csi1 csi2 csi3 csi4 csi5 csi6> */
 		leader; /* have RDMA & create video node */
 		lic_lut = <&lic_lut_origin>;
-		clocks = <&clock GATE_CSIS_PDP_QCH_PDP>;
-		clock-names = "GATE_CSIS_PDP_QCH_PDP";
 	};
 
 	sensor_paf_pdp_2: sensor-paf-pdp@17120000 {
@@ -758,8 +899,6 @@
 		en =  <0 1 2 3 4 5 6>; /* bit postion: <csi0 csi1 csi2 csi3 csi4 csi5 csi6> */
 		leader; /* have RDMA & create video node */
 		lic_lut = <&lic_lut_origin>;
-		clocks = <&clock GATE_CSIS_PDP_QCH_PDP>;
-		clock-names = "GATE_CSIS_PDP_QCH_PDP";
 	};
 
 	sensor_paf_pdp_3: sensor-paf-pdp@17130000 {
@@ -785,8 +924,6 @@
 		en =  <0 1 2 3 4 5 6>; /* bit postion: <csi0 csi1 csi2 csi3 csi4 csi5 csi6> */
 		leader; /* have RDMA & create video node */
 		lic_lut = <&lic_lut_origin>;
-		clocks = <&clock GATE_CSIS_PDP_QCH_PDP>;
-		clock-names = "GATE_CSIS_PDP_QCH_PDP";
 	};
 
 	aliases {

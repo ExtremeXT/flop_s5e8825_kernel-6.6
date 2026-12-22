@@ -33,7 +33,6 @@ enum CHUB_STATE {
 	CHUB_FW_ST_FAULT,
 	CHUB_FW_ST_OFF,
 	CHUB_FW_ST_ON,
-	CHUB_FW_ST_MAX,
 };
 
 /* Structure of notifier block */
@@ -46,4 +45,29 @@ struct contexthub_notifier_block {
 };
 
 int contexthub_notifier_register(struct contexthub_notifier_block *nb);
+
+#if IS_ENABLED(CONFIG_SHUB)
+enum CHUB_DUMP_TYPE {
+	CHUB_DUMPSTATE,
+	CHUB_ERR_DUMP
+};
+
+enum CHUB_IPC_TYPE {
+	CHUB_IPC_CHUB2AP
+};
+
+struct contexthub_dump {
+	int reason;
+	int size;
+	char *dump;
+};
+
+struct contexthub_ipc_data {
+	int size;
+	void *data;
+};
+
+int contexthub_ipc_notifier_register(struct notifier_block *nb);
+int contexthub_dump_notifier_register(struct notifier_block *nb);
+#endif
 #endif /* __LINUX_PLATFORM_DATA_NANOHUB_H */

@@ -13,8 +13,11 @@
 		exception-range = <0x8 0x80000000 0x20000000>;
 	};
 
-	hpa_dma_heap {
-		compatible = "samsung,dma-heap-hpa";
+	rbin_dma_heap {
+		compatible = "samsung,dma-heap-rbin";
+		memory-region = <&rbin>;
+		dma-heap,name = "camera";
+		dma-heap,alignment = <0x10000>;
 	};
 
 	crypto_dma_heap {
