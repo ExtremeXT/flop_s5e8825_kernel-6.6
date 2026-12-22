@@ -21,6 +21,12 @@ config EXYNOS_SEH
         help
         Support Exynos Smart Exception Handler
 
+config EXYNOS_SSP
+	tristate "Exynos Samsung Secure Platform"
+	default m
+	help
+	Support Samsung Secure Platform
+
 config EXYNOS_CRYPTOMANAGER
 	tristate "Exynos Samsung CryptoManager"
 	default m
