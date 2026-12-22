@@ -327,5 +327,7 @@ source "drivers/phy/common/Kconfig"
 source "drivers/phy/ti/tusb2e11/Kconfig"
 source "drivers/mfd/maxim/max77705/Kconfig"
 source "drivers/usb/typec/maxim/Kconfig"
+source "drivers/input/sec_input/stm/Kconfig"
+source "drivers/input/sec_input/synaptics/Kconfig"
 
 endmenu
