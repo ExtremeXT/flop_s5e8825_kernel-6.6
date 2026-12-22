@@ -30,7 +30,7 @@
 #include <asm/memory.h>
 #include <asm/cacheflush.h>
 
-#include <soc/samsung/secmem.h>
+#include <soc/samsung/exynos/secmem.h>
 #include <linux/platform_device.h>
 #include <linux/of_platform.h>
 #include <linux/device.h>
@@ -47,6 +47,12 @@
 struct miscdevice secmem;
 
 uint32_t instance_count;
+#if defined(CONFIG_EXYNOS_DP_POWER_CONTROL)
+#define DP_POWER_OFF   0
+#define DP_POWER_ON    1
+
+static int ref_count_pm = 0;
+#endif
 struct device *secmem_dev = NULL;
 
 static bool drm_onoff;
@@ -121,6 +127,15 @@ static int secmem_release(struct inode *inode, struct file *file)
 			if (ret < 0)
 				pr_err("fail to lock/unlock drm status. lock = %d\n", false);
 		}
+#if defined(CONFIG_EXYNOS_DP_POWER_CONTROL)
+		if (ref_count_pm > 0) {
+			int i;
+			pr_err("ref_count_pm for DP remains (%d)\n", ref_count_pm);
+			for (i = 0; i < ref_count_pm; i++)
+				pm_runtime_put_sync(secmem_dev);
+			ref_count_pm = 0;
+		}
+#endif
 	}
 	mutex_unlock(&drm_lock);
 
@@ -249,6 +264,40 @@ static long secmem_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 
 		break;
 	}
+#if defined(CONFIG_EXYNOS_DP_POWER_CONTROL)
+	case (uint32_t)SECMEM_IOC_DP_POWER_CONTROL:
+	{
+		int val;
+
+		mutex_lock(&drm_lock);
+		if (copy_from_user(&val, (int __user *)arg, sizeof(int))) {
+			mutex_unlock(&drm_lock);
+			return -EFAULT;
+		}
+
+		if (ref_count_pm <= 0 && val == DP_POWER_OFF) {
+			pr_err("Failed to hsi0 power control for DRM.(%d)\n", ref_count_pm);
+			ref_count_pm = 0;
+			mutex_unlock(&drm_lock);
+			return -EFAULT;
+		}
+
+		if (val == DP_POWER_ON) {
+			ref_count_pm++;
+			pm_runtime_get_sync(secmem_dev);
+		} else if (val == DP_POWER_OFF) {
+			ref_count_pm--;
+			pm_runtime_put_sync(secmem_dev);
+		} else {
+			mutex_unlock(&drm_lock);
+			pr_err("Wrong hsi0-dp power status. (%d)\n", val);
+			return -EFAULT;
+		}
+
+		mutex_unlock(&drm_lock);
+		break;
+	}
+#endif
 	default:
 		return -ENOTTY;
 	}
@@ -268,6 +317,11 @@ static int exynos_secmem_probe(struct platform_device *pdev)
 
 	pdev->dev.dma_mask = &pdev->dev.coherent_dma_mask;
 	dma_set_mask(&pdev->dev, DMA_BIT_MASK(36));
+
+#if defined(CONFIG_EXYNOS_DP_POWER_CONTROL)
+	pm_runtime_set_active(secmem_dev);
+	pm_runtime_enable(secmem_dev);
+#endif
 
 	info_ctx = kmalloc(sizeof(struct addr_info_t) * MAX_DRM_MEM_INFO_NUM,
 		GFP_KERNEL);
@@ -317,7 +371,13 @@ out:
 static int exynos_secmem_remove(struct platform_device *pdev)
 {
 	secmem_dev = &(pdev->dev);
+#if defined(CONFIG_EXYNOS_DP_POWER_CONTROL)
+	pm_runtime_disable(secmem_dev);
 
+	if (!pm_runtime_status_suspended(secmem_dev)) {
+		pm_runtime_set_suspended(secmem_dev);
+	}
+#endif
 	return 0;
 }
 
