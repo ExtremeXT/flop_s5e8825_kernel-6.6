@@ -620,8 +620,6 @@ static int exynos_usb_audio_pcm(bool is_open, bool direction)
 	usb_msg.param1 = is_open;
 	usb_msg.param2 = direction;
 
-	if (is_open)
-		abox_request_power_autosuspend(dev, 0x7008, "USBOPEN");
 	ret = usb_msg_to_uram(dev);
 	mutex_unlock(&usb_audio.lock);
 	if (ret) {
