@@ -276,6 +276,10 @@ obj-y += usb/typec/maxim/
 obj-y += input/sec_input/stm/
 obj-y += input/sec_input/synaptics/
 obj-y += irqchip/exynos/
+obj-y += gpu/drm/samsung/panel_decon/
+obj-y += gpu/drm/samsung/panel_decon/s6e3fac/
+obj-y += gpu/drm/samsung/panel_decon/s6e3hae/
+
 
 # Exynos SoC subdirs
 obj-y += soc/samsung/exynos/cpif/

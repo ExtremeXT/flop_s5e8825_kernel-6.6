@@ -330,5 +330,8 @@ source "drivers/usb/typec/maxim/Kconfig"
 source "drivers/input/sec_input/stm/Kconfig"
 source "drivers/input/sec_input/synaptics/Kconfig"
 source "drivers/irqchip/exynos/Kconfig"
+source "drivers/gpu/drm/samsung/panel_decon/Kconfig"
+source "drivers/gpu/drm/samsung/panel_decon/s6e3fac/Kconfig"
+source "drivers/gpu/drm/samsung/panel_decon/s6e3hae/Kconfig"
 
 endmenu
