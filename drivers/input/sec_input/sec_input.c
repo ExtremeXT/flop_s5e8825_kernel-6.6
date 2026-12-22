@@ -1532,7 +1532,7 @@ int sec_input_parse_dt(struct device *dev)
 
 	mutex_init(&pdata->irq_lock);
 
-	pdata->irq_gpio = of_get_named_gpio_flags(np, "sec,irq_gpio", 0, &pdata->irq_flag);
+	pdata->irq_gpio = of_get_named_gpio(np, "sec,irq_gpio", 0);
 	if (gpio_is_valid(pdata->irq_gpio)) {
 		char label[15] = { 0 };
 
@@ -1543,8 +1543,6 @@ int sec_input_parse_dt(struct device *dev)
 			return -EINVAL;
 		}
 		input_info(true, dev, "%s: irq gpio requested. %s [%d]\n", __func__, label, pdata->irq_gpio);
-		if (pdata->irq_flag)
-			input_info(true, dev, "%s: irq flag 0x%02X\n", __func__, pdata->irq_flag);
 		pdata->irq = gpio_to_irq(pdata->irq_gpio);
 	} else {
 		input_err(true, dev, "%s: Failed to get irq gpio\n", __func__);

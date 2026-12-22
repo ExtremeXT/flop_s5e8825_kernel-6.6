@@ -41,6 +41,7 @@
 #include <linux/proc_fs.h>
 #include <linux/version.h>
 #include <linux/rtc.h>
+#include <linux/pinctrl/consumer.h>
 
 #if IS_ENABLED(CONFIG_INPUT_SEC_TRUSTED_TOUCH)
 #include "sec_trusted_touch.h"
