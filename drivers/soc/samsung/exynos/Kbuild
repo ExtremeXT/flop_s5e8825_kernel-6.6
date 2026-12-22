@@ -46,3 +46,6 @@ obj-y += profiler/
 
 # Exynos SCI
 obj-y += sci/
+
+# Exynos SCI Debug
+obj-y += scidbg/

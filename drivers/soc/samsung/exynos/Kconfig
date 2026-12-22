@@ -279,6 +279,12 @@ config EXYNOS_SCI
 	help
 	  Enable exynos sci interface driver support
 
+config EXYNOS_SCI_DBG
+	tristate "EXYNOS SCI DBG interface driver support"
+	depends on EXYNOS_SCI
+	help
+	  Enable exynos sci debug interface driver support
+
 config EXYNOS_PPMPU_FAIL_DETECTOR
 	tristate "Exynos PPMPU Fail Detector"
 	default m
