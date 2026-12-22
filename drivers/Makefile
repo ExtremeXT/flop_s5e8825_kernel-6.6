@@ -272,6 +272,7 @@ obj-y += battery/wireless/
 obj-y += phy/common/
 obj-y += phy/ti/tusb2e11/
 obj-y += mfd/maxim/max77705/
+obj-y += usb/typec/maxim/
 
 # Exynos SoC subdirs
 obj-y += soc/samsung/exynos/cpif/
