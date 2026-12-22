@@ -156,6 +156,7 @@ static int cpufreq_log_thread(void *data)
 	struct task_struct *p;
 	static int task_num_cpus[VENDOR_NR_CPUS] = {0,};
 	uint util;
+	struct energy_state state;
 
 	if (is_running) {
 		pr_info("[%s] already running!!\n", prefix);
@@ -311,7 +312,8 @@ static int cpufreq_log_thread(void *data)
 			cl_idx = get_cl_idx(cpu);
 			freq = cpu_cur[cl_idx] * 1000;
 			f_idx = get_f_idx(cl_idx, freq);
-			power = cls[cl_idx].freqs[f_idx].dyn_power + et_freq_to_spower(cpu, freq);
+			et_get_state_with_freq(cpu, freq, &state, 0);
+			power = cls[cl_idx].freqs[f_idx].dyn_power + state.static_power;
 			cpu_power = util_ratio * power / 100;
 			power_total += cpu_power;
 			ret += snprintf(buf + ret, buf_size - ret, "%d ", cpu_power);
@@ -431,6 +433,7 @@ static int init_cpu_power(void)
 	struct device *dev;
 	unsigned long f_hz;
 	int cnt, i;
+	struct energy_state state;
 
 	for (cnt = 0; cnt < cl_cnt; cnt++) {
 		cls[cnt].coeff = power_coeffs[cnt];
@@ -446,8 +449,9 @@ static int init_cpu_power(void)
 			p = c * v * v * f;
 			p = p / 1000000000;
 			cls[cnt].freqs[i].dyn_power = p;	// dynamic power
-			p = et_freq_to_spower(cls[cnt].first_cpu, cls[cnt].freqs[i].freq);
-			cls[cnt].freqs[i].sta_power = p;	// static power
+
+			et_get_state_with_freq(cls[cnt].first_cpu, cls[cnt].freqs[i].freq, &state, 0);
+			cls[cnt].freqs[i].sta_power = state.static_power;	// static power
 		}
 	}
 	return 0;
