@@ -148,6 +148,13 @@ config EXYNOS_PM_DVS
 	help
 	Support regulator DVS during sleep/wakeup
 
+config EXYNOS_WOW
+	tristate "Exynos Workload Watcher"
+	depends on ARM_EXYNOS_DEVFREQ
+	default m
+	help
+	  Exynos Workload Wather (WoW) driver support
+
 config ECT
 	tristate "Enable Exynos Characteristic Table File"
 	default n

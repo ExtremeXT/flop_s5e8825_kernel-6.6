@@ -32,6 +32,9 @@ obj-$(CONFIG_EXYNOS_AFM)      += exynos-afm.o
 # UFCC
 obj-$(CONFIG_EXYNOS_UFCC)      += exynos-ufcc.o
 
+# Exynos WoW
+obj-$(CONFIG_EXYNOS_WOW)       += exynos-wow.o
+
 # Exynos PPMPU
 obj-$(CONFIG_EXYNOS_PPMPU_FAIL_DETECTOR) += exynos-ppmpu.o
 
