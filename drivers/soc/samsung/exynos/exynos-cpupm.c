@@ -1114,7 +1114,7 @@ static void idle_latency_work_fn(struct work_struct *work)
 {
 	/* save current time and send ipi to target cpu */
 	idle_lmg.t = ktime_get();
-	on_each_cpu_mask(&idle_lmg.target,
+	smp_call_function_many(&idle_lmg.target,
 			idle_latency_ipi_fn, NULL, 1);
 
 	/* measuring count = 1000 */
@@ -1699,7 +1699,7 @@ static int extern_idle_ip_init(struct device_node *dn)
 
 	for (i = 0; i < count; i++) {
 		struct idle_ip *ip;
-		const char *name = NULL;
+		const char *name;
 
 		ip = kzalloc(sizeof(struct idle_ip), GFP_KERNEL);
 		if (!ip) {
