@@ -13,10 +13,15 @@
 #include "main.h"
 #include "chub.h"
 #include "chub_dbg.h"
+#include "chub_exynos.h"
+#ifdef CONFIG_SENSORS_SSP
+#include "ssp_platform.h"
+#include "ssp.h"
+#endif
 #if IS_ENABLED(CONFIG_SHUB)
 #include "chub_shub.h"
+#include <linux/platform_data/nanohub.h>
 #endif
-
 static DEFINE_MUTEX(wt_mutex);
 
 /* CIPC Register */
@@ -33,6 +38,8 @@ static void cipc_func_memcpy(void *dst, void *src, int size, int dst_io,
 		return;
 	}
 	if (dst_io) {
+		if ((u64)dst < 0xFFFF || (u64)src < 0xFFFF)
+			nanohub_info("check dst/src state : dst : %p / src : %p\n", dst, src);
 		memcpy_toio(dst, src, size);
 		return;
 	}
@@ -93,7 +100,7 @@ static void cipc_func_logout(const char *str, ...)
 	va_list vl;
 
 	va_start(vl, str);
-	printk(str, vl);
+	printk(KERN_INFO, str, vl);
 	va_end(vl);
 }
 
@@ -151,33 +158,30 @@ static void cipc_func_handle_irq(int evt, void *priv)
 		/* handle batch data */
 		cipc_loopback_test(CIPC_REG_DATA_CHUB2AP_BATCH, 0);
 		break;
-#if IS_ENABLED(CONFIG_SHUB)
+#if defined(CONFIG_SENSORS_SSP) || IS_ENABLED(CONFIG_SHUB)
 	case CIPC_REG_DATA_CHUB2AP:
 		{
 			int size = 0;
-			char *rx_buf = 0;
+			char rx_buf[PACKET_SIZE_MAX] = {0,};
 			void *raw_rx_buf = 0;
+#if IS_ENABLED(CONFIG_SHUB)
 			struct contexthub_ipc_data packet;
+#endif
 
+			//pr_err("nanohub-ipc: ipc_read_data++");
 			raw_rx_buf = cipc_read_data(CIPC_REG_DATA_CHUB2AP, &size);
-
-			if (size < PACKET_SIZE_MAX) {
-				rx_buf = kzalloc(size, GFP_KERNEL);
-				if (!rx_buf) {
-					nanohub_dev_err(chub->dev, "%s: kzalloc to rx_buf(%d)\n", __func__, size);
-				} else {				
-					if (size > 0 && raw_rx_buf) {
-						memcpy_fromio(rx_buf, (void *)raw_rx_buf, size);
-						packet.size = size;
-						packet.data = rx_buf;
-						contexthub_ipc_notifier_call(CHUB_IPC_CHUB2AP, &packet);
-					}
-					kfree(rx_buf);
-				}
-			} else {
-				nanohub_dev_err(chub->dev, "%s: PACKET_SIZE_MAX(%d) size(%d)\n", __func__, PACKET_SIZE_MAX, size);
+			if (size > 0 && raw_rx_buf) {
+				memcpy_fromio(rx_buf, (void *)raw_rx_buf, size);
+				//pr_err("nanohub-ipc: ssp_handle_recv_packet++");
+#if defined(CONFIG_SENSORS_SSP)
+				ssp_handle_recv_packet(rx_buf, size);
+#else
+				packet.size = size;
+				packet.data = rx_buf;
+				contexthub_ipc_notifier_call(CHUB_IPC_CHUB2AP, &packet);
+#endif
 			}
-
+			/* check : ipc_read err handle */
 			break;
 		}
 #endif
@@ -208,14 +212,14 @@ static void cipc_func_handle_irq(int evt, void *priv)
 
 struct cipc_funcs cipc_func = {
 	.mbusywait = cipc_func_sleep,
-	.user_memcpy = cipc_func_memcpy,
-	.user_memset = cipc_func_memset,
+	.memcpy = cipc_func_memcpy,
+	.memset = cipc_func_memset,
 	.getlock_evt = cipc_func_get_evtlock,
 	.putlock_evt = cipc_func_put_evtlock,
 	.getlock_data = cipc_func_get_datalock,
 	.putlock_data = cipc_func_put_datalock,
-	.user_strncmp = cipc_func_strncmp,
-	.user_strncpy = cipc_func_strncpy,
+	.strncmp = cipc_func_strncmp,
+	.strncpy = cipc_func_strncpy,
 	.print = cipc_func_logout,
 };
 
@@ -341,7 +345,7 @@ int contexthub_get_sensortype(struct contexthub_ipc_info *chub, char *buf)
 	sensor_map = ipc_get_base(IPC_REG_IPC_SENSORINFO);
 	if (ipc_have_sensor_info(sensor_map)) {
 		pack->num_os = os_image[chub->num_os][os_name_idx] - '0';
-		memcpy_fromio(&pack->sensormap, sensor_map, sizeof(struct sensor_map));
+		memcpy(&pack->sensormap, sensor_map, sizeof(struct sensor_map));
 
 		nanohub_dev_info(chub->dev,
 				 "%s: get sensorinfo: (os:%d, size:%d, %d / %d %d), index:%d, map:%s\n",
@@ -626,6 +630,7 @@ int contexthub_ipc_write(struct contexthub_ipc_info *chub,
 	}
 	return length;
 }
+EXPORT_SYMBOL(contexthub_ipc_write);
 
 int contexthub_ipc_read(struct contexthub_ipc_info *chub, uint8_t *rx,
 			int max_length, int timeout)

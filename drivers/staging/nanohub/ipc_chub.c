@@ -45,6 +45,7 @@ void *ipc_get_base(enum ipc_region area)
 {
 	return ipc.ipc_addr[area].base;
 }
+EXPORT_SYMBOL(ipc_get_base);
 
 u32 ipc_get_size(enum ipc_region area)
 {

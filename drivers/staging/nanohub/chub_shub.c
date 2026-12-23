@@ -2,10 +2,11 @@
 #include "ipc_chub.h"
 
 #include <linux/firmware.h>
+#include <linux/spu-verify.h>
 #include <soc/samsung/exynos/nanohub.h>
 
-#define SPU_FW_FILE "spu/sensorhub/shub_spu.bin"
-#define FW_VER_LEN  8
+//#define SPU_FW_FILE "spu/sensorhub/shub_spu.bin"
+//#define FW_VER_LEN  8
 
 struct contexthub_ipc_info *chub_info;
 struct raw_notifier_head ipc_notifier_chain;
@@ -76,5 +77,3 @@ void get_chub_current_sram_dump(void)
 	contexthub_dump_notifier_call(CHUB_DUMPSTATE, &dump);
 }
 EXPORT_SYMBOL(get_chub_current_sram_dump);
-
-

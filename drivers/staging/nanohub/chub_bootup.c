@@ -15,7 +15,12 @@
 #include <linux/slab.h>
 #include "chub.h"
 #include "chub_exynos.h"
-#include "chub_log.h"
+#include <linux/namei.h>
+
+#ifdef CONFIG_SENSORS_SSP
+#include "ssp_platform.h"
+#include "ssp.h"
+#endif
 
 #undef ALIVE_WORK
 
@@ -24,6 +29,7 @@ static DEFINE_MUTEX(pmu_shutdown_mutex);
 static DEFINE_MUTEX(chub_err_mutex);
 
 #define CHUB_BOOTUP_TIME_MS (3000)
+#define FW_HEADER_OFFSET (0x200)
 
 const char *os_image[SENSOR_VARIATION] = {
 	"os.checked_0.bin",
@@ -323,7 +329,6 @@ int contexthub_reset(struct contexthub_ipc_info *chub, bool force_load,
 	nanohub_dev_info(chub->dev, "%s: start reset status:%d\n", __func__,
 			 atomic_read(&chub->chub_status));
 
-	contexthub_log_stop(chub);
 	/* shutdown */
 	ret = contexthub_shutdown(chub);
 	if (ret) {
@@ -331,7 +336,6 @@ int contexthub_reset(struct contexthub_ipc_info *chub, bool force_load,
 				__func__, ret);
 		goto out;
 	}
-	contexthub_log_start(chub);
 
 	/* image download */
 	ret = contexthub_download_image(chub, chub->num_os);
@@ -390,6 +394,10 @@ out:
 	contexthub_notifier_call(chub, CHUB_FW_ST_ON);
 	enable_irq(chub->irq_wdt);
 	chub_wake_unlock(chub->ws_reset);
+#ifdef CONFIG_SENSORS_SSP
+	if(!ret)
+		ssp_platform_start_refrsh_task();
+#endif
 	mutex_unlock(&reset_mutex);
 #if IS_ENABLED(CONFIG_EXYNOS_SYSTEM_EVENT)
 	if (chub->sysevent_dev && sysevent_get("CHB") == PTR_ERR)
@@ -404,6 +412,43 @@ out:
 		panic("contexthub crash");
 #endif
 	return ret;
+}
+EXPORT_SYMBOL(contexthub_reset);
+
+
+u32 contexthub_get_fw_version(const char *name, struct device *dev)
+{
+	int ret;
+	struct path path;
+	const char *spu = "spu";
+	const char *rootpath = "/spu";
+	char path_name[255];
+	u32 version = 0;
+	struct chub_bootargs *map;
+	const struct firmware *entry;
+
+	if (strstr(name, spu) != NULL) {
+		strcpy(path_name, rootpath);
+		strcpy(path_name + strlen(rootpath), name);
+		ret = kern_path(path_name, LOOKUP_FOLLOW, &path);
+		if (ret) {
+			nanohub_dev_err(dev, "File not exist in %s\n", path_name);
+			return 0;
+		}
+		path_put(&path);
+	}
+	ret = request_firmware(&entry, name, dev);
+
+	if (ret) {
+		nanohub_dev_err(dev, "Failed to image verify for version check with %s : %d\n", name, ret);
+		release_firmware(entry);
+		return 0;
+	}
+
+	map = (struct chub_bootargs *)(entry->data + FW_HEADER_OFFSET);
+	version = map->fw_ver;
+	release_firmware(entry);
+	return version;
 }
 
 int contexthub_poweron(struct contexthub_ipc_info *chub)
@@ -515,6 +560,7 @@ int contexthub_poweron(struct contexthub_ipc_info *chub)
 
 	return 0;
 }
+EXPORT_SYMBOL(contexthub_poweron);
 
 static void contexthub_select_os(struct contexthub_ipc_info *chub)
 {
@@ -582,7 +628,12 @@ static ssize_t chub_poweron(struct device *dev,
 {
 	struct contexthub_ipc_info *chub = dev_get_drvdata(dev);
 	int ret = contexthub_poweron(chub);
-
+#ifdef CONFIG_SENSORS_SSP
+	if (ret < 0)
+		nanohub_dev_info(chub->dev, "poweron failed %d\n", ret);
+	else
+		ssp_platform_start_refrsh_task();
+#endif
 	return ret < 0 ? ret : count;
 }
 

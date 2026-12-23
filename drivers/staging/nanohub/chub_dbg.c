@@ -24,8 +24,12 @@
 #ifdef CONFIG_SENSOR_DRV
 #include "main.h"
 #endif
+#ifdef CONFIG_SENSORS_SSP
+#include "ssp.h"
+#endif
 #if IS_ENABLED(CONFIG_SHUB)
 #include "chub_shub.h"
+#include <linux/platform_data/nanohub.h>
 #endif
 
 #define NUM_OF_GPR (17)
@@ -471,7 +475,7 @@ void chub_dbg_print_funcname(struct contexthub_ipc_info *chub, u32 lr)
 	nanohub_dev_info(chub->dev, "[ %08x ] %s + 0x%x\n", lr, funcname, offset);
 }
 
-static void chub_dbg_call_trace(struct contexthub_ipc_info *chub)
+void chub_dbg_call_trace(struct contexthub_ipc_info *chub)
 {
 	struct RamPersistedDataAndDropbox *dbx;
 	void __iomem *sp, *stack_top;
@@ -496,7 +500,7 @@ static void chub_dbg_call_trace(struct contexthub_ipc_info *chub)
 				 "%s : Get PC/LR from Dropbox : %llx %llx\n", __func__, pc, lr);
 	} else {
 		sp = ipc_get_base(IPC_REG_BL) + p_dbg_dump->gpr[13];
-		pc = p_dbg_dump->gpr[GPR_PC_INDEX];
+		pc = p_dbg_dump->gpr[16];
 		lr = p_dbg_dump->gpr[14];
 		nanohub_dev_info(chub->dev,
 				 "%s : Get PC/LR from GPR : %llx %llx\n", __func__, pc, lr);
@@ -573,6 +577,9 @@ void chub_dbg_dump_hw(struct contexthub_ipc_info *chub, enum chub_err_type reaso
 #ifdef CONFIG_SENSOR_DRV
 	nanohub_dev_info(chub->dev, "%s: notice to dump chub registers\n", __func__);
 	nanohub_add_dump_request(chub->data);
+#endif
+#ifdef CONFIG_SENSORS_SSP
+	ssp_dump_write_file();
 #endif
 #if IS_ENABLED(CONFIG_SHUB)
 	dump.reason = reason;
@@ -1169,7 +1176,7 @@ void chub_dbg_get_memory(struct device_node *node)
 
 	np = of_parse_phandle(node, "memory-region", 0);
 	if (!np)
-		pr_err("%s memory region not parsed!!", __func__);
+		pr_err("%s memory region not parsed!!");
 	else
 		chub_rmem = of_reserved_mem_lookup(np);
 
@@ -1186,7 +1193,7 @@ void chub_dbg_register_dump_to_dss(uint32_t sram_phys, uint32_t sram_size)
 		pr_info("chub_rmem not available. skip register dram dump\n");
 	} else {
 		pr_info("register chub_dram to dss\n");
-		pr_info("chub_dram info : base : 0x%llX, size : 0x%llX\n", chub_rmem->base, chub_rmem->size);
+		pr_info("chub_dram info : base : 0x%X, size : 0x%X\n", chub_rmem->base, chub_rmem->size);
 		dbg_snapshot_add_bl_item_info("chub_dram", chub_rmem->base, chub_rmem->size);
 	}
 }

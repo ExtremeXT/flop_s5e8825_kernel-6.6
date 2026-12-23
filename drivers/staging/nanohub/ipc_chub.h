@@ -38,7 +38,7 @@
 #endif
 
 #ifndef PACKET_SIZE_MAX
-#define PACKET_SIZE_MAX (4096)
+#define PACKET_SIZE_MAX (272)
 #endif
 
 //size for 20 sensors
@@ -56,11 +56,12 @@
 #if IS_ENABLED(CONFIG_SHUB)
 #define AP_PREPARE          (0x3)
 #define AP_COMPLETE         (0x4)
+#define CHUB_PG_IN          (0x5)
+#define CHUB_PG_OUT         (0x6)
 #else
 #define CHUB_PG_IN          (0x3)
 #define CHUB_PG_OUT         (0x4)
 #endif
-
 #define CHUB_REBOOT_REQ            (0xff)
 
 #define READY_TO_GO 99
@@ -87,6 +88,7 @@ struct chub_bootargs {
 	u32 msp;
 	/* boot time parameter for Alive MCT */
 	u64 boottime;
+	u32 fw_ver;
 };
 
 /* ipc map

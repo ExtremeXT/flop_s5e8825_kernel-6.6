@@ -36,19 +36,19 @@
 #include <linux/list.h>
 #include <linux/spinlock.h>
 #include <linux/semaphore.h>
-#include <soc/samsung/exynos/nanohub.h>
+#include <linux/platform_data/nanohub.h>
 #include <linux/sched/clock.h>
 #include <linux/sched/signal.h>
 #include <linux/delay.h>
 #include <linux/kthread.h>
 #if IS_ENABLED(CONFIG_EXYNOS_S2MPU)
-#include <soc/samsung/exynos/exynos-s2mpu.h>
+#include <soc/samsung/exynos-s2mpu.h>
 #endif
 #if IS_ENABLED(CONFIG_EXYNOS_SYSTEM_EVENT)
-#include <soc/samsung/exynos/sysevent.h>
+#include <soc/samsung/sysevent.h>
 #endif
 #if IS_ENABLED(CONFIG_EXYNOS_IMGLOADER)
-#include <soc/samsung/exynos/imgloader.h>
+#include <soc/samsung/imgloader.h>
 #include <linux/firmware.h>
 #endif
 #if IS_ENABLED(CONFIG_EXYNOS_PD_EL3)
@@ -214,7 +214,7 @@ struct contexthub_symbol_table {
 	unsigned int count;
 	unsigned int name_offset;
 	unsigned int reserved;
-	struct contexthub_symbol_addr symbol[];
+	struct contexthub_symbol_addr symbol[0];
 };
 
 struct contexthub_notifi_info {
@@ -328,6 +328,8 @@ struct contexthub_ipc_info {
 	wait_queue_head_t aon_wait;
 	bool aon_flag;
 #endif
+	//struct notifier_block shub_ipc_nb;
+	//struct notifier_block shub_dump_nb;
 };
 
 #define IPC_HW_WRITE_DUMPGPR_CTRL(base, val) \
@@ -506,6 +508,7 @@ int contexthub_ipc_write(struct contexthub_ipc_info *chub, uint8_t *tx, int leng
 void contexthub_handle_debug(struct contexthub_ipc_info *chub, enum chub_err_type err);
 int contexthub_verify_symtable(struct contexthub_ipc_info *chub, void *data, size_t size);
 int contexthub_bootup_init(struct contexthub_ipc_info *chub);
+uint32_t contexthub_get_fw_version(const char *name, struct device *dev);
 int contexthub_poweron(struct contexthub_ipc_info *chub);
 int contexthub_shutdown(struct contexthub_ipc_info *chub);
 int contexthub_reset(struct contexthub_ipc_info *chub, bool force_load, enum chub_err_type err);
@@ -657,6 +660,23 @@ static inline int contexthub_imgloader_mem_setup(struct imgloader_desc *desc, co
 
 static inline int contexthub_download_image(struct contexthub_ipc_info *chub, int idx)
 {
+#ifdef CONFIG_SENSORS_SSP
+	enum {
+		FW_DEFAULT = 0,
+		FW_SPU = 1,
+		FW_MAX = 2,
+	};
+
+	u32 fw_version[FW_MAX] = {0, };
+	int i = 0;
+
+	for (i = 0; i < FW_MAX; i++) {
+		fw_version[i] = contexthub_get_fw_version(chub->chub_img_desc[i].fw_name, chub->dev);
+		nanohub_info("%s fw name: %s(%d)\n", __func__, chub->chub_img_desc[i].fw_name, fw_version[i]);
+	}
+
+	idx = fw_version[FW_DEFAULT] < fw_version[FW_SPU] ? FW_SPU : FW_DEFAULT;
+#endif
 	return imgloader_boot(&chub->chub_img_desc[idx]);
 }
 
@@ -684,18 +704,27 @@ static inline int contexthub_imgloader_desc_init(struct contexthub_ipc_info *chu
 static inline int contexthub_imgloader_init(struct contexthub_ipc_info *chub)
 {
 	int ret = 0;
-	int i = 0, j;
+	int i = 0, j = 0;
 
 	if (!chub->multi_os) {
-		ret |= contexthub_imgloader_desc_init(chub,
-				&chub->chub_img_desc[i], OS_IMAGE_DEFAULT, i);
-		i++;
+#ifdef CONFIG_SENSORS_SSP
+		struct device_node *node = chub->dev->of_node;
+		const char *os_name = of_get_property(node, "os-name", NULL);
+
+		nanohub_info("%s read os-name from dt fw name: %s\n", __func__, os_name);
+
+		ret = contexthub_imgloader_desc_init(chub, &chub->chub_img_desc[i],
+						     os_name != NULL ? os_name : OS_IMAGE_DEFAULT, i);
+		ret = contexthub_imgloader_desc_init(chub, &chub->chub_img_desc[i+1],
+						     "/sensorhub/shub_spu.bin", i+1);
+#else
+		ret = contexthub_imgloader_desc_init(chub, &chub->chub_img_desc[i],
+						     OS_IMAGE_DEFAULT, i);
+#endif
 	} else {
-		do {
-			ret |= contexthub_imgloader_desc_init(chub,
-					&chub->chub_img_desc[i], os_image[i], i);
-			i++;
-		} while (i < MAX_FIRMWARE_NUM);
+		for (j = 0 ; i < MAX_FIRMWARE_NUM; i++, j++)
+			ret |= contexthub_imgloader_desc_init(chub, &chub->chub_img_desc[i],
+							      os_image[j], i);
 	}
 
 	for (j = 0 ; j < i ; j++)

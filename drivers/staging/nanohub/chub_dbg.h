@@ -13,7 +13,7 @@
 #define __CHUB_DEBUG_H
 
 #include <linux/platform_device.h>
-#include <soc/samsung/exynos/debug-snapshot.h>
+#include <soc/samsung/debug-snapshot.h>
 #include "chub.h"
 
 enum dbg_dump_area {

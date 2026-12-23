@@ -35,7 +35,7 @@
 #include <linux/sched/prio.h>
 #include <linux/sched/signal.h>
 #include <linux/time.h>
-#include <soc/samsung/exynos/nanohub.h>
+#include <linux/platform_data/nanohub.h>
 #include <linux/i2c.h>
 #include <linux/spi/spi.h>
 #include <uapi/linux/sched/types.h>
@@ -471,7 +471,7 @@ int request_wakeup_ex(struct nanohub_data *data, long timeout_ms,
 				priority:%d, ap_int:%d, cur->status:%d, \
 				lock:%d, reset:%d, w:%d, w_lock:%d, w_acq:%d(key:%d)\n",
 				timeout, timeout_ms, data->wakeup_err_cnt, priority_lock,
-				nanohub_irq_fired(data), current->__state,
+				nanohub_irq_fired(data), current->state,
 				lock_mode, atomic_read(&chub->in_reset),
 				atomic_read(&data->wakeup_cnt), atomic_read(&data->wakeup_lock_cnt),
 				atomic_read(&data->wakeup_acquired), key);
@@ -1157,7 +1157,7 @@ static int nanohub_kthread(void *arg)
 	ktime_t ktime_delta;
 	uint32_t clear_interrupts[8] = { 0x00000006 };
 	static const struct sched_param param = {
-		.sched_priority = (MAX_RT_PRIO/2)-1,
+		.sched_priority = (MAX_USER_RT_PRIO/2)-1,
 	};
 
 	data->kthread_err_cnt = 0;
@@ -1286,7 +1286,7 @@ struct iio_dev *nanohub_probe(struct device *dev, struct iio_dev *iio_dev)
 	}
 
 	iio_dev->name = "nanohub";
-	//iio_dev->driver_module = THIS_MODULE;
+	iio_dev->driver_module = THIS_MODULE;
 	iio_dev->dev.parent = dev;
 	iio_dev->info = &nanohub_iio_info;
 	iio_dev->channels = NULL;
@@ -1364,7 +1364,7 @@ int nanohub_init(void)
 {
 	int ret = 0;
 
-	sensor_class = class_create("nanohub");
+	sensor_class = class_create(THIS_MODULE, "nanohub");
 	if (IS_ERR(sensor_class)) {
 		ret = PTR_ERR(sensor_class);
 		pr_err("nanohub: class_create failed; err=%d\n", ret);

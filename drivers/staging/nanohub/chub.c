@@ -10,24 +10,28 @@
  */
 
 #if IS_ENABLED(CONFIG_EXYNOS_SYSTEM_EVENT)
-#include <soc/samsung/exynos/sysevent.h>
+#include <soc/samsung/sysevent.h>
 #endif
 #if IS_ENABLED(CONFIG_EXYNOS_MEMORY_LOGGER)
-#include <soc/samsung/exynos/memlogger.h>
+#include <soc/samsung/memlogger.h>
 #endif
 #if IS_ENABLED(CONFIG_EXYNOS_ITMON)
-#include <soc/samsung/exynos/exynos-itmon.h>
+#include <soc/samsung/exynos-itmon.h>
 #endif
 
 #include <linux/soc/samsung/exynos-pmu.h>
 
 #include <linux/interrupt.h>
-#include <linux/panic_notifier.h>
 
 #include "chub.h"
 #include "ipc_chub.h"
 #include "chub_dbg.h"
 #include "chub_exynos.h"
+
+#ifdef CONFIG_SENSORS_SSP
+#include "ssp_platform.h"
+#include "ssp.h"
+#endif
 
 #if IS_ENABLED(CONFIG_SHUB)
 #include "chub_shub.h"
@@ -136,7 +140,7 @@ static void __iomem *get_iomem_with_range(struct platform_device *pdev, const ch
 	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, name);
 	ret = devm_ioremap_resource(&pdev->dev, res);
 	if (IS_ERR(ret)) {
-		nanohub_dev_err(&pdev->dev, "fails to ioremap resource %s\n", name);
+		nanohub_dev_err(&pdev->dev, "fails to ioremap resource  %s\n", name);
 		return ret;
 	}
 
@@ -194,7 +198,8 @@ static int contexthub_dt_init(struct platform_device *pdev,
 	}
 	nanohub_dev_debug(dev, "%s: chub irq mailbox %d\n", __func__, chub->irq_mailbox);
 
-#if IS_ENABLED(CONFIG_SHUB)
+	/* request irq handler */
+#if IS_ENABLED(CONFIG_SENSORS_SSP) || IS_ENABLED(CONFIG_SHUB)
 	ret = devm_request_threaded_irq(dev, chub->irq_mailbox, NULL, contexthub_irq_handler,
 			       IRQF_ONESHOT, dev_name(dev), chub);
 #else
@@ -299,7 +304,7 @@ static int contexthub_dt_init(struct platform_device *pdev,
 	of_property_read_u32(node, "chub-irq-pin-len", &chub->irq_pin_len);
 	if (chub->irq_pin_len) {
 		if (chub->irq_pin_len > ARRAY_SIZE(chub->irq_pins)) {
-			dev_err(&pdev->dev, "failed to get irq pin length %d, %lu\n",
+			dev_err(&pdev->dev, "failed to get irq pin length %d, %d\n",
 				chub->irq_pin_len, sizeof(chub->irq_pins));
 			chub->irq_pin_len = 0;
 			return -EINVAL;
@@ -388,9 +393,17 @@ static int contexthub_itmon_notifier(struct notifier_block *nb,
 			contexthub_shutdown(data);
 			contexthub_handle_debug(data, CHUB_ERR_ITMON);
 		}
+#if IS_ENABLED(CONFIG_SHUB_DEBUG)
+		return NOTIFY_OK;
+#else
 		return ITMON_SKIP_MASK;
+#endif
 	}
+#if IS_ENABLED(CONFIG_SHUB_DEBUG)
+	return NOTIFY_DONE;
+#else
 	return NOTIFY_OK;
+#endif
 }
 #endif
 
@@ -694,7 +707,14 @@ static int contexthub_ipc_probe(struct platform_device *pdev)
 		dev_err(&pdev->dev, "block poweron failed\n");
 		return ret;
 	}
-
+#ifdef CONFIG_SENSORS_SSP
+	ret = ssp_device_probe(pdev);
+	if(ret < 0) {
+		dev_err(&pdev->dev, "%s failed to probe ssp %d\n",
+			__func__, ret);
+		return ret;
+	}
+#endif
 	spin_lock_init(&chub->logout_lock);
 	atomic_set(&chub->chub_status, CHUB_ST_NO_POWER);
 #if IS_ENABLED(CONFIG_EXYNOS_ITMON)
@@ -749,9 +769,11 @@ static int contexthub_ipc_probe(struct platform_device *pdev)
 	}
 
 	nanohub_dev_info(&pdev->dev, "Probe done. sensor_drv:%s\n", chub->data ? "on" : "off");
+
 #if IS_ENABLED(CONFIG_SHUB)
 	set_contexthub_info(chub);
 #endif
+
 	return 0;
 }
 
@@ -761,6 +783,9 @@ static int contexthub_ipc_remove(struct platform_device *pdev)
 
 	kthread_stop(chub->log_kthread);
 	chub_wake_lock_destroy(chub->ws_reset);
+#ifdef CONFIG_SENSORS_SSP
+	ssp_device_remove(pdev);
+#endif
 	return 0;
 }
 
@@ -807,8 +832,7 @@ static int contexthub_alive_noirq(struct contexthub_ipc_info *ipc)
 	ipc_write_hw_value(IPC_VAL_HW_AP_STATUS, AP_WAKE);
 #else
 	ipc_write_hw_value(IPC_VAL_HW_AP_STATUS, CHUB_PG_OUT);
-#endif 
-
+#endif
 	ipc_hw_gen_interrupt(ipc->mailbox, ipc->chub_ipc->opp_mb_id, IRQ_NUM_CHUB_ALIVE);
 
 	atomic_set(&ipc->chub_alive_lock.flag, 0);
@@ -848,6 +872,7 @@ static int contexthub_suspend_noirq(struct device *dev)
 		return 0;
 
 	enable_irq_wake(ipc->irq_mailbox);
+
 #if IS_ENABLED(CONFIG_SHUB)
 	nanohub_dev_info(dev, "%s: send ap sleep\n", __func__);
 	ipc_write_hw_value(IPC_VAL_HW_AP_STATUS, AP_SLEEP);
@@ -872,6 +897,9 @@ static int contexthub_suspend(struct device *dev)
 	cancel_delayed_work(&chub->sensor_alive_work);
 	chub->sensor_alive_work_run = false;
 #endif
+#endif
+#ifdef CONFIG_SENSORS_SSP
+	ssp_device_suspend(dev);
 #endif
 	nanohub_dev_info(dev, "%s: irq-pend:ap:%x,chub:%x\n", __func__,
 		ipc_hw_read_int_status_reg_all(chub->mailbox, chub_ipc->my_mb_id),
@@ -915,6 +943,9 @@ static int contexthub_resume(struct device *dev)
 #endif
 	atomic_set(&chub->chub_sleep, 0);
 
+#ifdef CONFIG_SENSORS_SSP
+	ssp_device_resume(dev);
+#endif
 	nanohub_dev_info(dev, "%s: irq-pend:ap:%x,chub:%x\n", __func__,
 		ipc_hw_read_int_status_reg_all(chub->mailbox, chub_ipc->my_mb_id),
 		ipc_hw_read_int_status_reg_all(chub->mailbox, chub_ipc->opp_mb_id));
@@ -924,27 +955,27 @@ static int contexthub_resume(struct device *dev)
 #if IS_ENABLED(CONFIG_SHUB)
 static int contexthub_prepare(struct device *dev)
 {
-	struct contexthub_ipc_info *ipc = dev_get_drvdata(dev);
+	struct contexthub_ipc_info *chub = dev_get_drvdata(dev);
 
-	if (atomic_read(&ipc->chub_status) != CHUB_ST_RUN)
+	if (atomic_read(&chub->chub_status) != CHUB_ST_RUN)
 		return 0;
 
 	nanohub_dev_info(dev, "%s\n", __func__);
 	ipc_write_hw_value(IPC_VAL_HW_AP_STATUS, AP_PREPARE);
-	ipc_hw_gen_interrupt(ipc->mailbox, ipc->chub_ipc->opp_mb_id, IRQ_NUM_CHUB_ALIVE);
+	ipc_hw_gen_interrupt(chub->mailbox, chub->chub_ipc->opp_mb_id, IRQ_NUM_CHUB_ALIVE);
 
 	return 0;
 }
 
 static void contexthub_complete(struct device *dev)
 {
-	struct contexthub_ipc_info *ipc = dev_get_drvdata(dev);
+	struct contexthub_ipc_info *chub = dev_get_drvdata(dev);
 
-	if (atomic_read(&ipc->chub_status) != CHUB_ST_RUN)
+	if (atomic_read(&chub->chub_status) != CHUB_ST_RUN)
 		return;
 
 	nanohub_dev_info(dev, "%s\n", __func__);
-	contexthub_alive(ipc);
+	contexthub_alive(chub);
 }
 #endif
 
