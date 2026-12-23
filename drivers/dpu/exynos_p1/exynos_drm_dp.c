@@ -2610,9 +2610,9 @@ static int usb_typec_dp_notification(struct notifier_block *nb,
 {
 	struct dp_device *dp = container_of(nb,
 			struct dp_device, dp_typec_nb);
-	CC_NOTI_TYPEDEF usb_typec_info = *(CC_NOTI_TYPEDEF *)data;
+	PD_NOTI_TYPEDEF usb_typec_info = *(PD_NOTI_TYPEDEF *)data;
 
-	if (usb_typec_info.dest != CCIC_NOTIFY_DEV_DP)
+	if (usb_typec_info.dest != PDIC_NOTIFY_DEV_DP)
 		return 0;
 
 	dp_debug(dp, "action (%ld) dump(0x%01x, 0x%01x, 0x%02x, 0x%04x, 0x%04x, 0x%04x)\n",
@@ -2620,19 +2620,19 @@ static int usb_typec_dp_notification(struct notifier_block *nb,
 			usb_typec_info.sub1, usb_typec_info.sub2, usb_typec_info.sub3);
 
 	switch (usb_typec_info.id) {
-	case CCIC_NOTIFY_ID_DP_CONNECT:
+	case PDIC_NOTIFY_ID_DP_CONNECT:
 		switch (usb_typec_info.sub1) {
-		case CCIC_NOTIFY_DETACH:
-			dp_info(dp, "CCIC_NOTIFY_ID_DP_CONNECT, %x\n", usb_typec_info.sub1);
-			dp->cal_res.ccic_notify_dp_conf = CCIC_NOTIFY_DP_PIN_UNKNOWN;
+		case PDIC_NOTIFY_DETACH:
+			dp_info(dp, "PDIC_NOTIFY_ID_DP_CONNECT, %x\n", usb_typec_info.sub1);
+			dp->cal_res.pdic_notify_dp_conf = PDIC_NOTIFY_DP_PIN_UNKNOWN;
 			dp->ccic_link_conf = false;
 			dp->ccic_hpd = false;
 			dp_hdcp22_notify_state(DP_DISCONNECT);
 			dp_hpd_changed(dp, EXYNOS_HPD_UNPLUG);
 			dp_aux_onoff(dp, 0);
 			break;
-		case CCIC_NOTIFY_ATTACH:
-			dp_info(dp, "CCIC_NOTIFY_ID_DP_CONNECT, %x\n", usb_typec_info.sub1);
+		case PDIC_NOTIFY_ATTACH:
+			dp_info(dp, "PDIC_NOTIFY_ID_DP_CONNECT, %x\n", usb_typec_info.sub1);
 			dp->sink_info.ven_id = usb_typec_info.sub2;
 			dp->sink_info.prod_id = usb_typec_info.sub3;
 			dp_info(dp, "VID:0x%X, PID:0x%X\n", dp->sink_info.ven_id, dp->sink_info.prod_id);
@@ -2644,59 +2644,59 @@ static int usb_typec_dp_notification(struct notifier_block *nb,
 
 		break;
 
-	case CCIC_NOTIFY_ID_DP_LINK_CONF:
-		dp_info(dp, "CCIC_NOTIFY_ID_DP_LINK_CONF %x\n",
+	case PDIC_NOTIFY_ID_DP_LINK_CONF:
+		dp_info(dp, "PDIC_NOTIFY_ID_DP_LINK_CONF %x\n",
 				usb_typec_info.sub1);
 		dp_aux_sel(dp);
 		switch (usb_typec_info.sub1) {
-		case CCIC_NOTIFY_DP_PIN_UNKNOWN:
-			dp->cal_res.ccic_notify_dp_conf = CCIC_NOTIFY_DP_PIN_UNKNOWN;
+		case PDIC_NOTIFY_DP_PIN_UNKNOWN:
+			dp->cal_res.pdic_notify_dp_conf = PDIC_NOTIFY_DP_PIN_UNKNOWN;
 			break;
-		case CCIC_NOTIFY_DP_PIN_A:
-			dp->cal_res.ccic_notify_dp_conf = CCIC_NOTIFY_DP_PIN_A;
+		case PDIC_NOTIFY_DP_PIN_A:
+			dp->cal_res.pdic_notify_dp_conf = PDIC_NOTIFY_DP_PIN_A;
 			break;
-		case CCIC_NOTIFY_DP_PIN_B:
+		case PDIC_NOTIFY_DP_PIN_B:
 			dp->cal_res.dp_sw_sel = !dp->cal_res.dp_sw_sel;
-			dp->cal_res.ccic_notify_dp_conf = CCIC_NOTIFY_DP_PIN_B;
+			dp->cal_res.pdic_notify_dp_conf = PDIC_NOTIFY_DP_PIN_B;
 			break;
-		case CCIC_NOTIFY_DP_PIN_C:
-			dp->cal_res.ccic_notify_dp_conf = CCIC_NOTIFY_DP_PIN_C;
+		case PDIC_NOTIFY_DP_PIN_C:
+			dp->cal_res.pdic_notify_dp_conf = PDIC_NOTIFY_DP_PIN_C;
 			break;
-		case CCIC_NOTIFY_DP_PIN_D:
-			dp->cal_res.ccic_notify_dp_conf = CCIC_NOTIFY_DP_PIN_D;
+		case PDIC_NOTIFY_DP_PIN_D:
+			dp->cal_res.pdic_notify_dp_conf = PDIC_NOTIFY_DP_PIN_D;
 			break;
-		case CCIC_NOTIFY_DP_PIN_E:
-			dp->cal_res.ccic_notify_dp_conf = CCIC_NOTIFY_DP_PIN_E;
+		case PDIC_NOTIFY_DP_PIN_E:
+			dp->cal_res.pdic_notify_dp_conf = PDIC_NOTIFY_DP_PIN_E;
 			break;
-		case CCIC_NOTIFY_DP_PIN_F:
-			dp->cal_res.ccic_notify_dp_conf = CCIC_NOTIFY_DP_PIN_F;
+		case PDIC_NOTIFY_DP_PIN_F:
+			dp->cal_res.pdic_notify_dp_conf = PDIC_NOTIFY_DP_PIN_F;
 			break;
 		default:
-			dp->cal_res.ccic_notify_dp_conf = CCIC_NOTIFY_DP_PIN_UNKNOWN;
+			dp->cal_res.pdic_notify_dp_conf = PDIC_NOTIFY_DP_PIN_UNKNOWN;
 			break;
 		}
 
-		if (dp->cal_res.ccic_notify_dp_conf) {
+		if (dp->cal_res.pdic_notify_dp_conf) {
 			dp->ccic_link_conf = true;
 			if (dp->ccic_hpd)
 				dp_hpd_changed(dp, EXYNOS_HPD_PLUG);
 		}
 		break;
 
-	case CCIC_NOTIFY_ID_DP_HPD:
-		dp_info(dp, "CCIC_NOTIFY_ID_DP_HPD, %x, %x\n",
+	case PDIC_NOTIFY_ID_DP_HPD:
+		dp_info(dp, "PDIC_NOTIFY_ID_DP_HPD, %x, %x\n",
 				usb_typec_info.sub1, usb_typec_info.sub2);
 		switch (usb_typec_info.sub1) {
-		case CCIC_NOTIFY_IRQ:
+		case PDIC_NOTIFY_IRQ:
 			break;
-		case CCIC_NOTIFY_LOW:
+		case PDIC_NOTIFY_LOW:
 			dp->ccic_hpd = false;
 			dp_hdcp22_notify_state(DP_DISCONNECT);
 			dp_hpd_changed(dp, EXYNOS_HPD_UNPLUG);
 			break;
-		case CCIC_NOTIFY_HIGH:
+		case PDIC_NOTIFY_HIGH:
 			if ((dp_get_hpd_state(dp) != EXYNOS_HPD_UNPLUG) &&
-					usb_typec_info.sub2 == CCIC_NOTIFY_IRQ) {
+					usb_typec_info.sub2 == PDIC_NOTIFY_IRQ) {
 				queue_delayed_work(dp->dp_wq, &dp->hpd_irq_work, 0);
 				return 0;
 			} else {
@@ -2749,7 +2749,7 @@ static void dp_notifier_register_work(struct work_struct *work)
 		dp->notifier_registered = 1;
 		dp_info(dp, "notifier registered\n");
 		register_fn(&dp->dp_typec_nb,
-			usb_typec_dp_notification, MANAGER_NOTIFY_CCIC_DP);
+			usb_typec_dp_notification, MANAGER_NOTIFY_PDIC_DP);
 	}
 }
 #elif IS_ENABLED(CONFIG_IFCONN_NOTIFIER)

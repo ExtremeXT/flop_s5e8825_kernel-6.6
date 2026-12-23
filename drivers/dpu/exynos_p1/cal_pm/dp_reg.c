@@ -613,22 +613,22 @@ void dp_reg_phy_mode_setting(struct dp_cal_res *cal_res)
 
 #if IS_ENABLED(CONFIG_USB_TYPEC_MANAGER_NOTIFIER)
 	cal_log_info(0, "CONFIG_USB_TYPEC_MANAGER_NOTIFIER\n");
-	switch (cal_res->ccic_notify_dp_conf) {
-	case CCIC_NOTIFY_DP_PIN_UNKNOWN:
-		cal_log_debug(0, "CCIC_NOTIFY_DP_PIN_UNKNOWN\n");
+	switch (cal_res->pdic_notify_dp_conf) {
+	case PDIC_NOTIFY_DP_PIN_UNKNOWN:
+		cal_log_debug(0, "PDIC_NOTIFY_DP_PIN_UNKNOWN\n");
 		break;
 
-	case CCIC_NOTIFY_DP_PIN_A:
-		cal_log_info(0, "CCIC_NOTIFY_DP_PIN_A\n");
+	case PDIC_NOTIFY_DP_PIN_A:
+		cal_log_info(0, "PDIC_NOTIFY_DP_PIN_A\n");
 		break;
-	case CCIC_NOTIFY_DP_PIN_B:
-		cal_log_info(0, "CCIC_NOTIFY_DP_PIN_B\n");
+	case PDIC_NOTIFY_DP_PIN_B:
+		cal_log_info(0, "PDIC_NOTIFY_DP_PIN_B\n");
 		break;
-	case CCIC_NOTIFY_DP_PIN_C:
-		cal_log_info(0, "CCIC_NOTIFY_DP_PIN_C\n");
+	case PDIC_NOTIFY_DP_PIN_C:
+		cal_log_info(0, "PDIC_NOTIFY_DP_PIN_C\n");
 		fallthrough;
-	case CCIC_NOTIFY_DP_PIN_E:
-		cal_log_info(0, "CCIC_NOTIFY_DP_PIN_E\n");
+	case PDIC_NOTIFY_DP_PIN_E:
+		cal_log_info(0, "PDIC_NOTIFY_DP_PIN_E\n");
 #if IS_ENABLED(CONFIG_USB_DWC3_EXYNOS_MODULE)
 		dwc3_exynos_otg_inform_dp_use(1, 4);
 #endif
@@ -652,11 +652,11 @@ void dp_reg_phy_mode_setting(struct dp_cal_res *cal_res)
 			DP_TX2_DISABLE | DP_TX3_DISABLE;
 		break;
 
-	case CCIC_NOTIFY_DP_PIN_D:
-		cal_log_info(0, "CCIC_NOTIFY_DP_PIN_D\n");
+	case PDIC_NOTIFY_DP_PIN_D:
+		cal_log_info(0, "PDIC_NOTIFY_DP_PIN_D\n");
 		fallthrough;
-	case CCIC_NOTIFY_DP_PIN_F:
-		cal_log_info(0, "CCIC_NOTIFY_DP_PIN_F\n");
+	case PDIC_NOTIFY_DP_PIN_F:
+		cal_log_info(0, "PDIC_NOTIFY_DP_PIN_F\n");
 #if IS_ENABLED(CONFIG_USB_DWC3_EXYNOS_MODULE)
 		dwc3_exynos_otg_inform_dp_use(1, 2);
 #endif
@@ -677,7 +677,7 @@ void dp_reg_phy_mode_setting(struct dp_cal_res *cal_res)
 		break;
 
 	default:
-		cal_log_debug(0, "CCIC_NOTIFY_DP_PIN_UNKNOWN\n");
+		cal_log_debug(0, "PDIC_NOTIFY_DP_PIN_UNKNOWN\n");
 		break;
 	}
 #elif IS_ENABLED(CONFIG_IFCONN_NOTIFIER)
@@ -1132,11 +1132,11 @@ void dp_reg_set_phy_tune(struct dp_cal_res *cal_res, u32 phy_lane_num, u32 amp_l
 void dp_reg_set_phy_voltage_and_pre_emphasis(struct dp_cal_res *cal_res, u8 *voltage, u8 *pre_emphasis)
 {
 #if IS_ENABLED(CONFIG_USB_TYPEC_MANAGER_NOTIFIER)
-	switch (cal_res->ccic_notify_dp_conf) {
-	case CCIC_NOTIFY_DP_PIN_UNKNOWN:
+	switch (cal_res->pdic_notify_dp_conf) {
+	case PDIC_NOTIFY_DP_PIN_UNKNOWN:
 		break;
 
-	case CCIC_NOTIFY_DP_PIN_A:
+	case PDIC_NOTIFY_DP_PIN_A:
 		if (cal_res->dp_sw_sel) {
 			dp_reg_set_phy_tune(cal_res, 0, voltage[1], pre_emphasis[1]);
 			dp_reg_set_phy_tune(cal_res, 1, voltage[2], pre_emphasis[2]);
@@ -1149,7 +1149,7 @@ void dp_reg_set_phy_voltage_and_pre_emphasis(struct dp_cal_res *cal_res, u8 *vol
 			dp_reg_set_phy_tune(cal_res, 3, voltage[1], pre_emphasis[1]);
 		}
 		break;
-	case CCIC_NOTIFY_DP_PIN_B:
+	case PDIC_NOTIFY_DP_PIN_B:
 		if (cal_res->dp_sw_sel) {
 			dp_reg_set_phy_tune(cal_res, 2, voltage[0], pre_emphasis[0]);
 			dp_reg_set_phy_tune(cal_res, 3, voltage[1], pre_emphasis[1]);
@@ -1159,8 +1159,8 @@ void dp_reg_set_phy_voltage_and_pre_emphasis(struct dp_cal_res *cal_res, u8 *vol
 		}
 		break;
 
-	case CCIC_NOTIFY_DP_PIN_C:
-	case CCIC_NOTIFY_DP_PIN_E:
+	case PDIC_NOTIFY_DP_PIN_C:
+	case PDIC_NOTIFY_DP_PIN_E:
 		if (cal_res->dp_sw_sel) {
 			dp_reg_set_phy_tune(cal_res, 0, voltage[2], pre_emphasis[2]);
 			dp_reg_set_phy_tune(cal_res, 1, voltage[3], pre_emphasis[3]);
@@ -1174,8 +1174,8 @@ void dp_reg_set_phy_voltage_and_pre_emphasis(struct dp_cal_res *cal_res, u8 *vol
 		}
 		break;
 
-	case CCIC_NOTIFY_DP_PIN_D:
-	case CCIC_NOTIFY_DP_PIN_F:
+	case PDIC_NOTIFY_DP_PIN_D:
+	case PDIC_NOTIFY_DP_PIN_F:
 		if (cal_res->dp_sw_sel) {
 			dp_reg_set_phy_tune(cal_res, 2, voltage[1], pre_emphasis[1]);
 			dp_reg_set_phy_tune(cal_res, 3, voltage[0], pre_emphasis[0]);
@@ -2224,12 +2224,12 @@ void dp_reg_usb_tune_reset(int dir)
 void dp_reg_set_lane_map_config(struct dp_cal_res *cal_res)
 {
 #if IS_ENABLED(CONFIG_USB_TYPEC_MANAGER_NOTIFIER)
-	switch (cal_res->ccic_notify_dp_conf) {
-	case CCIC_NOTIFY_DP_PIN_UNKNOWN:
+	switch (cal_res->pdic_notify_dp_conf) {
+	case PDIC_NOTIFY_DP_PIN_UNKNOWN:
 		dp_reg_set_lane_map(0, 1, 2, 3);
 		break;
 
-	case CCIC_NOTIFY_DP_PIN_A:
+	case PDIC_NOTIFY_DP_PIN_A:
 		dp_reg_usb_tune_reset(cal_res->dp_sw_sel);
 		if (cal_res->dp_sw_sel)
 			dp_reg_set_lane_map(0, 1, 2, 3);
@@ -2237,19 +2237,19 @@ void dp_reg_set_lane_map_config(struct dp_cal_res *cal_res)
 			dp_reg_set_lane_map(0, 1, 2, 3);
 		break;
 
-	case CCIC_NOTIFY_DP_PIN_B:
+	case PDIC_NOTIFY_DP_PIN_B:
 		if (cal_res->dp_sw_sel)
 			dp_reg_set_lane_map(0, 1, 2, 3);
 		else
 			dp_reg_set_lane_map(0, 1, 2, 3);
 		break;
 
-	case CCIC_NOTIFY_DP_PIN_C:
-	case CCIC_NOTIFY_DP_PIN_E:
+	case PDIC_NOTIFY_DP_PIN_C:
+	case PDIC_NOTIFY_DP_PIN_E:
 		dp_reg_usb_tune_reset(cal_res->dp_sw_sel);
 		fallthrough;
-	case CCIC_NOTIFY_DP_PIN_D:
-	case CCIC_NOTIFY_DP_PIN_F:
+	case PDIC_NOTIFY_DP_PIN_D:
+	case PDIC_NOTIFY_DP_PIN_F:
 		if (cal_res->dp_sw_sel)
 			dp_reg_set_lane_map(0, 1, 2, 3);
 		else
@@ -2367,15 +2367,15 @@ void dp_reg_phy_post_init(struct dp_cal_res *cal_res)
 	u32 link_rate = dp_reg_phy_get_link_bw(cal_res);
 
 #if IS_ENABLED(CONFIG_USB_TYPEC_MANAGER_NOTIFIER)
-	switch (cal_res->ccic_notify_dp_conf) {
-	case CCIC_NOTIFY_DP_PIN_UNKNOWN:
+	switch (cal_res->pdic_notify_dp_conf) {
+	case PDIC_NOTIFY_DP_PIN_UNKNOWN:
 		break;
-	case CCIC_NOTIFY_DP_PIN_A:
+	case PDIC_NOTIFY_DP_PIN_A:
 		break;
-	case CCIC_NOTIFY_DP_PIN_B:
+	case PDIC_NOTIFY_DP_PIN_B:
 		break;
-	case CCIC_NOTIFY_DP_PIN_C:
-	case CCIC_NOTIFY_DP_PIN_E:
+	case PDIC_NOTIFY_DP_PIN_C:
+	case PDIC_NOTIFY_DP_PIN_E:
 		req_status_val = req_status_mask =
 			DP_TX0_REQ_STATUS | DP_TX1_REQ_STATUS |
 			DP_TX2_REQ_STATUS | DP_TX3_REQ_STATUS;
@@ -2386,8 +2386,8 @@ void dp_reg_phy_post_init(struct dp_cal_res *cal_res)
 		datapath_control_val[1] = 0x00000f0f;
 		datapath_control_val[2] = 0x000f0f0f;
 		break;
-	case CCIC_NOTIFY_DP_PIN_D:
-	case CCIC_NOTIFY_DP_PIN_F:
+	case PDIC_NOTIFY_DP_PIN_D:
+	case PDIC_NOTIFY_DP_PIN_F:
 		req_status_val = req_status_mask =
 			DP_TX0_REQ_STATUS | DP_TX1_REQ_STATUS;
 		pstate_mask = pstate_val =

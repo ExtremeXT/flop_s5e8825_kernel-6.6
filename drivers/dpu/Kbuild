@@ -53,3 +53,9 @@ exynos-drm-$(CONFIG_EXYNOS_GPU_PROFILER)	+= exynos_drm_profiler.o
 
 obj-$(CONFIG_DRM_SAMSUNG_DPU)		+= exynos-drm.o
 obj-$(CONFIG_DRM_PANEL_MCD_COMMON)	+= panel/
+
+exynos-drm-$(CONFIG_DRM_SAMSUNG_DP)	+= exynos_p1/exynos_drm_dp.o		\
+					   exynos_p1/exynos_drm_dp_edid.o	\
+					   exynos_p1/exynos_drm_dp_hdcp13.o	\
+					   exynos_p1/exynos_drm_dp_hdcp22_if.o	\
+					   exynos_p1/cal_pm/dp_reg.o

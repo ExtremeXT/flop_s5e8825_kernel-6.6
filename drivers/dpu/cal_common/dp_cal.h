@@ -17,7 +17,7 @@
 #include <media/v4l2-dv-timings.h>
 #include <uapi/linux/v4l2-dv-timings.h>
 
-#if defined(CONFIG_USB_TYPEC_MANAGER_NOTIFIER)
+#if IS_ENABLED(CONFIG_USB_TYPEC_MANAGER_NOTIFIER)
 #include <linux/usb/typec/manager/usb_typec_manager_notifier.h>
 #include <linux/usb/typec/common/pdic_notifier.h>
 #elif IS_ENABLED(CONFIG_IFCONN_NOTIFIER)
@@ -448,8 +448,8 @@ struct infoframe {
  */
 struct dp_cal_res {
 /* PDIC */
-#if defined(CONFIG_USB_TYPEC_MANAGER_NOTIFIER)
-	ccic_notifier_dp_pinconf_t ccic_notify_dp_conf;
+#if IS_ENABLED(CONFIG_USB_TYPEC_MANAGER_NOTIFIER)
+	pdic_notifier_dp_pinconf_t pdic_notify_dp_conf;
 #elif IS_ENABLED(CONFIG_IFCONN_NOTIFIER)
 	ifconn_notifier_dp_pinconf_t ifconn_notify_dp_conf;
 #endif
