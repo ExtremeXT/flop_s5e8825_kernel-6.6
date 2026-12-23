@@ -351,9 +351,9 @@ int ssp_do_transfer(struct ssp_data *data, struct ssp_msg *msg,
 
 			pr_err("[SSP] %s(): completion is timeout!\n",
 				__func__);
-			pr_err("[SSP] ==========TIME-OUT MSG================\n", __func__);
+			pr_err("[SSP] %s() ==========TIME-OUT MSG================\n", __func__);
 			DEBUG_SHOW_HEX_SEND((unsigned char *)msg, length);
-			pr_err("[SSP] ======================================\n", __func__);
+			pr_err("[SSP] %s(): ======================================\n", __func__);
 			status = -2;
 
 			mutex_lock(&data->pending_mutex);

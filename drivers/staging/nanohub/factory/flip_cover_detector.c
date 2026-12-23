@@ -90,7 +90,7 @@ int fcd_notifier_call_chain(unsigned long val, void *v)
 		pr_info("[SSP] [FACTORY] %s: fcd not available\n", __func__);
 		return -1;
 	} else {
-		pr_info("[SSP] [FACTORY] %s - %d\n", __func__, val);
+		pr_info("[SSP] [FACTORY] %s - %lu\n", __func__, val);
 		return blocking_notifier_call_chain(&fcd_nb_head, val, v);
 	}
 }

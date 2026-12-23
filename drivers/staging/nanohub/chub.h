@@ -42,13 +42,13 @@
 #include <linux/delay.h>
 #include <linux/kthread.h>
 #if IS_ENABLED(CONFIG_EXYNOS_S2MPU)
-#include <soc/samsung/exynos-s2mpu.h>
+#include <soc/samsung/exynos/exynos-s2mpu.h>
 #endif
 #if IS_ENABLED(CONFIG_EXYNOS_SYSTEM_EVENT)
-#include <soc/samsung/sysevent.h>
+#include <soc/samsung/exynos/sysevent.h>
 #endif
 #if IS_ENABLED(CONFIG_EXYNOS_IMGLOADER)
-#include <soc/samsung/imgloader.h>
+#include <soc/samsung/exynos/imgloader.h>
 #include <linux/firmware.h>
 #endif
 #if IS_ENABLED(CONFIG_EXYNOS_PD_EL3)

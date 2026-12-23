@@ -100,7 +100,7 @@ static void cipc_func_logout(const char *str, ...)
 	va_list vl;
 
 	va_start(vl, str);
-	printk(KERN_INFO, str, vl);
+	printk(str, vl);
 	va_end(vl);
 }
 
@@ -212,14 +212,14 @@ static void cipc_func_handle_irq(int evt, void *priv)
 
 struct cipc_funcs cipc_func = {
 	.mbusywait = cipc_func_sleep,
-	.memcpy = cipc_func_memcpy,
-	.memset = cipc_func_memset,
+	.user_memcpy = cipc_func_memcpy,
+	.user_memset = cipc_func_memset,
 	.getlock_evt = cipc_func_get_evtlock,
 	.putlock_evt = cipc_func_put_evtlock,
 	.getlock_data = cipc_func_get_datalock,
 	.putlock_data = cipc_func_put_datalock,
-	.strncmp = cipc_func_strncmp,
-	.strncpy = cipc_func_strncpy,
+	.user_strncmp = cipc_func_strncmp,
+	.user_strncpy = cipc_func_strncpy,
 	.print = cipc_func_logout,
 };
 
@@ -345,7 +345,7 @@ int contexthub_get_sensortype(struct contexthub_ipc_info *chub, char *buf)
 	sensor_map = ipc_get_base(IPC_REG_IPC_SENSORINFO);
 	if (ipc_have_sensor_info(sensor_map)) {
 		pack->num_os = os_image[chub->num_os][os_name_idx] - '0';
-		memcpy(&pack->sensormap, sensor_map, sizeof(struct sensor_map));
+		memcpy_fromio(&pack->sensormap, sensor_map, sizeof(struct sensor_map));
 
 		nanohub_dev_info(chub->dev,
 				 "%s: get sensorinfo: (os:%d, size:%d, %d / %d %d), index:%d, map:%s\n",

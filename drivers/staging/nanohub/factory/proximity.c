@@ -651,7 +651,7 @@ static ssize_t proximity_cal_store(struct device *dev,
 	if (iRet < 0)
 		return iRet;
 
-	pr_info("[SSP] %s - enable %d", __func__, enable);
+	pr_info("[SSP] %s - enable %llu", __func__, enable);
 	
 	if (enable) {
 		// ToDo: start proximity calibration

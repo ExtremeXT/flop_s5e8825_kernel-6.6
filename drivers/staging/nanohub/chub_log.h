@@ -15,7 +15,7 @@
 #include <linux/device.h>
 
 #if IS_ENABLED(CONFIG_EXYNOS_MEMORY_LOGGER)
-#include <soc/samsung/memlogger.h>
+#include <soc/samsung/exynos/memlogger.h>
 
 struct memlogs {
 	struct memlog *memlog_chub;

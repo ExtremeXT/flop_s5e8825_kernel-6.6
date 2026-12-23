@@ -10,18 +10,19 @@
  */
 
 #if IS_ENABLED(CONFIG_EXYNOS_SYSTEM_EVENT)
-#include <soc/samsung/sysevent.h>
+#include <soc/samsung/exynos/sysevent.h>
 #endif
 #if IS_ENABLED(CONFIG_EXYNOS_MEMORY_LOGGER)
-#include <soc/samsung/memlogger.h>
+#include <soc/samsung/exynos/memlogger.h>
 #endif
 #if IS_ENABLED(CONFIG_EXYNOS_ITMON)
-#include <soc/samsung/exynos-itmon.h>
+#include <soc/samsung/exynos/exynos-itmon.h>
 #endif
 
 #include <linux/soc/samsung/exynos-pmu.h>
 
 #include <linux/interrupt.h>
+#include <linux/panic_notifier.h>
 
 #include "chub.h"
 #include "ipc_chub.h"
@@ -304,7 +305,7 @@ static int contexthub_dt_init(struct platform_device *pdev,
 	of_property_read_u32(node, "chub-irq-pin-len", &chub->irq_pin_len);
 	if (chub->irq_pin_len) {
 		if (chub->irq_pin_len > ARRAY_SIZE(chub->irq_pins)) {
-			dev_err(&pdev->dev, "failed to get irq pin length %d, %d\n",
+			dev_err(&pdev->dev, "failed to get irq pin length %d, %lu\n",
 				chub->irq_pin_len, sizeof(chub->irq_pins));
 			chub->irq_pin_len = 0;
 			return -EINVAL;
@@ -1025,6 +1026,7 @@ static void __exit contexthub_cleanup(void)
 module_init(contexthub_init);
 module_exit(contexthub_cleanup);
 
+MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
 MODULE_LICENSE("GPL v2");
 MODULE_DESCRIPTION("Exynos contexthub mailbox Driver");
 MODULE_AUTHOR("Boojin Kim <boojin.kim@samsung.com>");

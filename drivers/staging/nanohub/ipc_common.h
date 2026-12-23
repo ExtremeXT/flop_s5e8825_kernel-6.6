@@ -203,14 +203,14 @@ struct cipc_map_area {
 /* Init IPC */
 struct cipc_funcs {
 	void (*mbusywait) (unsigned int ms);
-	void (*memcpy) (void *dst, void *src, int size, int dst_io, int src_io);
-	void (*memset) (void *buf, int val, int size, int io);
+	void (*user_memcpy) (void *dst, void *src, int size, int dst_io, int src_io);
+	void (*user_memset) (void *buf, int val, int size, int io);
 	void (*getlock_evt) (unsigned long *flag);
 	void (*putlock_evt) (unsigned long *flag);
 	void (*getlock_data) (unsigned long *flag);
 	void (*putlock_data) (unsigned long *flag);
-	int (*strncmp) (char *dst, char *src, int size);
-	void (*strncpy) (char *dst, char *src, int size, int dst_io,
+	int (*user_strncmp) (char *dst, char *src, int size);
+	void (*user_strncpy) (char *dst, char *src, int size, int dst_io,
 			 int src_io);
 	void (*print) (const char *str, ...);
 	void *priv;

@@ -1176,7 +1176,7 @@ void chub_dbg_get_memory(struct device_node *node)
 
 	np = of_parse_phandle(node, "memory-region", 0);
 	if (!np)
-		pr_err("%s memory region not parsed!!");
+		pr_err("%s memory region not parsed!!", __func__);
 	else
 		chub_rmem = of_reserved_mem_lookup(np);
 
@@ -1193,7 +1193,7 @@ void chub_dbg_register_dump_to_dss(uint32_t sram_phys, uint32_t sram_size)
 		pr_info("chub_rmem not available. skip register dram dump\n");
 	} else {
 		pr_info("register chub_dram to dss\n");
-		pr_info("chub_dram info : base : 0x%X, size : 0x%X\n", chub_rmem->base, chub_rmem->size);
+		pr_info("chub_dram info : base : 0x%llX, size : 0x%llX\n", chub_rmem->base, chub_rmem->size);
 		dbg_snapshot_add_bl_item_info("chub_dram", chub_rmem->base, chub_rmem->size);
 	}
 }

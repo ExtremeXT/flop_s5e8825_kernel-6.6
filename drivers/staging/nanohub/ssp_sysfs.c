@@ -1172,7 +1172,7 @@ static ssize_t ssp_data_injection_write(struct file *file, const char __user *bu
 	for (sensor_type = 0; sensor_type < SENSOR_MAX; sensor_type++) {
 		if (send_buffer[0] == (1ULL << sensor_type)) {
 			send_buffer[0] = sensor_type; // sensor type change to enum format.
-			pr_info("[SSP] %s sensor_type = %d %d\n", __func__, sensor_type, (1ULL << sensor_type));
+			pr_info("[SSP] %s sensor_type = %d %llu\n", __func__, sensor_type, (1ULL << sensor_type));
 			break;
 		}
 		if (sensor_type == SENSOR_MAX - 1)
@@ -1232,7 +1232,7 @@ int initialize_sysfs(struct ssp_data *data)
 	for (i = 0; i < SENSOR_MAX; i++) {
 		if (data->indio_dev[i] != NULL) {
 			if (device_create_file(&data->indio_dev[i]->dev, &dev_attr_poll_delay) < 0)
-				pr_err("[SSP]: %s -  device_create_filefail %d\n", __func__);
+				pr_err("[SSP]: %s -  device_create_filefail \n", __func__);
 		}
 	}
 

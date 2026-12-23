@@ -20,6 +20,7 @@
 #include <linux/iio/sysfs.h>
 #include <linux/iio/events.h>
 #include <linux/iio/types.h>
+#include <linux/iio/iio-opaque.h>
 
 static struct sensor info_table[] = {
 	SENSOR_INFO_ACCELEROMETER,
@@ -105,6 +106,7 @@ err_config_ring_buffer:
 
 static int ssp_push_iio_buffer(struct iio_dev *indio_dev, u64 timestamp, u8 *data, int data_len)
 {
+	struct iio_dev_opaque *iio_dev_opaque = to_iio_dev_opaque(indio_dev);
 	int buf_len = data_len + sizeof(timestamp);
 	u8 *buf = kzalloc(buf_len, GFP_KERNEL);
 	int iRet = 0;
@@ -112,7 +114,7 @@ static int ssp_push_iio_buffer(struct iio_dev *indio_dev, u64 timestamp, u8 *dat
 	memcpy(buf, data, data_len);
 	memcpy(&buf[data_len], &timestamp, sizeof(timestamp));
 
-	mutex_lock(&indio_dev->mlock);
+	mutex_lock(&iio_dev_opaque->mlock);
 
 	//do {
 	//	if(retry != 3)
@@ -125,7 +127,7 @@ static int ssp_push_iio_buffer(struct iio_dev *indio_dev, u64 timestamp, u8 *dat
 	//if(iRet < 0)
 		//pr_err("[SSP] %s - %s push fail erro %d", __func__, indio_dev->name, iRet);
 
-	mutex_unlock(&indio_dev->mlock);
+	mutex_unlock(&iio_dev_opaque->mlock);
 
 	kfree(buf);
 	return 0;
@@ -219,6 +221,7 @@ void report_mcu_ready(struct ssp_data *data) {
 void report_scontext_data(struct ssp_data *data, int sensor_type,
 		struct sensor_value *scontextbuf)
 {
+	struct iio_dev_opaque *iio_dev_opaque = to_iio_dev_opaque(data->indio_scontext_dev);
 	short start, end;
 	char printbuf[72] = {0, };
 
@@ -232,9 +235,9 @@ void report_scontext_data(struct ssp_data *data, int sensor_type,
 		pr_err("[SSP] : ssp_AlgoPacket packet error start:%d end:%d", start, end);
 	}
 
-	mutex_lock(&data->indio_scontext_dev->mlock);
+	mutex_lock(&iio_dev_opaque->mlock);
 	iio_push_to_buffers(data->indio_scontext_dev, scontextbuf);
-	mutex_unlock(&data->indio_scontext_dev->mlock);
+	mutex_unlock(&iio_dev_opaque->mlock);
 
 	wake_lock_timeout(data->ssp_wake_lock, 0.3*HZ);
 }
@@ -401,37 +404,39 @@ void report_sensor_data(struct ssp_data *data, int sensor_type, struct sensor_va
 	            s->prox_alert_detect, s->prox_alert_adc, s->timestamp);
 		}
 		else  if (sensor_type == POCKET_MODE_SENSOR) {
-			pr_err("[SSP]: %s: state = %d reason = %d base = %d current = %d temp = %d ts: %llu", __func__,
+			pr_err("[SSP]: %s: state = %d reason = %d base = %d current = %d ts: %llu", __func__,
 				s->pocket_mode, s->pocket_reason, s->pocket_base_proxy,
-				s->pocket_current_proxy, s->pocket_temp, s->timestamp);
+				s->pocket_current_proxy, s->timestamp);
 		}		
 	}
 }
 
 void file_manager_cmd(struct ssp_data *data, char flag)
 {
+	struct iio_dev_opaque *iio_dev_opaque = to_iio_dev_opaque(data->indio_file_manager_dev);
 	int ret = 0;
 	char cmd[9] = {0,};
 
 	cmd[0] = flag;
 
-	mutex_lock(&data->indio_file_manager_dev->mlock);
+	mutex_lock(&iio_dev_opaque->mlock);
 
 	ret = iio_push_to_buffers(data->indio_file_manager_dev, &cmd);
 
 	if (ret < 0)
 		pr_err("[SSP] iio_push_fail(%d)", ret);
 
-	mutex_unlock(&data->indio_file_manager_dev->mlock);
+	mutex_unlock(&iio_dev_opaque->mlock);
 }
 
 int file_manager_read(struct ssp_data *data, char *filename, char *buf, int size, long long pos)
 {
+	struct iio_dev_opaque *iio_dev_opaque = to_iio_dev_opaque(data->indio_file_manager_dev);
 	int ret = 0;
 	char cmd[9] = {0,};
 	struct ssp_sensorhub_data *phub = data->hub_data;
 
-	mutex_lock(&data->indio_file_manager_dev->mlock);
+	mutex_lock(&iio_dev_opaque->mlock);
 
 	memset(phub->fm_rx_buffer, 0, sizeof(phub->fm_rx_buffer));
 	memset(phub->fm_tx_buffer, 0, sizeof(phub->fm_tx_buffer));
@@ -452,7 +457,7 @@ int file_manager_read(struct ssp_data *data, char *filename, char *buf, int size
 	}
 
 	memcpy(buf, phub->fm_rx_buffer, size);
-	mutex_unlock(&data->indio_file_manager_dev->mlock);
+	mutex_unlock(&iio_dev_opaque->mlock);
 	return size;
 }
 
@@ -461,13 +466,14 @@ static int output_size = 0;
 
 int file_manager_write(struct ssp_data *data, char *filename, char *buf, int size, long long pos)
 {
+	struct iio_dev_opaque *iio_dev_opaque = to_iio_dev_opaque(data->indio_file_manager_dev);
 	int ret = 0;
 	char cmd[9] = {1,};
 	int i = 0;
 
 	struct ssp_sensorhub_data *phub = data->hub_data;
 
-	mutex_lock(&data->indio_file_manager_dev->mlock);
+	mutex_lock(&iio_dev_opaque->mlock);
 	
 	memset(output, 0, sizeof(output));
 	output_size = 0;
@@ -496,7 +502,7 @@ int file_manager_write(struct ssp_data *data, char *filename, char *buf, int siz
 		}
 	}
 
-	mutex_unlock(&data->indio_file_manager_dev->mlock);
+	mutex_unlock(&iio_dev_opaque->mlock);
 	return size;
 }
 
@@ -544,6 +550,7 @@ static const struct iio_info ssp_iio_info = {
 
 int initialize_input_dev(struct ssp_data *data)
 {
+	struct iio_dev_opaque *iio_dev_opaque = NULL;
 	int iRet = 0, i = 0;
 
 	memset(&sensors_info, -1, sizeof(struct sensor) * SENSOR_MAX);
@@ -587,7 +594,9 @@ int initialize_input_dev(struct ssp_data *data)
 				indio_dev->channels = &indio_channels[index];
 			indio_dev->num_channels = 1;
 			indio_dev->modes = INDIO_DIRECT_MODE;
-			indio_dev->currentmode = INDIO_DIRECT_MODE;
+
+			iio_dev_opaque = to_iio_dev_opaque(indio_dev);
+			iio_dev_opaque->currentmode = INDIO_DIRECT_MODE;
 
 			//iRet = initialize_iio_buffer_and_device(indio_dev, data, data_size / BITS_PER_BYTE);
 			iRet = initialize_iio_buffer_and_device(indio_dev, data, bit_size / BITS_PER_BYTE);

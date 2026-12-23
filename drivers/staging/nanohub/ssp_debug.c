@@ -318,7 +318,7 @@ static void print_sensordata(struct ssp_data *data, unsigned int uSensor)
 			get_msdelay(data->adDelayBuf[uSensor]));
                 break;
 	case FLIP_COVER_DETECTOR:
-		ssp_dbg("[SSP] %u : %d, %d, %d, %d, %d, %d %d (%ums)\n", uSensor,
+		ssp_dbg("[SSP] %u : %d, %d, %d, %d, %d, %d %d %d %d %d %d (%ums)\n", uSensor,
 			data->buf[uSensor].value, data->buf[uSensor].nfc_result,
 			data->buf[uSensor].diff, data->buf[uSensor].magX,
 			data->buf[uSensor].stable_min_mag, data->buf[uSensor].stable_max_mag,
@@ -365,7 +365,7 @@ static void debug_work_func(struct work_struct *work)
 			if (data->indio_dev[uSensorCnt] != NULL
 					&& list_empty(&data->indio_dev[uSensorCnt]->buffer->buffer_list)) {
 				pr_err("[SSP] %u : buffer_list of iio:device%d is empty!\n",
-						 uSensorCnt, data->indio_dev[uSensorCnt]->id);
+						 uSensorCnt, iio_device_id(data->indio_dev[uSensorCnt]));
 			}
 		}
 	}

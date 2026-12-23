@@ -249,7 +249,7 @@ retries:
 		return FAIL;
 	}
 
-	pr_info("[SSP] %s - %d\n", __func__, lux_buf);
+	pr_info("[SSP] %s - %d, %d, %d, %d\n", __func__, lux_buf[0], lux_buf[1], lux_buf[2], lux_buf[3]);
 
 	return snprintf(buf, PAGE_SIZE, "%d, %d, %d, %d\n", lux_buf[0], lux_buf[1], lux_buf[2], lux_buf[3]);
 }
@@ -423,7 +423,7 @@ retries:
 		return FAIL;
 	}
 
-	pr_info("[SSP] %s - %d\n", __func__, debug_buf);
+	pr_info("[SSP] %s - %d, %d, %d, %d, %d, %d\n", __func__, debug_buf[0], debug_buf[1], debug_buf[2], debug_buf[3], debug_buf[4], debug_buf[5]);
 
 	return snprintf(buf, PAGE_SIZE, "%d, %d, %d, %d, %d, %d\n",
 		debug_buf[0], debug_buf[1], debug_buf[2],
