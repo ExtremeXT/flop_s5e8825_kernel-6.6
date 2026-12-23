@@ -90,7 +90,7 @@ KBUILD_CPPFLAGS += -DSLATE_MODULE_ENABLED
 endif
 
 ifeq ($(CONFIG_CNSS_EXYNOS), y)
-ifeq ($(CONFIG_SOC_S5E9945), y) # for root platfrom
+ifeq ($(CONFIG_SOC_S5E9925), y) # for root platfrom
 KERNEL_BASE_DIR = $(findstring bazel, $(CURDIR))
 ifneq ($(KERNEL_BASE_DIR),)
     export WLAN_PLATFORM_ROOT = ../../../kernel/drivers/wlan/platform/

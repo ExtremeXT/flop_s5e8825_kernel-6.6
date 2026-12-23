@@ -59,7 +59,7 @@ bool __qdf_page_pool_empty(__qdf_page_pool_t pp)
 struct page *__qdf_page_pool_alloc_frag(__qdf_page_pool_t pp, uint32_t *offset,
 					size_t size)
 {
-#if defined(CONFIG_SOC_S5E9945)
+#if defined(CONFIG_SOC_S5E9925)
 	return NULL;
 #else
 	return page_pool_dev_alloc_frag(pp, offset, size);

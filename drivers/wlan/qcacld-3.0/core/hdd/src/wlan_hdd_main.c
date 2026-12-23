@@ -422,6 +422,8 @@ static struct cfg80211_wowlan wowlan_config = {
 #endif /* CONFIG_SEC */
 #endif
 
+#define NO_HDM_SUPPORT 1
+
 static const struct category_info cinfo[MAX_SUPPORTED_CATEGORY] = {
 	[QDF_MODULE_ID_TLSHIM] = {QDF_TRACE_LEVEL_ALL},
 	[QDF_MODULE_ID_WMI] = {QDF_TRACE_LEVEL_ALL},

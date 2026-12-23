@@ -1219,7 +1219,7 @@ int cnss_init_clk_req_gpio(struct cnss_plat_data *plat_priv)
 	if (desc && desc->depth > 0)
 	    enable_irq(plat_priv->clk_req_irq);
 
-#if defined(CONFIG_SOC_S5E9945)
+#if defined(CONFIG_SOC_S5E9925)
 	acpm_init_eint_clk_req(plat_priv->clk_req_gpio);
 #else
 	esca_init_eint_clk_req(plat_priv->clk_req_gpio);

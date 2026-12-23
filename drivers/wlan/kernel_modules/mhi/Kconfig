@@ -5,7 +5,7 @@
 # Copyright (c) 2021, Linaro Ltd.
 #
 
-source "mhi/host/Kconfig"
-source "mhi/ep/Kconfig"
-source "mhi/devices/Kconfig"
-source "mhi/controllers/Kconfig"
+source "drivers/wlan/kernel_modules/mhi/host/Kconfig"
+source "drivers/wlan/kernel_modules/mhi/ep/Kconfig"
+source "drivers/wlan/kernel_modules/mhi/devices/Kconfig"
+source "drivers/wlan/kernel_modules/mhi/controllers/Kconfig"

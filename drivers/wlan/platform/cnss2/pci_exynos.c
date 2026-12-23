@@ -35,7 +35,7 @@ static int cnss_pci_set_link_up(struct cnss_pci_data *pci_priv)
 	struct cnss_plat_data *plat_priv =
 		cnss_bus_dev_to_plat_priv(&pci_priv->pci_dev->dev);
 
-	return exynos_pcie_rc_poweron_speed(plat_priv->rc_num, pci_priv->def_link_speed);
+	return exynos_pcie_pm_resume(plat_priv->rc_num);
 }
 
 static int cnss_pci_set_link_down(struct cnss_pci_data *pci_priv)
@@ -47,7 +47,7 @@ static int cnss_pci_set_link_down(struct cnss_pci_data *pci_priv)
 	return 0;
 }
 
-#if defined(CONFIG_SOC_S5E9945) //for root platfrom
+#if defined(CONFIG_SOC_S5E9925) //for root platfrom
 static inline void cnss_exynos_resouce_state(struct cnss_plat_data * plat_priv)
 {
 	struct list_head *vreg_list = NULL;
@@ -229,7 +229,7 @@ int _cnss_pci_enumerate(struct cnss_plat_data *plat_priv, u32 rc_num)
     int ret = 0;
 
     cnss_pr_dbg("Trying to enumerate with PCIe RC%x\n", rc_num);
-    ret = exynos_pcie_rc_poweron_speed(rc_num, 2);
+    ret = exynos_pcie_pm_resume(rc_num);
     return ret;
 }
 int cnss_pci_assert_perst(struct cnss_pci_data *pci_priv)
@@ -237,7 +237,8 @@ int cnss_pci_assert_perst(struct cnss_pci_data *pci_priv)
     struct cnss_plat_data *plat_priv =
         cnss_bus_dev_to_plat_priv(&pci_priv->pci_dev->dev);
 
-    return exynos_pcie_set_perst(plat_priv->rc_num, false);
+    exynos_pcie_set_perst(plat_priv->rc_num, false);
+	return 0;
  }
  
 int cnss_pci_init_smmu(struct cnss_pci_data *pci_priv)
@@ -368,15 +369,7 @@ void cnss_pci_wake_gpio_deinit(struct cnss_pci_data *pci_priv)
 int cnss_pci_set_link_bandwidth(struct cnss_pci_data *pci_priv,
 				u16 link_speed, u16 link_width)
 {
-	int ret = 0;
-	struct cnss_plat_data *plat_priv =
-		cnss_bus_dev_to_plat_priv(&pci_priv->pci_dev->dev);
-
-	exynos_pcie_l1ss_ctrl(0, PCIE_L1SS_CTRL_WIFI, plat_priv->rc_num);
-	ret = exynos_pcie_rc_speed_change(plat_priv->rc_num, link_speed);
-	exynos_pcie_l1ss_ctrl(1, PCIE_L1SS_CTRL_WIFI, plat_priv->rc_num);
-
-	return ret;
+	return 0;
 }
 
 int cnss_pci_set_max_link_speed(struct cnss_pci_data *pci_priv,

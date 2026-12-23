@@ -770,7 +770,7 @@ static int parse_ch_cfg(struct mhi_controller *mhi_cntrl,
 	 * so to avoid any memory possible allocation failures, vzalloc is
 	 * used here
 	 */
-#if defined(CONFIG_SOC_S5E9945)
+#if defined(CONFIG_SOC_S5E9925)
 	mhi_cntrl->mhi_chan = vzalloc(mhi_cntrl->max_chan *
 #else
 	mhi_cntrl->mhi_chan = vcalloc(mhi_cntrl->max_chan,

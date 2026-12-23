@@ -55,15 +55,15 @@
 #include <linux/exynos-pci-ctrl.h>
 #include <linux/exynos-pci-noti.h>
 #include <linux/regulator/consumer.h>
-#if defined(CONFIG_SOC_S5E9945) //for root platfrom
+#if defined(CONFIG_SOC_S5E9925) //for root platfrom
 extern void acpm_init_eint_clk_req(u32 eint_num);
 #else // for solomon platform
 extern void esca_init_eint_clk_req(u32 eint_num);
 extern int exynos_esca_read_reg(struct device_node *esca_mfd_node, u8 sid, u16 type, u8 reg, u8 *dest);
 #endif
-int exynos_pcie_rc_poweron_speed(int ch_num, int spd);
+int exynos_pcie_pm_resume(int ch_num);
 void exynos_pcie_pm_suspend(int ch_num);
-int exynos_pcie_set_perst(int ch_num, bool on);
+void exynos_pcie_set_perst(int ch_num, bool on);
 extern int exynos_pcie_register_event(struct exynos_pcie_register_event *reg);
 extern int exynos_pcie_deregister_event(struct exynos_pcie_register_event *reg);
 #endif

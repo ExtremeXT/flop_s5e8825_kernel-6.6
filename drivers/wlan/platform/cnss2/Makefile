@@ -2,7 +2,7 @@
 
 ccflags-y += -Wmissing-prototypes
 
-ifeq ($(CONFIG_SOC_S5E9945), y) # for root platfrom
+ifeq ($(CONFIG_SOC_S5E9925), y) # for root platfrom
 KERNEL_BASE_DIR = $(findstring bazel, $(CURDIR))
 ifeq ($(KERNEL_BASE_DIR),)
     export WLAN_PLATFORM_ROOT = $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))/..
@@ -23,7 +23,7 @@ ccflags-y += -I$(WLAN_PLATFORM_ROOT)/../../securemsm-kernel/include/linux/
 ccflags-y += -I$(WLAN_PLATFORM_ROOT)/../../securemsm-kernel/include/uapi/linux/
 endif
 
-ifeq ($(CONFIG_SOC_S5E9945),y)
+ifeq ($(CONFIG_SOC_S5E9925),y)
 ccflags-y += -I-idirafter$(WLAN_PLATFORM_ROOT)/../kernel_modules/include/
 ccflags-y += -iquote$(WLAN_PLATFORM_ROOT)/../kernel_modules/include/
 ccflags-y += -I$(WLAN_PLATFORM_ROOT)/../kernel_modules/include/

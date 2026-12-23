@@ -3781,7 +3781,7 @@ static inline qdf_ktime_t __qdf_nbuf_net_timedelta(qdf_ktime_t t)
 static inline void
 __qdf_nbuf_copy_header(struct sk_buff *to_skb, struct sk_buff *from_skb)
 {
-#if defined(CONFIG_SOC_S5E9945)
+#if defined(CONFIG_SOC_S5E9925)
 	return;
 #else
 	return skb_copy_header(to_skb, from_skb);
