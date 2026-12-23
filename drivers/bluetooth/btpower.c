@@ -37,7 +37,7 @@
 #include <linux/irq.h>
 #include <linux/serial_core.h>
 #include <linux/pm_wakeup.h>
-#include <linux/serial_s3c.h>
+#include <linux/serial_s3c_ext.h>
 #include <soc/samsung/exynos-cpupm.h>
 #include <linux/workqueue.h>
 
@@ -1053,21 +1053,14 @@ static int bt_power_populate_dt_pinfo(struct platform_device *pdev)
 		if (rc)
 			return rc;
 
-#if 0 //SS-LSI Pamir
-		bt_power_pdata->bt_gpio_sys_rst =
-			of_get_named_gpio(pdev->dev.of_node,
-						"qcom,bt-reset-gpio", 0);
-		if (bt_power_pdata->bt_gpio_sys_rst < 0)
-			pr_warn("bt-reset-gpio not provided in devicetree\n");
-
 		bt_power_pdata->wl_gpio_sys_rst =
 			of_get_named_gpio(pdev->dev.of_node,
 						"qcom,wl-reset-gpio", 0);
 		if (bt_power_pdata->wl_gpio_sys_rst < 0)
 			pr_err("%s: wl-reset-gpio not provided in device tree\n",
 				__func__);
-#else
-		bt_power_pdata->bt_gpio_sys_rst = of_get_gpio(pdev->dev.of_node, 0);
+
+		bt_power_pdata->bt_gpio_sys_rst = of_get_named_gpio(pdev->dev.of_node, "kiwi,bt-en", 0);
 		if (bt_power_pdata->bt_gpio_sys_rst < 0) {
 			pr_err("bt-reset-gpio not provided in device tree");
 			return bt_power_pdata->bt_gpio_sys_rst;
@@ -1077,7 +1070,7 @@ static int bt_power_populate_dt_pinfo(struct platform_device *pdev)
 			return rc;	
 		}
 
-		bt_power_pdata->bt_gpio_bt_wake = of_get_gpio(pdev->dev.of_node, 1);
+		bt_power_pdata->bt_gpio_bt_wake = of_get_named_gpio(pdev->dev.of_node, "kiwi,bt-wake", 0);
 		if (bt_power_pdata->bt_gpio_bt_wake < 0) {
 			pr_err("bt-wake-gpio not provided in device tree");
 			return bt_power_pdata->bt_gpio_bt_wake;
@@ -1088,7 +1081,7 @@ static int bt_power_populate_dt_pinfo(struct platform_device *pdev)
 			return rc;	
 		}
 		
-		bt_power_pdata->bt_gpio_host_wake = of_get_gpio(pdev->dev.of_node, 2);
+		bt_power_pdata->bt_gpio_host_wake = of_get_named_gpio(pdev->dev.of_node, "kiwi,bt-hostwake", 0);
 		if (bt_power_pdata->bt_gpio_host_wake < 0) {
 			pr_err("bt-hostwake-gpio not provided in device tree");
 			return bt_power_pdata->bt_gpio_host_wake;
@@ -1101,7 +1094,6 @@ static int bt_power_populate_dt_pinfo(struct platform_device *pdev)
 		gpio_direction_input(bt_power_pdata->bt_gpio_host_wake);
 		gpio_direction_output(bt_power_pdata->bt_gpio_bt_wake, 0);
 		gpio_direction_output(bt_power_pdata->bt_gpio_sys_rst, 0);
-#endif
 
 		bt_power_pdata->bt_gpio_sw_ctrl  =
 			of_get_named_gpio(pdev->dev.of_node,
@@ -1702,7 +1694,7 @@ static int __init btpower_init(void)
 		goto chrdev_err;
 	}
 
-	bt_class = class_create(THIS_MODULE, "bt-dev");
+	bt_class = class_create("bt-dev");
 	if (IS_ERR(bt_class)) {
 		pr_err("%s: coudn't create class\n", __func__);
 		ret = -1;
