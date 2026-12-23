@@ -164,6 +164,8 @@ static int dsimfc_init_resources(struct dsimfc_device *dsimfc, struct platform_d
 {
 	struct resource *res;
 	int ret;
+	struct device *dev = dsimfc->dev;
+	struct device_node *np = dev->of_node;
 
 	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
 	if (!res) {
@@ -180,15 +182,9 @@ static int dsimfc_init_resources(struct dsimfc_device *dsimfc, struct platform_d
 	}
 	dsimfc_regs_desc_init(dsimfc->res.regs, "dsimfc", dsimfc->id);
 
-	res = platform_get_resource(pdev, IORESOURCE_IRQ, 0);
-	if (!res) {
-		dsimfc_err(dsimfc, "failed to get dsimfc irq resource\n");
-		return -ENOENT;
-	}
-	dsimfc_info(dsimfc, "dsimfc irq no = %lld\n", res->start);
-
-	dsimfc->res.irq = res->start;
-	ret = devm_request_irq(dsimfc->dev, res->start, dsimfc_irq_handler, 0,
+	dsimfc->res.irq = of_irq_get_byname(np, "dsimfc");
+	dsimfc_info(dsimfc, "dsimfc irq no = %d\n", dsimfc->res.irq);
+	ret = devm_request_irq(dsimfc->dev, dsimfc->res.irq, dsimfc_irq_handler, 0,
 			pdev->name, dsimfc);
 	if (ret) {
 		dsimfc_err(dsimfc, "failed to install dsimfc irq\n");
@@ -272,6 +268,7 @@ struct platform_driver dsimfc_driver = {
 	},
 
 };
+EXPORT_SYMBOL(dsimfc_driver);
 
 MODULE_AUTHOR("Haksoo Kim <herb@samsung.com>");
 MODULE_DESCRIPTION("Samsung EXYNOS DMA DSIM Fast Command driver");

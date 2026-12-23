@@ -484,6 +484,7 @@
 		reg = <0x0 0x1AD0A000 0x1000>;
 		/* DPU_DMA IRQ */
 		interrupts = <GIC_SPI INTREQ__DMA_DSIMFC0 IRQ_TYPE_LEVEL_HIGH 0>;
+		interrupt-names = "dsimfc";
 		port = <0>; /* AXI port number */
 	};
 
@@ -493,6 +494,7 @@
 		reg = <0x0 0x1AD0B000 0x1000>;
 		/* DPU_DMA IRQ */
 		interrupts = <GIC_SPI INTREQ__DMA_DSIMFC1 IRQ_TYPE_LEVEL_HIGH 0>;
+		interrupt-names = "dsimfc";
 		port = <1>; /* AXI port number */
 	};
 
@@ -502,6 +504,7 @@
 		reg = <0x0 0x1AF0A000 0x1000>;
 		/* DPU_DMA IRQ */
 		interrupts = <GIC_SPI INTREQ__DMA_DSIMFC2 IRQ_TYPE_LEVEL_HIGH 0>;
+		interrupt-names = "dsimfc";
 		port = <0>; /* AXI port number */
 	};
 
