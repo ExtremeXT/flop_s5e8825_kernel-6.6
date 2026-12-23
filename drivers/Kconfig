@@ -333,5 +333,13 @@ source "drivers/irqchip/exynos/Kconfig"
 source "drivers/gpu/drm/samsung/panel_decon/Kconfig"
 source "drivers/gpu/drm/samsung/panel_decon/s6e3fac/Kconfig"
 source "drivers/gpu/drm/samsung/panel_decon/s6e3hae/Kconfig"
+source "drivers/wlan/kernel_modules/Kconfig"
+source "drivers/wlan/kernel_modules/qrtr/Kconfig"
+source "drivers/wlan/kernel_modules/mhi/Kconfig"
+source "drivers/wlan/platform/cnss_utils/Kconfig"
+source "drivers/wlan/platform/cnss_prealloc/Kconfig"
+source "drivers/wlan/platform/cnss_genl/Kconfig"
+source "drivers/wlan/platform/cnss2/Kconfig"
+source "drivers/wlan/qcacld-3.0/Kconfig"
 
 endmenu

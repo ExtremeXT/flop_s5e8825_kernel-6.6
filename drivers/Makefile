@@ -280,6 +280,14 @@ obj-y += gpu/drm/samsung/panel_decon/
 obj-y += gpu/drm/samsung/panel_decon/s6e3fac/
 obj-y += gpu/drm/samsung/panel_decon/s6e3hae/
 
+obj-y += wlan/platform/
+#obj-$(CONFIG_CNSS2) += wlan/platform/cnss2
+#obj-$(CONFIG_CNSS_GENL) += wlan/platform/cnss_genl
+#obj-$(CONFIG_WCNSS_MEM_PRE_ALLOC) += wlan/platform/cnss_prealloc
+#obj-y += wlan/platform/cnss_utils
+
+obj-$(CONFIG_QCA_CLD_WLAN) += wlan/qcacld-3.0/
+obj-y += wlan/kernel_modules/
 
 # Exynos SoC subdirs
 obj-y += soc/samsung/exynos/cpif/
