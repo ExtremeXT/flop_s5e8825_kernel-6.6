@@ -26,8 +26,7 @@ static const struct i2c_device_id cs40l26_id_i2c[] = {
 
 MODULE_DEVICE_TABLE(i2c, cs40l26_id_i2c);
 
-static int cs40l26_i2c_probe(struct i2c_client *client,
-		const struct i2c_device_id *id)
+static int cs40l26_i2c_probe(struct i2c_client *client)
 {
 	int ret;
 	struct cs40l26_private *cs40l26;
@@ -53,11 +52,13 @@ static int cs40l26_i2c_probe(struct i2c_client *client,
 	return cs40l26_probe(cs40l26, pdata);
 }
 
-static int cs40l26_i2c_remove(struct i2c_client *client)
+static void cs40l26_i2c_remove(struct i2c_client *client)
 {
 	struct cs40l26_private *cs40l26 = i2c_get_clientdata(client);
 
-	return cs40l26_remove(cs40l26);
+	cs40l26_remove(cs40l26);
+
+	return;
 }
 
 static struct i2c_driver cs40l26_i2c_driver = {

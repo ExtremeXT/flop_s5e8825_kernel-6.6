@@ -24,7 +24,7 @@
 
 #include <sound/cirrus/core.h>
 #include <sound/cirrus/big_data.h>
-#include "../codecs/bigdata_cs35l41_sysfs_cb.h"
+#include "../../codecs/bigdata_cs35l41_sysfs_cb.h"
 
 #if IS_ENABLED(CONFIG_SEC_ABC)
 #include <linux/sti/abc_common.h>
@@ -64,12 +64,6 @@
 #define UAIF_START			(RDMA_COUNT + WDMA_COUNT + VTS_COUNT\
 					+ DP_COUNT + DDMA_COUNT + DUAL_COUNT)
 #define UAIF_COUNT			7
-
-#define for_each_link_cpus(link, i, cpu)	\
-	for ((i) = 0;				\
-	     ((i) < link->num_cpus) &&		\
-	     ((cpu) = &link->cpus[i]);		\
-	     (i)++)
 
 struct _drvdata {
 	struct device *dev;
@@ -137,7 +131,7 @@ static int rainbow_dai_ops_hw_params(struct snd_pcm_substream *substream,
 	struct snd_soc_dai *codec_dai;
 	struct snd_soc_dai_link *dai_link = rtd->dai_link;
 	unsigned int clk;
-	unsigned int num_codecs = rtd->num_codecs;
+	unsigned int num_codecs = dai_link->num_codecs;
 	int ret = 0, i;
 
 	switch (dai_link->id) {
@@ -256,14 +250,14 @@ static int rainbow_late_probe(struct snd_soc_card *card)
 	for_each_card_rtds(card, rtd) {
 		for_each_rtd_cpu_dais(rtd, i, dai) {
 			dapm = snd_soc_component_get_dapm(dai->component);
-			if (dai->playback_widget) {
+			if (snd_soc_dai_get_widget_playback(dai)) {
 				name = dai->driver->playback.stream_name;
 				dev_info(card->dev, "ignore suspend: %s\n",
 						name);
 				snd_soc_dapm_ignore_suspend(dapm, name);
 				snd_soc_dapm_sync(dapm);
 			}
-			if (dai->capture_widget) {
+			if (snd_soc_dai_get_widget_capture(dai)) {
 				name = dai->driver->capture.stream_name;
 				dev_info(card->dev, "ignore suspend: %s\n",
 						name);
@@ -275,14 +269,14 @@ static int rainbow_late_probe(struct snd_soc_card *card)
 
 		for_each_rtd_codec_dais(rtd, i, dai) {
 			dapm = snd_soc_component_get_dapm(dai->component);
-			if (dai->playback_widget) {
+			if (snd_soc_dai_get_widget_playback(dai)) {
 				name = dai->driver->playback.stream_name;
 				dev_info(card->dev, "ignore suspend: %s\n",
 						name);
 				snd_soc_dapm_ignore_suspend(dapm, name);
 				snd_soc_dapm_sync(dapm);
 			}
-			if (dai->capture_widget) {
+			if (snd_soc_dai_get_widget_capture(dai)) {
 				name = dai->driver->capture.stream_name;
 				dev_info(card->dev, "ignore suspend: %s\n",
 						name);
@@ -1510,7 +1504,7 @@ static int read_cpu(struct device_node *np, struct device *dev,
 		goto out;
 	}
 
-	ret = snd_soc_of_get_dai_name(np, &cpu->dai_name);
+	ret = snd_soc_of_get_dai_name(np, &cpu->dai_name, 0);
 out:
 	if (ret < 0) {
 		if (cpu)
@@ -1614,7 +1608,8 @@ static int rainbow_sound_probe(struct platform_device *pdev)
 			}
 		}
 
-		link->dai_fmt = snd_soc_of_parse_daifmt(dai, NULL, NULL, NULL);
+		link->dai_fmt = snd_soc_daifmt_parse_format(dai, NULL);
+		link->dai_fmt |= snd_soc_daifmt_parse_clock_provider_as_flag(dai, NULL);
 
 		if (++nlink == card->num_links)
 			break;
@@ -1647,6 +1642,9 @@ static int rainbow_sound_probe(struct platform_device *pdev)
 
 		link->no_pcm = 1;
 		link->ignore_suspend = 1;
+        link->dpcm_playback = 1;
+        link->dpcm_capture = 1;
+
 	}
 
 	if (of_property_read_bool(np, "samsung,routing")) {

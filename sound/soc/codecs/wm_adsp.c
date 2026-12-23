@@ -2182,14 +2182,19 @@ int wm_adsp_write_ctl(struct wm_adsp *dsp, const char *name, int type,
 		snprintf(ctl_name, SNDRV_CTL_ELEM_ID_NAME_MAXLEN, "%s",
 			 ctl->name);
 
-	kcontrol = snd_soc_card_get_kcontrol(dsp->component->card, ctl_name);
-	if (!kcontrol) {
-		adsp_dbg(dsp, "Can't find kcontrol %s\n", ctl_name);
-		return -EINVAL;
+	
+	if (down_read_trylock(&dsp->component->card->snd_card->controls_rwsem)) {
+		kcontrol = snd_soc_card_get_kcontrol_locked(dsp->component->card, ctl_name);
+		if (kcontrol) {
+			snd_ctl_notify(dsp->component->card->snd_card,
+					SNDRV_CTL_EVENT_MASK_VALUE, &kcontrol->id);
+		} else {
+			adsp_dbg(dsp, "Can't find kcontrol %s\n", ctl_name);
+			up_read(&dsp->component->card->snd_card->controls_rwsem);
+			return -EINVAL;
+		}
+		up_read(&dsp->component->card->snd_card->controls_rwsem);
 	}
-
-	snd_ctl_notify(dsp->component->card->snd_card,
-		       SNDRV_CTL_EVENT_MASK_VALUE, &kcontrol->id);
 
 	return 0;
 }
@@ -2818,11 +2823,15 @@ int wm_adsp_load_coeff(struct wm_adsp *dsp)
 		case WMFW_HALO_PM_PACKED:
 			burst_multiple += 8; /* plus the 8 below yields 20 */
 			/* fall through */
+			fallthrough;
 		case WMFW_HALO_XM_PACKED:
+			fallthrough;
 		case WMFW_HALO_YM_PACKED:
 			burst_multiple += 8; /* yields 12 */
 			/* fall through */
+			fallthrough;
 		case WMFW_ADSP1_DM:
+			fallthrough;
 		case WMFW_ADSP1_ZM:
 		case WMFW_ADSP2_XM:
 		case WMFW_ADSP2_YM:

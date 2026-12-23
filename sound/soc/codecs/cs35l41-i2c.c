@@ -51,8 +51,7 @@ static const struct i2c_device_id cs35l41_id_i2c[] = {
 
 MODULE_DEVICE_TABLE(i2c, cs35l41_id_i2c);
 
-static int cs35l41_i2c_probe(struct i2c_client *client,
-				const struct i2c_device_id *id)
+static int cs35l41_i2c_probe(struct i2c_client *client)
 {
 	struct device *dev = &client->dev;
 	const struct regmap_config *regmap_config = &cs35l41_regmap_i2c;
@@ -79,11 +78,13 @@ static int cs35l41_i2c_probe(struct i2c_client *client,
 	return cs35l41_probe(cs35l41);
 }
 
-static int cs35l41_i2c_remove(struct i2c_client *client)
+static void cs35l41_i2c_remove(struct i2c_client *client)
 {
 	struct cs35l41_private *cs35l41 = i2c_get_clientdata(client);
 
-	return cs35l41_remove(cs35l41);
+	cs35l41_remove(cs35l41);
+
+	return;
 }
 
 static struct i2c_driver cs35l41_i2c_driver = {
