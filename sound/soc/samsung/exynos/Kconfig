@@ -318,6 +318,14 @@ config SND_SOC_ARNDALE
 	select MFD_WM8994
 	select SND_SOC_WM8994
 
+config SND_SOC_SAMSUNG_RAINBOW_PRINCE
+	tristate "Prince AMP support on exynos9925"
+	select SND_SOC_SAMSUNG_ABOX
+	select SND_SOC_SAMSUNG_VTS
+	select SND_SOC_SAMSUNG_MAILBOX
+	select SND_SOC_SAMSUNG_SLIF
+	select SND_SOC_SAMSUNG_DISPLAYPORT
+
 config SND_SOC_SAMSUNG_TM2_WM5110
 	tristate "SoC I2S Audio support for WM5110 on TM2 board"
 	depends on SND_SOC_SAMSUNG && MFD_ARIZONA && MFD_WM5110 && I2C && SPI_MASTER

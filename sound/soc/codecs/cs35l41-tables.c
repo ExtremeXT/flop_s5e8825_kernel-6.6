@@ -1,9 +1,7 @@
-// SPDX-License-Identifier: GPL-2.0
-
 /*
  * cs35l41-tables.c -- CS35L41 ALSA SoC audio driver
  *
- * Copyright 2017-2020 Cirrus Logic, Inc.
+ * Copyright 2016 Cirrus Logic, Inc.
  *
  * Author: Brian Austin <brian.austin@cirrus.com>
  *         David Rhodes <david.rhodes@cirrus.com>
@@ -14,12 +12,18 @@
  *
  */
 
+#include <linux/pm.h>
+#include <linux/regulator/consumer.h>
+#include "wm_adsp.h"
 #include "cs35l41.h"
+#include <sound/cs35l41.h>
 
 const struct reg_default cs35l41_reg[CS35L41_MAX_CACHE_REG] = {
 	{CS35L41_TEST_KEY_CTL,			0x00000000},
 	{CS35L41_USER_KEY_CTL,			0x00000000},
-	{CS35L41_OTP_CTRL0,			0x00006418},
+	{CS35L41_OTP_MEM0,			0x00000000},
+	{CS35L41_OTP_MEM31,			0x00000000},
+	{CS35L41_OTP_CTRL0,			0x00006419},
 	{CS35L41_OTP_CTRL1,			0x00000000},
 	{CS35L41_OTP_CTRL3,			0x00000000},
 	{CS35L41_OTP_CTRL4,			0x00000000},
@@ -28,7 +32,8 @@ const struct reg_default cs35l41_reg[CS35L41_MAX_CACHE_REG] = {
 	{CS35L41_OTP_CTRL7,			0x00000000},
 	{CS35L41_OTP_CTRL8,			0x00000000},
 	{CS35L41_PWR_CTRL1,			0x00000000},
-	{CS35L41_PWR_CTRL3,			0x01000010},
+	{CS35L41_PWR_CTRL2,			0x00003321},
+	{CS35L41_PWR_CTRL3,			0x01000011},
 	{CS35L41_CTRL_OVRRIDE,			0x00000002},
 	{CS35L41_AMP_OUT_MUTE,			0x00000000},
 	{CS35L41_PROTECT_REL_ERR_IGN,		0x00000000},
@@ -38,7 +43,7 @@ const struct reg_default cs35l41_reg[CS35L41_MAX_CACHE_REG] = {
 	{CS35L41_DSP_CLK_CTRL,			0x00000003},
 	{CS35L41_GLOBAL_CLK_CTRL,		0x00000003},
 	{CS35L41_DATA_FS_SEL,			0x00000000},
-	{CS35L41_MDSYNC_EN,			0x00000200},
+	{CS35L41_MDSYNC_EN,			0x00000000},
 	{CS35L41_MDSYNC_TX_ID,			0x00000000},
 	{CS35L41_MDSYNC_PWR_CTRL,		0x00000002},
 	{CS35L41_MDSYNC_DATA_TX,		0x00000000},
@@ -64,7 +69,7 @@ const struct reg_default cs35l41_reg[CS35L41_MAX_CACHE_REG] = {
 	{CS35L41_DTEMP_EN,			0x00000000},
 	{CS35L41_VPVBST_FS_SEL,			0x00000001},
 	{CS35L41_SP_ENABLES,			0x00000000},
-	{CS35L41_SP_RATE_CTRL,			0x00000028},
+	{CS35L41_SP_RATE_CTRL,			0x01000028},
 	{CS35L41_SP_FORMAT,			0x18180200},
 	{CS35L41_SP_HIZ_CTRL,			0x00000002},
 	{CS35L41_SP_FRAME_TX_SLOT,		0x03020100},
@@ -99,6 +104,7 @@ const struct reg_default cs35l41_reg[CS35L41_MAX_CACHE_REG] = {
 	{CS35L41_NG_CFG,			0x00000033},
 	{CS35L41_AMP_GAIN_CTRL,			0x00000273},
 	{CS35L41_DAC_MSM_CFG,			0x00580000},
+	{CS35L41_GPIO_STATUS1,			0x00000000},
 	{CS35L41_GPIO1_CTRL1,			0xE1000001},
 	{CS35L41_GPIO2_CTRL1,			0xE1000001},
 	{CS35L41_MIXER_NGATE_CFG,		0x00000000},
@@ -602,24 +608,12 @@ bool cs35l41_readable_reg(struct device *dev, unsigned int reg)
 	}
 }
 
-bool cs35l41_precious_reg(struct device *dev, unsigned int reg)
-{
-	switch (reg) {
-	case CS35L41_OTP_MEM0 ... CS35L41_OTP_MEM31:
-		return true;
-	default:
-		return false;
-	}
-}
-
 bool cs35l41_volatile_reg(struct device *dev, unsigned int reg)
 {
 	switch (reg) {
-	case CS35L41_DEVID:
 	case CS35L41_SFT_RESET:
 	case CS35L41_FABID:
 	case CS35L41_REVID:
-	case CS35L41_DTEMP_EN:
 	case CS35L41_IRQ1_STATUS:
 	case CS35L41_IRQ1_STATUS1:
 	case CS35L41_IRQ1_STATUS2:
@@ -660,43 +654,6 @@ bool cs35l41_volatile_reg(struct device *dev, unsigned int reg)
 	case CS35L41_IRQ2_POL3:
 	case CS35L41_IRQ2_POL4:
 	case CS35L41_IRQ2_DB3:
-	case CS35L41_GPIO_STATUS1:
-	case CS35L41_OTP_TRIM_1:
-	case CS35L41_OTP_TRIM_2:
-	case CS35L41_OTP_TRIM_3:
-	case CS35L41_OTP_TRIM_4:
-	case CS35L41_OTP_TRIM_5:
-	case CS35L41_OTP_TRIM_6:
-	case CS35L41_OTP_TRIM_7:
-	case CS35L41_OTP_TRIM_8:
-	case CS35L41_OTP_TRIM_9:
-	case CS35L41_OTP_TRIM_10:
-	case CS35L41_OTP_TRIM_11:
-	case CS35L41_OTP_TRIM_12:
-	case CS35L41_OTP_TRIM_13:
-	case CS35L41_OTP_TRIM_14:
-	case CS35L41_OTP_TRIM_15:
-	case CS35L41_OTP_TRIM_16:
-	case CS35L41_OTP_TRIM_17:
-	case CS35L41_OTP_TRIM_18:
-	case CS35L41_OTP_TRIM_19:
-	case CS35L41_OTP_TRIM_20:
-	case CS35L41_OTP_TRIM_21:
-	case CS35L41_OTP_TRIM_22:
-	case CS35L41_OTP_TRIM_23:
-	case CS35L41_OTP_TRIM_24:
-	case CS35L41_OTP_TRIM_25:
-	case CS35L41_OTP_TRIM_26:
-	case CS35L41_OTP_TRIM_27:
-	case CS35L41_OTP_TRIM_28:
-	case CS35L41_OTP_TRIM_29:
-	case CS35L41_OTP_TRIM_30:
-	case CS35L41_OTP_TRIM_31:
-	case CS35L41_OTP_TRIM_32:
-	case CS35L41_OTP_TRIM_33:
-	case CS35L41_OTP_TRIM_34:
-	case CS35L41_OTP_TRIM_35:
-	case CS35L41_OTP_TRIM_36:
 	case CS35L41_DSP_MBOX_1 ... CS35L41_DSP_VIRT2_MBOX_8:
 	case CS35L41_DSP1_XMEM_PACK_0 ... CS35L41_DSP1_XMEM_PACK_3068:
 	case CS35L41_DSP1_XMEM_UNPACK32_0 ... CS35L41_DSP1_XMEM_UNPACK32_2046:
@@ -706,15 +663,13 @@ bool cs35l41_volatile_reg(struct device *dev, unsigned int reg)
 	case CS35L41_DSP1_YMEM_UNPACK24_0 ... CS35L41_DSP1_YMEM_UNPACK24_2045:
 	case CS35L41_DSP1_PMEM_0 ... CS35L41_DSP1_PMEM_5114:
 	case CS35L41_DSP1_CCM_CORE_CTRL ... CS35L41_DSP1_WDT_STATUS:
-	case CS35L41_OTP_MEM0 ... CS35L41_OTP_MEM31:
 		return true;
 	default:
 		return false;
 	}
 }
 
-static const struct cs35l41_otp_packed_element_t
-					otp_map_1[CS35L41_NUM_OTP_ELEM] = {
+static const struct otp_packed_element_t otp_map_1[CS35L41_NUM_OTP_ELEM] = {
 	/* addr         shift   size */
 	{0x00002030,	0,	4}, /*TRIM_OSC_FREQ_TRIM*/
 	{0x00002030,	7,	1}, /*TRIM_OSC_TRIM_DONE*/
@@ -817,8 +772,7 @@ static const struct cs35l41_otp_packed_element_t
 	{0x00017044,	0,	24}, /*LOT_NUMBER*/
 };
 
-static const struct cs35l41_otp_packed_element_t
-					otp_map_2[CS35L41_NUM_OTP_ELEM] = {
+static const struct otp_packed_element_t otp_map_2[CS35L41_NUM_OTP_ELEM] = {
 	/* addr         shift   size */
 	{0x00002030,	0,	4}, /*TRIM_OSC_FREQ_TRIM*/
 	{0x00002030,	7,	1}, /*TRIM_OSC_TRIM_DONE*/
@@ -921,80 +875,26 @@ static const struct cs35l41_otp_packed_element_t
 	{0x00017044,	0,	24}, /*LOT_NUMBER*/
 };
 
-const struct cs35l41_otp_map_element_t
-				cs35l41_otp_map_map[CS35L41_NUM_OTP_MAPS] = {
+const struct otp_map_element_t otp_map_map[3] = {
 	{
 		.id = 0x01,
 		.map = otp_map_1,
 		.num_elements = CS35L41_NUM_OTP_ELEM,
-		.bit_offset = 16,
-		.word_offset = 2,
 	},
 	{
 		.id = 0x02,
 		.map = otp_map_2,
 		.num_elements = CS35L41_NUM_OTP_ELEM,
-		.bit_offset = 16,
-		.word_offset = 2,
 	},
 	{
 		.id = 0x03,
 		.map = otp_map_2,
 		.num_elements = CS35L41_NUM_OTP_ELEM,
-		.bit_offset = 16,
-		.word_offset = 2,
-	},
-	{
-		.id = 0x06,
-		.map = otp_map_2,
-		.num_elements = CS35L41_NUM_OTP_ELEM,
-		.bit_offset = 16,
-		.word_offset = 2,
-	},
-	{
-		.id = 0x08,
-		.map = otp_map_1,
-		.num_elements = CS35L41_NUM_OTP_ELEM,
-		.bit_offset = 16,
-		.word_offset = 2,
 	},
 };
 
 
-const unsigned int cs35l41_ctl_cache_regs[CS35L41_CTRL_CACHE_SIZE] = {
-	CS35L41_DAC_PCM1_SRC,
-	CS35L41_DSP1_RX1_SRC,
-	CS35L41_DSP1_RX2_SRC,
-	CS35L41_ASP_TX1_SRC,
-	CS35L41_ASP_TX2_SRC,
-	CS35L41_ASP_TX3_SRC,
-	CS35L41_ASP_TX4_SRC,
-	CS35L41_SP_FRAME_TX_SLOT,
-	CS35L41_AMP_GAIN_CTRL,
-	CS35L41_AMP_DIG_VOL_CTRL,
-	CS35L41_PWR_CTRL1,
-	CS35L41_PWR_CTRL2,
-	CS35L41_BSTCVRT_VCTRL1,
-	CS35L41_BSTCVRT_VCTRL2,
-};
-
-const struct cs35l41_otp_trim_region_t
-			cs35l41_trim_cache_regs[CS35L41_TRIM_CACHE_REGIONS] = {
-	{0x00002030, 1},
-	{0x0000208c, 2},
-	{0x0000300C, 1},
-	{0x0000394C, 5},
-	{0x0000416C, 1},
-	{0x00004160, 1},
-	{0x00004170, 1},
-	{0x00004360, 1},
-	{0x00004448, 2},
-	{0x00006E30, 14},
-	{0x00007418, 2},
-	{0x00007434, 1},
-	{0x00007068, 1},
-	{0x0000410C, 1},
-	{0x0000400C, 1},
-	{0x00004000, 1},
-	{0x00017040, 2},
+const struct dev_pm_ops cs35l41_pm_ops = {
+	SET_SYSTEM_SLEEP_PM_OPS(cs35l41_sys_suspend, cs35l41_sys_resume)
+	SET_NOIRQ_SYSTEM_SLEEP_PM_OPS(cs35l41_sys_suspend_noirq, cs35l41_sys_resume_noirq)
 };

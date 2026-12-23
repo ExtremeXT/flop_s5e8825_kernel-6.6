@@ -685,6 +685,14 @@ config SND_SOC_CHV3_CODEC
 	  This codec does not have a control interface, it always outputs
 	  8 channel S32_LE audio.
 
+config SND_SOC_CIRRUS_AMP
+	tristate "Cirrus Logic Amp Feature drivers"
+	help
+	  Enable support for Cirrus Logic smart speaker amplifier factory
+	  driver. Supports various smart amp functions, such as firmware
+	  calibration, data logging, etc. Compatible with CS35L40 and CS35L46
+	  amplifiers.
+
 config SND_SOC_CPCAP
 	tristate "Motorola CPCAP codec"
 	depends on MFD_CPCAP || COMPILE_TEST
@@ -2444,7 +2452,6 @@ config SND_SOC_ALL_CODECS
 
 config SND_SOC_ABOX_WM_ADSP
 	tristate
-	select FW_CS_DSP
 	select SND_SOC_COMPRESS
 	default m if SND_SOC_CS35L41_E=m
 	default m if SND_SOC_CS35L43_E=m
@@ -2487,5 +2494,9 @@ config SND_SOC_FS1816
 config SND_SOC_TFA9878
 	tristate "Goodix TFA9878 amplifier"
 	depends on I2C
+
+config SND_SOC_CS40L26
+	select CONFIG_CIRRUS_FIRMWARE_CL_DSP
+	tristate "Cirrus Logic CS40L26 Stub CODEC"
 
 endmenu
