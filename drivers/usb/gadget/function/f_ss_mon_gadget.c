@@ -765,6 +765,7 @@ static int usb_configuration_name(struct usb_configuration *config, struct usb_f
 	int extra_config = 0;
 	struct f_ss_monitor *ss_monitor = func_to_ss_monitor(f_ss);
 
+	ss_monitor->usb_mode[0] = '\0';
 	opts = container_of(f_ss->fi, struct ss_monitor_instance, func_inst);
 
 	if (!strcmp(opts->name, "mtp") || !strcmp(opts->name, "ptp"))

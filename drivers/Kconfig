@@ -344,5 +344,6 @@ source "drivers/vibrator/cs/cs40l26/Kconfig"
 source "drivers/vibrator/common/Kconfig"
 source "drivers/vibrator/awinic/aw8622x/Kconfig"
 source "drivers/vibrator/common/inputff/Kconfig"
+source "drivers/optics/Kconfig"
 
 endmenu
