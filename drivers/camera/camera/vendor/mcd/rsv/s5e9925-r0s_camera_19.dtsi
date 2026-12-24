@@ -139,7 +139,7 @@
 					<0x0 0x11DE0000 0x10000>,	/* SPI: USI06_USI */
 					<0x0 0x11C30000 0x1000>;	/* PERI setting */
 				reg-names = "core", "i2c", "spi", "peri";
-				interrupts = <0 INTREQ__OIS_MCU_CSIS IRQ_TYPE_LEVEL_HIGH>;
+				interrupts = <0 INTREQ__OIS_MCU_CSIS IRQ_TYPE_LEVEL_HIGH 0>;
 				id = <0 2>;
 				status = "okay";
 				mcu_ctrl_actuator = <0 1>;
@@ -162,8 +162,9 @@
 				csi_ch = <2>;
 				status = "okay";
 				use_cphy = <1>;
+				scramble = <1>; /* need to sync with sensor setting */
 
-				interrupts = <0 INTREQ__CSIS2 IRQ_TYPE_LEVEL_HIGH>;
+				interrupts = <0 INTREQ__CSIS2 IRQ_TYPE_LEVEL_HIGH 0>;
 				phys = <&mipi_phy_csis2_m0s4s4s4s4s4s4_s22 0>;
 				phy_setfile = <&cphy_gn3_setfile>;
 			};
@@ -181,7 +182,7 @@
 				status = "okay";
 				use_cphy = <0>;
 
-				interrupts = <0 INTREQ__CSIS0 IRQ_TYPE_LEVEL_HIGH>;
+				interrupts = <0 INTREQ__CSIS0 IRQ_TYPE_LEVEL_HIGH 0>;
 				phys = <&mipi_phy_csis0_m0s4s4s4s4s4s4_s22 0>;
 			};
 
@@ -198,7 +199,7 @@
 				status = "okay";
 				use_cphy = <0>;
 
-				interrupts = <0 INTREQ__CSIS3 IRQ_TYPE_LEVEL_HIGH>;
+				interrupts = <0 INTREQ__CSIS3 IRQ_TYPE_LEVEL_HIGH 0>;
 				phys = <&mipi_phy_csis3_m0s4s4s4s4s4s4_s22 0>;
 			};
 
@@ -224,7 +225,7 @@
 				status = "okay";
 				use_cphy = <1>;
 
-				interrupts = <0 INTREQ__CSIS1 IRQ_TYPE_LEVEL_HIGH>;
+				interrupts = <0 INTREQ__CSIS1 IRQ_TYPE_LEVEL_HIGH 0>;
 				phys = <&mipi_phy_csis1_m0s4s4s4s4s4s4_s22 0>;
 				phy_setfile = <&cphy_setfile>;
 			};
@@ -499,7 +500,7 @@
 		reg = <0x10>; /* 1 bit right shift */
 		id = <0>; /* matching is_sensor id */
 		setfile = "default";
-		rev_reg = <0x0002 2 0xA301>;
+		rev_reg = <0x0002 2 0xC000>;
 		vendor_use_adaptive_mipi;
 	};
 };
@@ -969,7 +970,7 @@
 			rear_single_wide_video_fhd60_hf_cpu = CPU_CL12;
 
 			rear_single_wide_video_fhd60_supersteady_int_cam = <5>;
-			rear_single_wide_video_fhd60_supersteady_cam = <6>;
+			rear_single_wide_video_fhd60_supersteady_cam = <5>;
 			rear_single_wide_video_fhd60_supersteady_csis = <5>;
 			rear_single_wide_video_fhd60_supersteady_isp = <6>;
 			rear_single_wide_video_fhd60_supersteady_mif = <7>;
@@ -977,7 +978,7 @@
 			rear_single_wide_video_fhd60_supersteady_cpu = CPU_CL12;
 
 			rear_single_wide_video_fhd60_hf_supersteady_int_cam = <5>;
-			rear_single_wide_video_fhd60_hf_supersteady_cam = <6>;
+			rear_single_wide_video_fhd60_hf_supersteady_cam = <5>;
 			rear_single_wide_video_fhd60_hf_supersteady_csis = <5>;
 			rear_single_wide_video_fhd60_hf_supersteady_isp = <6>;
 			rear_single_wide_video_fhd60_hf_supersteady_mif = <7>;
@@ -1043,7 +1044,7 @@
 			rear_single_wide_video_fhd120_int_cam = <8>;
 			rear_single_wide_video_fhd120_cam = <5>;
 			rear_single_wide_video_fhd120_csis = <5>;
-			rear_single_wide_video_fhd120_isp = <7>;
+			rear_single_wide_video_fhd120_isp = <6>;
 			rear_single_wide_video_fhd120_mif = <5>;
 			rear_single_wide_video_fhd120_int = <4>;
 			rear_single_wide_video_fhd120_cpu = CPU_CL12;
@@ -1090,17 +1091,17 @@
 			rear_single_wide_video_8k24_hf_cpu = CPU_CL0;
 
 			rear_single_wide_video_8k30_int_cam = <4>;
-			rear_single_wide_video_8k30_cam = <5>;
+			rear_single_wide_video_8k30_cam = <3>;
 			rear_single_wide_video_8k30_csis = <5>;
-			rear_single_wide_video_8k30_isp = <5>;
+			rear_single_wide_video_8k30_isp = <3>;
 			rear_single_wide_video_8k30_mif = <4>;
 			rear_single_wide_video_8k30_int = <2>;
 			rear_single_wide_video_8k30_cpu = CPU_CL0;
 
 			rear_single_wide_video_8k30_hf_int_cam = <4>;
-			rear_single_wide_video_8k30_hf_cam = <5>;
+			rear_single_wide_video_8k30_hf_cam = <4>;
 			rear_single_wide_video_8k30_hf_csis = <5>;
-			rear_single_wide_video_8k30_hf_isp = <6>;
+			rear_single_wide_video_8k30_hf_isp = <5>;
 			rear_single_wide_video_8k30_hf_mif = <5>;
 			rear_single_wide_video_8k30_hf_int = <2>;
 			rear_single_wide_video_8k30_hf_cpu = CPU_CL0;
@@ -1161,20 +1162,20 @@
 			rear_single_ultrawide_video_fhd60_int = <5>;
 			rear_single_ultrawide_video_fhd60_cpu = CPU_CL12;
 
-			rear_single_ultrawide_video_fhd60_supersteady_int_cam = <1>;
-			rear_single_ultrawide_video_fhd60_supersteady_cam = <1>;
-			rear_single_ultrawide_video_fhd60_supersteady_csis = <1>;
-			rear_single_ultrawide_video_fhd60_supersteady_isp = <1>;
-			rear_single_ultrawide_video_fhd60_supersteady_mif = <1>;
-			rear_single_ultrawide_video_fhd60_supersteady_int = <1>;
+			rear_single_ultrawide_video_fhd60_supersteady_int_cam = <5>;
+			rear_single_ultrawide_video_fhd60_supersteady_cam = <5>;
+			rear_single_ultrawide_video_fhd60_supersteady_csis = <5>;
+			rear_single_ultrawide_video_fhd60_supersteady_isp = <6>;
+			rear_single_ultrawide_video_fhd60_supersteady_mif = <7>;
+			rear_single_ultrawide_video_fhd60_supersteady_int = <5>;
 			rear_single_ultrawide_video_fhd60_supersteady_cpu = CPU_CL12;
 
-			rear_single_ultrawide_video_fhd60_hf_supersteady_int_cam = <1>;
-			rear_single_ultrawide_video_fhd60_hf_supersteady_cam = <1>;
-			rear_single_ultrawide_video_fhd60_hf_supersteady_csis = <1>;
-			rear_single_ultrawide_video_fhd60_hf_supersteady_isp = <1>;
-			rear_single_ultrawide_video_fhd60_hf_supersteady_mif = <1>;
-			rear_single_ultrawide_video_fhd60_hf_supersteady_int = <1>;
+			rear_single_ultrawide_video_fhd60_hf_supersteady_int_cam = <5>;
+			rear_single_ultrawide_video_fhd60_hf_supersteady_cam = <5>;
+			rear_single_ultrawide_video_fhd60_hf_supersteady_csis = <5>;
+			rear_single_ultrawide_video_fhd60_hf_supersteady_isp = <6>;
+			rear_single_ultrawide_video_fhd60_hf_supersteady_mif = <7>;
+			rear_single_ultrawide_video_fhd60_hf_supersteady_int = <5>;
 			rear_single_ultrawide_video_fhd60_hf_supersteady_cpu = CPU_CL12;
 
 			rear_single_ultrawide_video_uhd30_int_cam = <6>;
@@ -1544,7 +1545,6 @@
 			front_single_video_fhd120_isp = <7>;
 			front_single_video_fhd120_mif = <5>;
 			front_single_video_fhd120_int = <4>;
-			front_single_video_fhd120_hpg = <8>;
 			front_single_video_fhd120_cpu = CPU_CL12;
 
 			rear_single_wide_fastae_int_cam = <1>;
@@ -1628,16 +1628,16 @@
 	 */
 	cphy_setfile: cphy-setfile@00 {
 		comm {
-		       /* bias */
-		       0  = <0x1000 0 32 0x00000010 IDX_BIA_VAL 0>; /* M_BIAS_CON0 */
-		       1  = <0x1004 0 32 0x00000110 IDX_BIA_VAL 0>; /* M_BIAS_CON1 */
-		       2  = <0x1008 0 32 0x00003223 IDX_BIA_VAL 0>; /* M_BIAS_CON2 */
-		       3  = <0x1010 0 32 0x00000240 IDX_BIA_VAL 0>; /* M_BIAS_CON4 */
-		       4  = <0x1114 0 32 0x00000500 IDX_BIA_VAL 0>; /* M_PLL_CON5 */
-		       5  = <0x1118 0 32 0x00000010 IDX_BIA_VAL 0>; /* M_PLL_CON6 */
-		       6  = <0x111C 0 32 0x00003D40 IDX_BIA_VAL 0>; /* M_PLL_CON7 */
-		       7  = <0x1120 0 32 0x00001E00 IDX_BIA_VAL 0>; /* M_PLL_CON8 */
-		       8  = <0x1124 0 32 0x00001300 IDX_BIA_VAL 0>; /* M_PLL_CON9 */
+			/* bias */
+			0  = <0x1000 0 32 0x00000010 IDX_BIA_VAL 0>; /* M_BIAS_CON0 */
+			1  = <0x1004 0 32 0x00000110 IDX_BIA_VAL 0>; /* M_BIAS_CON1 */
+			2  = <0x1008 0 32 0x00003223 IDX_BIA_VAL 0>; /* M_BIAS_CON2 */
+			3  = <0x1010 0 32 0x00000240 IDX_BIA_VAL 0>; /* M_BIAS_CON4 */
+			4  = <0x1114 0 32 0x00000500 IDX_BIA_VAL 0>; /* M_PLL_CON5 */
+			5  = <0x1118 0 32 0x00000010 IDX_BIA_VAL 0>; /* M_PLL_CON6 */
+			6  = <0x111C 0 32 0x00003D40 IDX_BIA_VAL 0>; /* M_PLL_CON7 */
+			7  = <0x1120 0 32 0x00001E00 IDX_BIA_VAL 0>; /* M_PLL_CON8 */
+			8  = <0x1124 0 32 0x00001300 IDX_BIA_VAL 0>; /* M_PLL_CON9 */
 		};
 
 		lane {
@@ -1665,16 +1665,16 @@
 
 	cphy_gn3_setfile: cphy-gn3-setfile@00 {
 		comm {
-		       /* bias */
-		       0  = <0x1000 0 32 0x00000010 IDX_BIA_VAL 0>; /* M_BIAS_CON0 */
-		       1  = <0x1004 0 32 0x00000110 IDX_BIA_VAL 0>; /* M_BIAS_CON1 */
-		       2  = <0x1008 0 32 0x00003223 IDX_BIA_VAL 0>; /* M_BIAS_CON2 */
-		       3  = <0x1010 0 32 0x00000240 IDX_BIA_VAL 0>; /* M_BIAS_CON4 */
-		       4  = <0x1114 0 32 0x00000500 IDX_BIA_VAL 0>; /* M_PLL_CON5 */
-		       5  = <0x1118 0 32 0x00000010 IDX_BIA_VAL 0>; /* M_PLL_CON6 */
-		       6  = <0x111C 0 32 0x00003D40 IDX_BIA_VAL 0>; /* M_PLL_CON7 */
-		       7  = <0x1120 0 32 0x00001E00 IDX_BIA_VAL 0>; /* M_PLL_CON8 */
-		       8  = <0x1124 0 32 0x00001300 IDX_BIA_VAL 0>; /* M_PLL_CON9 */
+			/* bias */
+			0  = <0x1000 0 32 0x00000010 IDX_BIA_VAL 0>; /* M_BIAS_CON0 */
+			1  = <0x1004 0 32 0x00000110 IDX_BIA_VAL 0>; /* M_BIAS_CON1 */
+			2  = <0x1008 0 32 0x00003223 IDX_BIA_VAL 0>; /* M_BIAS_CON2 */
+			3  = <0x1010 0 32 0x00000240 IDX_BIA_VAL 0>; /* M_BIAS_CON4 */
+			4  = <0x1114 0 32 0x00000500 IDX_BIA_VAL 0>; /* M_PLL_CON5 */
+			5  = <0x1118 0 32 0x00000010 IDX_BIA_VAL 0>; /* M_PLL_CON6 */
+			6  = <0x111C 0 32 0x00003D40 IDX_BIA_VAL 0>; /* M_PLL_CON7 */
+			7  = <0x1120 0 32 0x00001E00 IDX_BIA_VAL 0>; /* M_PLL_CON8 */
+			8  = <0x1124 0 32 0x00001300 IDX_BIA_VAL 0>; /* M_PLL_CON9 */
 		};
 
 		lane {
@@ -1702,22 +1702,22 @@
 
 	cphy_2la_setfile: cphy-2la-setfile@00 {
 		comm {
-		       /* bias */
-		       0  = <0x1000 0 32 0x00000010 IDX_BIA_VAL 0>; /* M_BIAS_CON0 */
-		       1  = <0x1004 0 32 0x00000110 IDX_BIA_VAL 0>; /* M_BIAS_CON1 */
-		       2  = <0x1008 0 32 0x00003223 IDX_BIA_VAL 0>; /* M_BIAS_CON2 */
-		       3  = <0x1010 0 32 0x00000240 IDX_BIA_VAL 0>; /* M_BIAS_CON4 */
-		       4  = <0x1114 0 32 0x00000500 IDX_BIA_VAL 0>; /* M_PLL_CON5 */
-		       5  = <0x1118 0 32 0x00000010 IDX_BIA_VAL 0>; /* M_PLL_CON6 */
-		       6  = <0x111C 0 32 0x00003D40 IDX_BIA_VAL 0>; /* M_PLL_CON7 */
-		       7  = <0x1120 0 32 0x00001E00 IDX_BIA_VAL 0>; /* M_PLL_CON8 */
-		       8  = <0x1124 0 32 0x00001300 IDX_BIA_VAL 0>; /* M_PLL_CON9 */
+			/* bias */
+			0  = <0x1000 0 32 0x00000010 IDX_BIA_VAL 0>; /* M_BIAS_CON0 */
+			1  = <0x1004 0 32 0x00000110 IDX_BIA_VAL 0>; /* M_BIAS_CON1 */
+			2  = <0x1008 0 32 0x00003223 IDX_BIA_VAL 0>; /* M_BIAS_CON2 */
+			3  = <0x1010 0 32 0x00000240 IDX_BIA_VAL 0>; /* M_BIAS_CON4 */
+			4  = <0x1114 0 32 0x00000500 IDX_BIA_VAL 0>; /* M_PLL_CON5 */
+			5  = <0x1118 0 32 0x00000010 IDX_BIA_VAL 0>; /* M_PLL_CON6 */
+			6  = <0x111C 0 32 0x00003D40 IDX_BIA_VAL 0>; /* M_PLL_CON7 */
+			7  = <0x1120 0 32 0x00001E00 IDX_BIA_VAL 0>; /* M_PLL_CON8 */
+			8  = <0x1124 0 32 0x00001300 IDX_BIA_VAL 0>; /* M_PLL_CON9 */
 		};
 
 		lane {
 			0  = <0x0004 0 32 0x00003D40 IDX_FIX_VAL 3>; /* SD_GNR_CON1 */
-			1  = <0x0008 0 32 0x00000031 IDX_FIX_VAL 3>; /* SD_ANA_CON0 */
-			2  = <0x000C 0 32 0x0000B349 IDX_FIX_VAL 3>; /* SD_ANA_CON1 */
+			1  = <0x0008 0 32 0x00000077 IDX_FIX_VAL 3>; /* SD_ANA_CON0 */
+			2  = <0x000C 0 32 0x00009F41 IDX_FIX_VAL 3>; /* SD_ANA_CON1 */
 			3  = <0x0010 0 32 0x00000005 IDX_FIX_VAL 3>; /* SD_ANA_CON2 */
 			4  = <0x0014 0 32 0x00008600 IDX_FIX_VAL 3>; /* SD_ANA_CON3 */
 			5  = <0x0018 0 32 0x00004040 IDX_FIX_VAL 3>; /* SD_ANA_CON4 */

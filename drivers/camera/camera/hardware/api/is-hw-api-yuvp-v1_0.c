@@ -13,7 +13,7 @@
 
 
 #include <linux/delay.h>
-#include <soc/samsung/exynos/exynos-soc.h>
+#include <linux/soc/samsung/exynos-soc.h>
 #include "is-hw-api-yuvp-v1_0.h"
 #include "is-hw-common-dma.h"
 #include "is-hw.h"

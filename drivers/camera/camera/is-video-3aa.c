@@ -21,7 +21,7 @@
 #include <linux/firmware.h>
 #include <linux/dma-mapping.h>
 #include <linux/scatterlist.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 #include <linux/v4l2-mediabus.h>
 #include <linux/bug.h>
 
@@ -86,7 +86,7 @@ static int is_3aa_video_s_ctrl(struct file *file, void *priv,
 				list_add_tail(&fast_ctl->list, &fastctlmgr->queued_list[state]);
 				fastctlmgr->queued_count[state]++;
 			} else {
-				mwarn("not enough fast_ctl free queue(%d)\n", device, ctrl->value);
+				mwarn("not enough fast_ctl free queue\n", device, ctrl->value);
 			}
 
 			spin_unlock_irqrestore(&fastctlmgr->slock, flags);
@@ -119,9 +119,9 @@ static int is_3aa_video_s_ext_ctrl(struct file *file, void *priv,
 	struct is_queue *queue;
 	struct v4l2_ext_control *ext_ctrl;
 	struct v4l2_control ctrl;
-	struct nfd_info *nfd_data;
+	struct nfd_info *nfd_data, local_nfd_info;
 #if IS_ENABLED(NFD_OBJECT_DETECT)
-	struct od_info *od_data;
+	struct od_info *od_data, local_od_info;
 #endif
 	unsigned long flags;
 
@@ -177,41 +177,33 @@ static int is_3aa_video_s_ext_ctrl(struct file *file, void *priv,
 #endif
 		case V4L2_CID_IS_S_NFD_DATA:
 			nfd_data = (struct nfd_info *)&device->is_region->fd_info;
-			if (access_ok(ext_ctrl->ptr, sizeof(struct nfd_info))) {
-				spin_lock_irqsave(&device->is_region->fd_info_slock, flags);
-				ret = __copy_from_user_inatomic(nfd_data, ext_ctrl->ptr,
-								sizeof(struct nfd_info));
-				if (ret) {
-					merr("__copy_from_user_inatomic of nfd_info is fail(%d byte)",
-								device, ret);
-					memset(nfd_data, 0, sizeof(struct nfd_info));
-				}
-				if ((nfd_data->face_num < 0) || (nfd_data->face_num > MAX_FACE_COUNT))
-					nfd_data->face_num = 0;
-				spin_unlock_irqrestore(&device->is_region->fd_info_slock, flags);
-
-				mdbgv_3aa("[F%d] face num(%d)\n", vctx,
-					nfd_data->frame_count, nfd_data->face_num);
-			} else {
-				merr("ext_ctrl->ptr of nfd_info is not valid", device);
+			ret = copy_from_user(&local_nfd_info, ext_ctrl->ptr, sizeof(struct nfd_info));
+			spin_lock_irqsave(&device->is_region->fd_info_slock, flags);
+			memcpy((void *)nfd_data, &local_nfd_info, sizeof(struct nfd_info));
+			if ((nfd_data->face_num < 0) || (nfd_data->face_num > MAX_FACE_COUNT))
+				nfd_data->face_num = 0;
+			spin_unlock_irqrestore(&device->is_region->fd_info_slock, flags);
+			if (ret) {
+				merr("copy_from_user of nfd_info is fail(%d)",
+							device, ret);
+				goto p_err;
 			}
+
+			mdbgv_3aa("[F%d] face num(%d)\n", vctx,
+				nfd_data->frame_count, nfd_data->face_num);
 			break;
 
 #if IS_ENABLED(NFD_OBJECT_DETECT)
 		case V4L2_CID_IS_S_OD_DATA:
 			od_data = (struct od_info *)&device->is_region->od_info;
-			if (access_ok(ext_ctrl->ptr, sizeof(struct od_info))) {
-				spin_lock_irqsave(&device->is_region->fd_info_slock, flags);
-				ret = __copy_from_user_inatomic(od_data, ext_ctrl->ptr,
-								sizeof(struct od_info));
-				if (ret) {
-					merr("__copy_from_user_inatomic of od_info is fail(%d byte)",
-								device, ret);
-					memset(od_data, 0, sizeof(struct od_info));
-				}
-				spin_unlock_irqrestore(&device->is_region->fd_info_slock, flags);
-			} else {
-				merr("ext_ctrl->ptr of od_info is not valid", device);
+			ret = copy_from_user(&local_od_info, ext_ctrl->ptr, sizeof(struct od_info));
+			spin_lock_irqsave(&device->is_region->fd_info_slock, flags);
+			memcpy((void *)od_data, &local_od_info, sizeof(struct od_info));
+			spin_unlock_irqrestore(&device->is_region->fd_info_slock, flags);
+			if (ret) {
+				merr("copy_from_user of od_info is fail(%d)",
+							device, ret);
+				goto p_err;
 			}
 			break;
 #endif
@@ -229,7 +221,9 @@ static int is_3aa_video_s_ext_ctrl(struct file *file, void *priv,
 				err("fail to copy_from_user, ret(%d)\n", ret);
 				goto p_err;
 			}
+			spin_lock_irqsave(&head->slock_s_ctrl, flags);
 			head->remainFlashCtlCount = 5;
+			spin_unlock_irqrestore(&head->slock_s_ctrl, flags);
 			break;
 		}
 		case V4L2_CID_SENSOR_SET_CAPTURE_INTENT_INFO:
@@ -244,26 +238,49 @@ static int is_3aa_video_s_ext_ctrl(struct file *file, void *priv,
 			}
 
 			head = GET_HEAD_GROUP_IN_DEVICE(IS_DEVICE_ISCHAIN, &device->group_3aa);
-			
+
 			spin_lock_irqsave(&head->slock_s_ctrl, flags);
 
 			head->intent_ctl.captureIntent = info.captureIntent;
 			head->intent_ctl.vendor_captureCount = info.captureCount;
 			head->intent_ctl.vendor_captureEV = info.captureEV;
 			head->intent_ctl.vendor_captureExtraInfo = info.captureExtraInfo;
-			memcpy(&(head->intent_ctl.vendor_multiFrameEvList), &(info.captureMultiEVList), EV_LIST_SIZE);
+			if (info.captureIso) {
+				head->intent_ctl.vendor_isoValue = info.captureIso;
+			}
+			if (info.captureAeExtraMode) {
+				head->intent_ctl.vendor_aeExtraMode = info.captureAeExtraMode;
+			}
+			if (info.captureAeMode) {
+				head->intent_ctl.aeMode = info.captureAeMode;
+			}
+			memcpy(&(head->intent_ctl.vendor_multiFrameEvList), &(info.captureMultiEVList),
+				sizeof(info.captureMultiEVList));
+			memcpy(&(head->intent_ctl.vendor_multiFrameIsoList), &(info.captureMultiIsoList),
+				sizeof(info.captureMultiIsoList));
+			memcpy(&(head->intent_ctl.vendor_multiFrameExposureList), &(info.CaptureMultiExposureList),
+				sizeof(info.CaptureMultiExposureList));
 
-			if (info.captureIntent == AA_CAPTURE_INTENT_STILL_CAPTURE_OIS_MULTI
-				|| info.captureIntent == AA_CAPTURE_INTENT_STILL_CAPTURE_GALAXY_RAW_DYNAMIC_SHOT) {
-				head->remainIntentCount = 3 + INTENT_RETRY_CNT;
-			} else {
-				head->remainIntentCount = 1 + INTENT_RETRY_CNT;
+			switch (info.captureIntent) {
+				case AA_CAPTURE_INTENT_STILL_CAPTURE_OIS_MULTI:
+				case AA_CAPTURE_INTENT_STILL_CAPTURE_GALAXY_RAW_DYNAMIC_SHOT:
+				case AA_CAPTURE_INTENT_STILL_CAPTURE_EXECUTOR_NIGHT_SHOT:
+				case AA_CAPTURE_INTENT_STILL_CAPTURE_LIGHT_TRAIL_SHOT:
+				case AA_CAPTURE_INTENT_STILL_CAPTURE_ASTRO_SHOT:
+				case AA_CAPTURE_INTENT_STILL_CAPTURE_REPEATED_MULTI_FRAME_LIST:
+					head->remainCaptureIntentCount = 3 + CAPTURE_INTENT_RETRY_CNT;
+					break;
+				default:
+					head->remainCaptureIntentCount = 1 + CAPTURE_INTENT_RETRY_CNT;
+					break;
 			}
 			
 			spin_unlock_irqrestore(&head->slock_s_ctrl, flags);
 
-			mginfo("s_ext_ctrl SET_CAPTURE_INTENT_INFO, intent(%d) count(%d) captureEV(%d) remainIntentCount(%d)\n",
-				head, head, info.captureIntent, info.captureCount, info.captureEV, head->remainIntentCount);
+			mginfo("s_ext_ctrl SET_CAPTURE_INTENT_INFO, intent(%d) count(%d) captureEV(%d) captureIso(%d)"
+				"captureAeExtraMode(%d) captureAeMode(%d) remainCaptureIntentCount(%d)\n",
+				head, head, info.captureIntent, info.captureCount, info.captureEV, info.captureIso,
+				info.captureAeExtraMode, info.captureAeMode, head->remainCaptureIntentCount);
 			break;
 		}
 		default:

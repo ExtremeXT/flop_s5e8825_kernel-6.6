@@ -20,8 +20,8 @@
 
 				/* common */
 				sensor_id = <SENSOR_NAME_GC02M1>;
-				active_width = <1600>;
-				active_height = <1200>;
+				active_width = <2576>;
+				active_height = <1932>;
 				margin_left = <0>;
 				margin_right = <0>;
 				margin_top = <0>;
@@ -106,11 +106,11 @@
 
 						/* A start node number should be over the 10 for reserved number 0~9. */
 						/* pname = "name"; pin = <act value dealy voltage>; gpio = <gpx# # 0x1>; */
-						10 { pname = "sen_rst_low"; pin = <PIN_OUTPUT 0 500>; gpio = <&gpg1 2 0x1>; };
-						20 { pname = "off_i2c"; pin = <PIN_I2C 0 0>; };
+						10 { pname = "off_i2c"; pin = <PIN_I2C 0 0>; };
+						20 { pname = "MCLK"; pin = <PIN_MCLK 0 0>; gpio = <&gpg0 4 0x1>; };
+						30 { pname = "sen_rst_low"; pin = <PIN_OUTPUT 0 0>; gpio = <&gpg1 2 0x1>; }; 
 						40 { pname = "rcam3_rcam4_ldo_2p8_en"; pin = <PIN_OUTPUT 0 0>; gpio = <&gpm6 0 0x1>; };
 						50 { pname = "VDDIO_1.8V_CAM"; pin = <PIN_REGULATOR 0 0>; };
-						55 { pname = "MCLK"; pin = <PIN_MCLK 0 0>; gpio = <&gpg0 4 0x1>; };
 						60 { pname = "pin"; pin = <PIN_FUNCTION 0 0>; };
 						70 { pname = "pin"; pin = <PIN_FUNCTION 1 0>; };
 						80 { pname = "pin"; pin = <PIN_FUNCTION 0 500>; };
@@ -121,8 +121,8 @@
 						gpio_scenario = <GPIO_SCENARIO_ON>;
 						/* pname = "name"; pin = <act value delay voltage>; gpio = <gpx# # 0x1>; */
 						10 { pname = "sen_rst_low"; pin = <PIN_OUTPUT 0 0>; gpio = <&gpg1 2 0x1>; };
-						20 { pname = "VDDIO_1.8V_CAM"; pin = <PIN_REGULATOR 1 0>; };
-						30 { pname = "rcam3_rcam4_ldo_2p8_en"; pin = <PIN_OUTPUT 1 500>; gpio = <&gpm6 0 0x1>; };
+						20 { pname = "VDDIO_1.8V_CAM"; pin = <PIN_REGULATOR 1 2000>; };
+						30 { pname = "rcam3_rcam4_ldo_2p8_en"; pin = <PIN_OUTPUT 1 2000>; gpio = <&gpm6 0 0x1>; };
 						40 { pname = "on_i2c"; pin = <PIN_I2C 1 0>; };
 						50 { pname = "sen_rst_high"; pin = <PIN_OUTPUT 1 1000>; gpio = <&gpg1 2 0x1>; };
 						60 { pname = "MCLK"; pin = <PIN_MCLK 1 12000>; gpio = <&gpg0 4 0x1>; };
@@ -133,11 +133,11 @@
 						sensor_scenario = <SENSOR_SCENARIO_READ_ROM>;
 						gpio_scenario = <GPIO_SCENARIO_OFF>;
 						/* pname = "name"; pin = <act value delay voltage>; gpio = <gpx# # 0x1>; */
-						10 { pname = "sen_rst_low"; pin = <PIN_OUTPUT 0 0>; gpio = <&gpg1 2 0x1>; }; 
-						20 { pname = "off_i2c"; pin = <PIN_I2C 0 0>; };
+						10 { pname = "off_i2c"; pin = <PIN_I2C 0 0>; };
+						20 { pname = "MCLK"; pin = <PIN_MCLK 0 0>; gpio = <&gpg0 4 0x1>; };
+						30 { pname = "sen_rst_low"; pin = <PIN_OUTPUT 0 0>; gpio = <&gpg1 2 0x1>; }; 
 						40 { pname = "rcam3_rcam4_ldo_2p8_en"; pin = <PIN_OUTPUT 0 0>; gpio = <&gpm6 0 0x1>; };
 						50 { pname = "VDDIO_1.8V_CAM"; pin = <PIN_REGULATOR 0 0>; };
-						55 { pname = "MCLK"; pin = <PIN_MCLK 0 0>; gpio = <&gpg0 4 0x1>; };
 						60 { pname = "pin"; pin = <PIN_FUNCTION 0 0>; };
 						70 { pname = "pin"; pin = <PIN_FUNCTION 1 0>; };
 						80 { pname = "pin"; pin = <PIN_FUNCTION 0 500>; };
@@ -150,8 +150,8 @@
 
 				/* common */
 				sensor_id = <SENSOR_NAME_GC02M1>;
-				active_width = <1600>;
-				active_height = <1200>;
+				active_width = <2576>;
+				active_height = <1932>;
 				margin_left = <0>;
 				margin_right = <0>;
 				margin_top = <0>;
@@ -182,11 +182,6 @@
 				rom_type = <2>; /* ROM_TYPE_EEPROM */
 				rom_id = <6>;
 				rom_cal_index = <0>;
-
-				flash {
-					product_name = <20>; /* FLASH_SM5714 */
-				};
-
 				/* sensor modes */
 				modes {
 						/* common = <width, height, fps, settle, mode, lane, speed, interleave, lrte, pd_mode> */
@@ -228,8 +223,8 @@
 						/* pname = "name"; pin = <act value dealy voltage>; gpio = <gpx# # 0x1>; */
 
 						10 { pname = "sen_rst_low"; pin = <PIN_OUTPUT 0 0>; gpio = <&gpm20 0 0x1>; };
-						20 { pname = "VDDIO_1.8V_CAM"; pin = <PIN_REGULATOR 1 0>; };
-						30 { pname = "rcam3_rcam4_ldo_2p8_en"; pin = <PIN_OUTPUT 1 500>; gpio = <&gpm6 0 0x1>; };
+						20 { pname = "VDDIO_1.8V_CAM"; pin = <PIN_REGULATOR 1 2000>; };
+						30 { pname = "rcam3_rcam4_ldo_2p8_en"; pin = <PIN_OUTPUT 1 2000>; gpio = <&gpm6 0 0x1>; };
 						40 { pname = "on_i2c"; pin = <PIN_I2C 1 0>; };
 						50 { pname = "sen_rst_high"; pin = <PIN_OUTPUT 1 1000>; gpio = <&gpm20 0 0x1>; };
 						60 { pname = "MCLK"; pin = <PIN_MCLK 1 12000>; gpio = <&gpg0 3 0x1>; };
@@ -242,11 +237,11 @@
 
 						/* A start node number should be over the 10 for reserved number 0~9. */
 						/* pname = "name"; pin = <act value dealy voltage>; gpio = <gpx# # 0x1>; */
-						10 { pname = "sen_rst_low"; pin = <PIN_OUTPUT 0 0>; gpio = <&gpm20 0 0x1>; };
-						20 { pname = "off_i2c"; pin = <PIN_I2C 0 0>; };
+						10 { pname = "off_i2c"; pin = <PIN_I2C 0 0>; };
+						20 { pname = "MCLK"; pin = <PIN_MCLK 0 0>; gpio = <&gpg0 3 0x1>; };
+						30 { pname = "sen_rst_low"; pin = <PIN_OUTPUT 0 0>; gpio = <&gpm20 0 0x1>; };
 						40 { pname = "rcam3_rcam4_ldo_2p8_en"; pin = <PIN_OUTPUT 0 0>; gpio = <&gpm6 0 0x1>; };
-						50 { pname = "VDDIO_1.8V_CAM"; pin = <PIN_REGULATOR 0 500>; };
-						55 { pname = "MCLK"; pin = <PIN_MCLK 0 0>; gpio = <&gpg0 3 0x1>; };
+						50 { pname = "VDDIO_1.8V_CAM"; pin = <PIN_REGULATOR 0 0>; };
 						60 { pname = "pin"; pin = <PIN_FUNCTION 0 0>; };
 						70 { pname = "pin"; pin = <PIN_FUNCTION 1 0>; };
 						80 { pname = "pin"; pin = <PIN_FUNCTION 0 500>; };
@@ -256,8 +251,13 @@
 						sensor_scenario = <SENSOR_SCENARIO_READ_ROM>;
 						gpio_scenario = <GPIO_SCENARIO_ON>;
 						/* pname = "name"; pin = <act value delay voltage>; gpio = <gpx# # 0x1>; */
-						10 { pname = "VDDIO_1.8V_CAM"; pin = <PIN_REGULATOR 1 5000>; };
+						10 { pname = "sen_rst_low"; pin = <PIN_OUTPUT 0 0>; gpio = <&gpm20 0 0x1>; };
+						20 { pname = "VDDIO_1.8V_CAM"; pin = <PIN_REGULATOR 1 2000>; };
+						30 { pname = "rcam3_rcam4_ldo_2p8_en"; pin = <PIN_OUTPUT 1 2000>; gpio = <&gpm6 0 0x1>; };
 						40 { pname = "on_i2c"; pin = <PIN_I2C 1 0>; };
+						50 { pname = "sen_rst_high"; pin = <PIN_OUTPUT 1 1000>; gpio = <&gpm20 0 0x1>; };
+						60 { pname = "MCLK"; pin = <PIN_MCLK 1 12000>; gpio = <&gpg0 3 0x1>; };
+						70 { pname = "pin"; pin = <PIN_FUNCTION 2 1000>; }; 
 					};
 
 					scenario_read_rom_off {
@@ -265,7 +265,13 @@
 						gpio_scenario = <GPIO_SCENARIO_OFF>;
 						/* pname = "name"; pin = <act value delay voltage>; gpio = <gpx# # 0x1>; */
 						10 { pname = "off_i2c"; pin = <PIN_I2C 0 0>; };
-						20 { pname = "VDDIO_1.8V_CAM"; pin = <PIN_REGULATOR 0 20000>; };
+						20 { pname = "MCLK"; pin = <PIN_MCLK 0 0>; gpio = <&gpg0 3 0x1>; };
+						30 { pname = "sen_rst_low"; pin = <PIN_OUTPUT 0 0>; gpio = <&gpm20 0 0x1>; };
+						40 { pname = "rcam3_rcam4_ldo_2p8_en"; pin = <PIN_OUTPUT 0 0>; gpio = <&gpm6 0 0x1>; };
+						50 { pname = "VDDIO_1.8V_CAM"; pin = <PIN_REGULATOR 0 0>; };
+						60 { pname = "pin"; pin = <PIN_FUNCTION 0 0>; };
+						70 { pname = "pin"; pin = <PIN_FUNCTION 1 0>; };
+						80 { pname = "pin"; pin = <PIN_FUNCTION 0 500>; };
 					};
 
 				}; /* end of power sequence */

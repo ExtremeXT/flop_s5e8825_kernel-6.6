@@ -21,14 +21,14 @@
 #define TZ_CONTROLLED_MEM_ATTRIBUTE 0
 #endif
 
-#define USE_CAMERA_ACTUATOR_12BIT_POSITION
-
 #if defined(CONFIG_CAMERA_RSV_V01)
 #include "rsv/is-vendor-config_rsv_v01.h"
 #elif defined(CONFIG_CAMERA_RSV_V02)
 #include "rsv/is-vendor-config_rsv_v02.h"
 #elif defined(CONFIG_CAMERA_RSV_V03)
 #include "rsv/is-vendor-config_rsv_v03.h"
+#elif defined(CONFIG_CAMERA_RSW_V11)
+#include "rsw_v11/is-vendor-config_rsw_v11.h"
 #else
 #include "rsv/is-vendor-config_rsv_v02.h" /* Default */
 #endif

@@ -27,18 +27,11 @@
 #include "is-vender-specific.h"
 #include "is-interface-library.h"
 #include "is-ois-mcu.h"
-#if IS_ENABLED(CONFIG_CAMERA_USE_AOIS)
-#include "is-aois-if.h"
-#endif
 
 /* #define FORCE_CAL_LOAD */
 #define SYSFS_MAX_READ_SIZE	4096
 #define VER_MAX_SIZE 100
-#if IS_ENABLED(RELAX_OIS_GYRO_OFFSET_SPEC)
-#define CAMERA_OIS_GYRO_OFFSET_SPEC 15000
-#else
 #define CAMERA_OIS_GYRO_OFFSET_SPEC 10000
-#endif
 extern struct device *is_dev;
 struct class *camera_class = NULL;
 EXPORT_SYMBOL_GPL(camera_class);
@@ -53,7 +46,6 @@ static struct is_cam_info cam_infos[CAM_INFO_MAX];
 static struct is_common_cam_info common_cam_infos;
 
 extern bool force_caldata_dump;
-extern int test_phy_margin_check(char *buffer, int cam_index);
 #if defined (CONFIG_OIS_USE)
 bool check_ois_power = false;
 bool check_shaking_noise;
@@ -116,7 +108,7 @@ enum ssrm_camerainfo_operation {
 	SSRM_CAMERA_INFO_UPDATE,
 };
 
-struct ssrm_camera_data SsrmCameraInfo[SENSOR_POSITION_MAX];
+struct ssrm_camera_data SsrmCameraInfo[IS_SENSOR_COUNT];
 int ssrmCameraInfoCnt = 0;
 
 /* read firmware */
@@ -191,7 +183,7 @@ static int is_get_sensor_data(char *maker, char *name, int position)
 /* common function for sysfs */
 static ssize_t camera_info_show(char *buf, enum is_cam_info_index cam_index)
 {
-	char camera_info[130] = {0, };
+	char camera_info[150] = {0, };
 #ifdef CONFIG_OF
 	struct is_cam_info *cam_info;
 
@@ -810,8 +802,8 @@ static ssize_t camera_afcal_show(char *buf, enum is_cam_info_index cam_index)
 	char *cal_buf;
 	bool is_front = false;
 	int i;
-	char tempbuf[30] = {0, };
-	char tmpChar[5] = {0, };
+	char tempbuf[15 * AF_CAL_MAX] = {0, };
+	char tmpChar[15] = {0, };
 
 	is_get_cam_info_from_index(&cam_info, cam_index);
 
@@ -938,22 +930,6 @@ static ssize_t camera_paf_offset_show(char *buf, bool is_mid, int f_index)
 	return strlen(buf);
 }
 
-static ssize_t camera_phy_tune_show(char *buf, enum is_cam_info_index cam_index)
-{
-	char tempBuf[30];
-	int position;
-	struct is_cam_info *cam_info;
-
-	is_get_cam_info_from_index(&cam_info, cam_index);
-	position = cam_info->internal_id;
-
-	memset(tempBuf, 0, sizeof(tempBuf));
-	test_phy_margin_check(tempBuf, position);
-	sprintf(buf, "%s", tempBuf);
-	strncat(buf, "\n", strlen("\n"));
-
-	return strlen(buf);
-}
 /* end of common function for sysfs */
 
 static ssize_t camera_ssrm_camera_info_store(struct device *dev,
@@ -979,7 +955,7 @@ static ssize_t camera_ssrm_camera_info_store(struct device *dev,
 
 	switch (recv_data.operation) {
 	case SSRM_CAMERA_INFO_CLEAR:
-		for (i = 0; i < SENSOR_POSITION_MAX; i++) { /* clear */
+		for (i = 0; i < IS_SENSOR_COUNT; i++) { /* clear */
 			if (SsrmCameraInfo[i].ID == per_camera_info->ID) {
 				SsrmCameraInfo[i].ID = -1;
 				ssrmCameraInfoCnt--;
@@ -988,7 +964,7 @@ static ssize_t camera_ssrm_camera_info_store(struct device *dev,
 		break;
 
 	case SSRM_CAMERA_INFO_SET:
-		for (i = 0; i < SENSOR_POSITION_MAX; i++) { /* find empty space*/
+		for (i = 0; i < IS_SENSOR_COUNT; i++) { /* find empty space*/
 			if (SsrmCameraInfo[i].ID == -1) {
 				index = i;
 				break;
@@ -1004,7 +980,7 @@ static ssize_t camera_ssrm_camera_info_store(struct device *dev,
 		break;
 
 	case SSRM_CAMERA_INFO_UPDATE:
-		for (i = 0; i < SENSOR_POSITION_MAX; i++) {
+		for (i = 0; i < IS_SENSOR_COUNT; i++) {
 			if (SsrmCameraInfo[i].ID == per_camera_info->ID) {
 				index = i;
 				break;
@@ -1038,7 +1014,7 @@ static ssize_t camera_ssrm_camera_info_show(struct device *dev,
 	SSRM_INFO_PRINT(SsrmCameraInfoExt, MODE);
 	strncat(buf, "\n", strlen("\n"));
 
-	for (i = 0; i < SENSOR_POSITION_MAX; i++) {
+	for (i = 0; i < IS_SENSOR_COUNT; i++) {
 		if (SsrmCameraInfo[i].ID != -1) {
 			strncat(buf, "[", strlen("["));
 			sprintf(temp_buffer, "ID=%d<%d>;", SsrmCameraInfo[i].ID, SsrmCameraInfo[i].ON);
@@ -1148,7 +1124,7 @@ static ssize_t camera_front_mipi_clock_show(struct device *dev,
 		return -EINVAL;
 	}
 
-	for (i = 0; i < SENSOR_POSITION_MAX; i++) {
+	for (i = 0; i < IS_SENSOR_COUNT; i++) {
 		device = &core->sensor[i];
 		is_search_sensor_module_with_position(&core->sensor[i],
 				SENSOR_POSITION_FRONT, &module);
@@ -1159,12 +1135,6 @@ static ssize_t camera_front_mipi_clock_show(struct device *dev,
 	is_vendor_get_mipi_clock_string(device, mipi_string);
 
 	return sprintf(buf, "%s\n", mipi_string);
-}
-
-static ssize_t camera_front_phy_tune_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
-{
-	return camera_phy_tune_show(buf, CAM_INFO_FRONT);
 }
 
 #if defined(CONFIG_CAMERA_FROM) && defined(CAMERA_MODULE_DUALIZE)
@@ -1203,7 +1173,6 @@ static ssize_t camera_rear_camtype_show(struct device *dev,
 		return sprintf(buf, "%s_%s_EXYNOS_IS\n", sensor_maker, sensor_name);
 }
 
-#ifdef CAMERA_REAR3
 static ssize_t camera_rear3_camtype_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
 {
@@ -1218,7 +1187,6 @@ static ssize_t camera_rear3_camtype_show(struct device *dev,
 	else
 		return sprintf(buf, "%s_%s_EXYNOS_IS\n", sensor_maker, sensor_name);
 }
-#endif
 
 static ssize_t camera_rear_camfw_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
@@ -1250,16 +1218,10 @@ static ssize_t camera_rear_info_show(struct device *dev,
 	return camera_info_show(buf, CAM_INFO_REAR);
 }
 
-static ssize_t camera_rear_phy_tune_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
-{
-	return camera_phy_tune_show(buf, CAM_INFO_REAR);
-}
-
 static ssize_t camera_supported_cameraIds_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
 {
-	char temp_buf[SENSOR_POSITION_MAX];
+	char temp_buf[IS_SENSOR_COUNT];
 	char *end = "\n";
 	int i;
 
@@ -1273,7 +1235,6 @@ static ssize_t camera_supported_cameraIds_show(struct device *dev,
 }
 
 #ifdef READ_DUAL_CAL_FIRMWARE_DATA
-#ifdef USE_KERNEL_VFS_READ_WRITE
 int is_dual_cal_read_firmware(char *name, int offset, int size)
 {
 	int ret = 0;
@@ -1329,40 +1290,6 @@ p_err:
 	info("%s: X", __func__);
 	return ret;
 }
-#else
-int is_dual_cal_read_firmware(struct device *dev, char *path, char *name, int offset, int size)
-{
-	int ret = 0;
-	struct is_binary bin;
-
-	info("%s: E", __func__);
-
-	setup_binary_loader(&bin, 3, -EAGAIN, NULL, NULL);
-	ret = request_binary(&bin, path, name, dev);
-
-	if (ret) {
-		err("filp_open(%s) fail(%d)!!\n", name, ret);
-		goto p_err;
-	}
-
-	if (bin.size != size) {
-		err("failed to read dual cal data from file, (%ld) Bytes", bin.size);
-		ret = -EIO;
-		goto p_err;
-	}
-
-	info("dual cal fw start read sdcard, file path %s, size %lu Bytes , request size=%d\n", name, bin.size, size);
-
-	/* Cal data save */
-	memcpy(dual_cal_data, (char *)bin.data, bin.size);
-	info("%s cal data copy size:%zu bytes", __func__, bin.size);
-
-p_err:
-	release_binary(&bin);
-	info("%s: X", __func__);
-	return ret;
-}
-#endif
 #endif
 
 #ifdef CAMERA_REAR_DUAL_CAL
@@ -1420,13 +1347,8 @@ static ssize_t camera_rear3_dualcal_show(struct device *dev,
 #ifdef READ_DUAL_CAL_FIRMWARE_DATA
 	info("  load multical Cal Data %s \n", DUAL_CAL_DATA_PATH);
 	copy_size = DUAL_CAL_DATA_SIZE_DEFAULT;
-#ifdef USE_KERNEL_VFS_READ_WRITE
-	ret = is_dual_cal_read_firmware(DUAL_CAL_DATA_PATH, 0,
+	ret = is_dual_cal_read_firmware( DUAL_CAL_DATA_PATH, 0,
 			DUAL_CAL_DATA_SIZE_DEFAULT);
-#else
-	ret = is_dual_cal_read_firmware(dev, DUAL_CAL_DATA_PATH, DUAL_CAL_DATA_BIN_NAME, 0,
-			DUAL_CAL_DATA_SIZE_DEFAULT);
-#endif
 	if (ret < 0) {
 		err("CAL read %s is fail\n", DUAL_CAL_DATA_PATH);
 		return 0;
@@ -1437,42 +1359,6 @@ static ssize_t camera_rear3_dualcal_show(struct device *dev,
 #endif
 
 	return copy_size;
-}
-
-static ssize_t camera_rear3_dualcal_size_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
-{
-	int ret;
-	int copy_size = 0;
-	char *temp_buf;
-
-	ret = is_get_dual_cal_buf(SENSOR_POSITION_REAR2, &temp_buf, &copy_size);
-	if (ret < 0) {
-		err("%s: Fail to get dualcal of %d", __func__, SENSOR_POSITION_REAR2);
-	} else {
-		info("%s: success to get dualcal of %d", __func__, SENSOR_POSITION_REAR2);
-		memcpy(buf, temp_buf, copy_size);
-	}
-
-#ifdef READ_DUAL_CAL_FIRMWARE_DATA
-	info("  load multical Cal Data %s \n", DUAL_CAL_DATA_PATH);
-	copy_size = DUAL_CAL_DATA_SIZE_DEFAULT;
-#ifdef USE_KERNEL_VFS_READ_WRITE
-	ret = is_dual_cal_read_firmware(DUAL_CAL_DATA_PATH, 0,
-			DUAL_CAL_DATA_SIZE_DEFAULT);
-#else
-	ret = is_dual_cal_read_firmware(dev, DUAL_CAL_DATA_PATH, DUAL_CAL_DATA_BIN_NAME, 0,
-			DUAL_CAL_DATA_SIZE_DEFAULT);
-#endif
-	if (ret < 0) {
-		err("CAL read %s is fail\n", DUAL_CAL_DATA_PATH);
-		return 0;
-	} else {
-		info("%s: success to get dualcal from firmware of %d", __func__, SENSOR_POSITION_REAR2);
-	}
-#endif
-
-	return sprintf(buf, "%d",copy_size );
 }
 #endif
 
@@ -1557,12 +1443,6 @@ static ssize_t camera_rear2_mtf_exif_show(struct device *dev,
 	return camera_mtf_exif_show(buf, CAM_INFO_REAR2, FNUMBER_1ST);
 }
 
-static ssize_t camera_rear2_phy_tune_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
-{
-	return camera_phy_tune_show(buf, CAM_INFO_REAR2);
-}
-
 #ifdef CAMERA_REAR2_MODULEID
 static ssize_t camera_rear2_moduleid_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
@@ -1635,12 +1515,6 @@ static ssize_t camera_rear3_paf_cal_check_show(struct device *dev,
 	return camera_paf_cal_check_show(buf, CAM_INFO_REAR3, FNUMBER_1ST);
 }
 
-static ssize_t camera_rear3_phy_tune_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
-{
-	return camera_phy_tune_show(buf, CAM_INFO_REAR3);
-}
-
 #ifdef CAMERA_REAR3_MODULEID
 static ssize_t camera_rear3_moduleid_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
@@ -1700,12 +1574,6 @@ static ssize_t camera_rear4_mtf_exif_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
 {
 	return camera_mtf_exif_show(buf, CAM_INFO_REAR4, FNUMBER_1ST);
-}
-
-static ssize_t camera_rear4_phy_tune_show(struct device *dev,
-		struct device_attribute *attr, char *buf)
-{
-	return camera_phy_tune_show(buf, CAM_INFO_REAR4);
 }
 
 #ifdef CAMERA_REAR4_MODULEID
@@ -1846,7 +1714,7 @@ static ssize_t camera_hw_init_show(struct device *dev,
 		|| lib->binary_code_load_flg != BINARY_LOAD_ALL_DONE) {
 		is_vender_hw_init(vender);
 		check_module_init = true;
-		for (i = 0; i < SENSOR_POSITION_MAX; i++) {
+		for (i = 0; i < IS_SENSOR_COUNT; i++) {
 			SsrmCameraInfo[i].ID = -1;
 		}
 	}
@@ -1949,13 +1817,7 @@ static bool read_ois_version(void)
 #ifndef CONFIG_CAMERA_USE_INTERNAL_MCU
 		ois_power_control(1);
 #endif
-#if IS_ENABLED(CONFIG_CAMERA_USE_AOIS)
-		cam_ois_set_aois_fac_mode_on();
-#endif
 		ret = is_ois_check_fw(sysfs_core);
-#if IS_ENABLED(CONFIG_CAMERA_USE_AOIS)
-		cam_ois_set_aois_fac_mode_off();
-#endif
 #ifndef CONFIG_CAMERA_USE_INTERNAL_MCU
 		ois_power_control(0);
 #endif
@@ -2009,15 +1871,9 @@ static ssize_t camera_ois_set_mode_store(struct device *dev,
 		err("convert fail");
 	}
 
-	if (check_ois_power) {
-#if IS_ENABLED(CONFIG_CAMERA_USE_AOIS)
-		cam_ois_set_aois_fac_mode_on();
-#endif
+	if (check_ois_power)
 		is_ois_set_mode(sysfs_core, value);
-#if IS_ENABLED(CONFIG_CAMERA_USE_AOIS)
-		cam_ois_set_aois_fac_mode_off();
-#endif
-	} else
+	else
 		err("OIS power is not enabled.");
 
 	return count;
@@ -2086,7 +1942,8 @@ static ssize_t camera_ois_autotest_show(struct device *dev,
 		return sprintf(buf, "%s\n", wide_buffer);
 	} else {
 		err("OIS power is not enabled.");
-		return sprintf(buf, "fail %d, fail %d, fail %d, fail %d, fail %d, fail %d\n", sin_x, sin_y, sin_x_2nd, sin_y_2nd, sin_x_3rd, sin_y_3rd);
+		return sprintf(buf, "%s,%d,%s,%d\n", "fail", sin_x, "fail", sin_y,
+			"fail", sin_x_2nd, "fail", sin_y_2nd, "fail", sin_x_3rd, "fail", sin_y_3rd);
 	}
 }
 
@@ -2271,7 +2128,7 @@ static ssize_t camera_ois_rawdata_store(struct device *dev,
 
 	if (check_ois_power) {
 		if (count > MAX_GYRO_EFS_DATA_LENGTH || count == 0) {
-			err("%s count is abnormal, count = %zu", __func__, count);
+			err("%s count is abnormal, count = %d", __func__, count);
 			return 0;
 		}
 
@@ -2284,8 +2141,8 @@ static ssize_t camera_ois_rawdata_store(struct device *dev,
 		x_init_raw = raw_data_x;
 		y_init_raw = raw_data_y;
 		z_init_raw = raw_data_z;
-		info("%s: raw x = %ld, raw y = %ld, raw z = %ld, efs size = %ld, efs data = %s\n",
-				__func__, raw_data_x, raw_data_y, raw_data_z, efs_size, buf);
+
+		info("%s efs data = %s, size = %ld, raw x = %ld, raw y = %ld, raw z = %ld", __func__, buf, efs_size, raw_data_x, raw_data_y, raw_data_z);
 	} else {
 		err("%s OIS power is not enabled.", __func__);
 	}
@@ -2452,25 +2309,18 @@ static ssize_t camera_ois_hall_position_show(struct device *dev,
 	u16 targetPos[6] = {0, };
 	u16 hallPos[6] = {0, };
 	bool camera_running;
-#ifdef CAMERA_2ND_OIS
 	bool camera_running2;
-#endif
 #ifdef CAMERA_3RD_OIS
 	bool camera_running3;
 #endif
 
 	camera_running = is_vendor_check_camera_running(SENSOR_POSITION_REAR);
-#ifdef CAMERA_2ND_OIS
 	camera_running2 = is_vendor_check_camera_running(SENSOR_POSITION_REAR2);
-#endif
 #ifdef CAMERA_3RD_OIS
 	camera_running3 = is_vendor_check_camera_running(SENSOR_POSITION_REAR4);
 #endif
 
-	if (camera_running
-#ifdef CAMERA_2ND_OIS
-		|| camera_running2
-#endif
+	if (camera_running || camera_running2
 #ifdef CAMERA_3RD_OIS
 		|| camera_running3
 #endif
@@ -2487,7 +2337,7 @@ static ssize_t camera_ois_hall_position_show(struct device *dev,
 	return sprintf(buf, "%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u",
 		targetPos[0], targetPos[1], targetPos[2], targetPos[3], targetPos[4], targetPos[5],
 		hallPos[0], hallPos[1], hallPos[2], hallPos[3], hallPos[4], hallPos[5]);
-#elif defined(CAMERA_2ND_OIS)
+#else
 	info("[%s] %u,%u,%u,%u,%u,%u,%u,%u", __func__,
 		targetPos[0], targetPos[1], targetPos[2], targetPos[3],
 		hallPos[0], hallPos[1], hallPos[2], hallPos[3]);
@@ -2495,14 +2345,6 @@ static ssize_t camera_ois_hall_position_show(struct device *dev,
 	return sprintf(buf, "%u,%u,%u,%u,%u,%u,%u,%u",
 		targetPos[0], targetPos[1], targetPos[2], targetPos[3],
 		hallPos[0], hallPos[1], hallPos[2], hallPos[3]);
-#else
-	info("[%s] %u,%u,%u,%u", __func__,
-		targetPos[0], targetPos[1],
-		hallPos[0], hallPos[1]);
-
-	return sprintf(buf, "%u,%u,%u,%u,%u,%u,%u,%u",
-		targetPos[0], targetPos[1], 2048, 2048,
-		hallPos[0], hallPos[1], 2048, 2048);
 #endif
 }
 
@@ -2743,46 +2585,6 @@ static ssize_t camera_ois_check_valid_show(struct device *dev,
 	}
 }
 
-static ssize_t camera_ois_center_shift_store(struct device *dev,
-		struct device_attribute *attr, const char *buf, size_t count)
-{
-	int ret = 0;
-	int16_t shiftValue[7] = {0, };
-	struct is_core *core = is_get_is_core();
-	bool camera_running;
-#if defined(CAMERA_2ND_OIS)
-	bool camera_running2;
-#endif
-#if defined(CAMERA_3RD_OIS)
-	bool camera_running3;
-#endif
-	
-	camera_running = is_vendor_check_camera_running(SENSOR_POSITION_REAR);
-#if defined(CAMERA_2ND_OIS)
-	camera_running2 = is_vendor_check_camera_running(SENSOR_POSITION_REAR2);
-#endif
-#if defined(CAMERA_3RD_OIS)
-	camera_running3 = is_vendor_check_camera_running(SENSOR_POSITION_REAR4);
-#endif
-
-	ret = sscanf(buf, "%hd,%hd,%hd,%hd,%hd,%hd",
-		&shiftValue[0], &shiftValue[1], &shiftValue[2], &shiftValue[3], &shiftValue[4], &shiftValue[5]);
-
-	if (camera_running
-#ifdef CAMERA_2ND_OIS
-		|| camera_running2
-#endif
-#ifdef CAMERA_3RD_OIS
-		|| camera_running3
-#endif
-		|| check_ois_power)
-		is_ois_set_center_shift(core, shiftValue);
-	else
-		err("Camera power is not enabled.");
-
-	return count;
-}
-
 static ssize_t camera_ois_read_ext_clock_show(struct device *dev,
 				    struct device_attribute *attr, char *buf)
 {
@@ -2794,7 +2596,7 @@ static ssize_t camera_ois_read_ext_clock_show(struct device *dev,
 		err("OIS power is not enabled.");
 	}
 
-	return sprintf(buf, "%u\n", clock);
+	return sprintf(buf, "%ld\n", clock);
 }
 
 static ssize_t camera_ois_rear3_read_cross_talk_show(struct device *dev,
@@ -2999,14 +2801,14 @@ static ssize_t camera_rear_camfw_all_show(struct device *dev,
 {
 	#define VER_MAX_SIZE 100
 	int ret;
+	mm_segment_t old_fs;
 	char fw_ver[VER_MAX_SIZE] = {0, };
 	char output[1024] = {0, };
 	char path[128] = {0, };
 	int cnt = 0, loop = 0, i;
 
-	/* mm_segment_t and get_fs/set_fs removed in kernel 5.10+ */
-	/* old_fs = get_fs(); */
-	/* set_fs(KERNEL_DS); */
+	old_fs = get_fs();
+	set_fs(KERNEL_DS);
 
 	sprintf(output, "[RCAM]");
 	cnt = 0;
@@ -3040,7 +2842,7 @@ static ssize_t camera_rear_camfw_all_show(struct device *dev,
 		}
 	}
 
-	/* set_fs(old_fs); - removed in kernel 5.10+ */
+	set_fs(old_fs);
 
 #ifdef CONFIG_OIS_USE
 	strcat(output, ";[OIS]");
@@ -3074,7 +2876,16 @@ static ssize_t rear_camera_hw_param_show(struct device *dev,
 	position = cam_info->internal_id;
 
 	is_sec_get_sysfs_finfo(&finfo, is_vendor_get_rom_id_from_position(position));
+	if (!finfo) {
+		err("wrong position (%d)", position);
+		return 0;
+	}
+
 	is_sec_get_hw_param(&ec_param, position);
+	if (!ec_param) {
+		err("Fail to get ec_param (%d)", position);
+		return 0;
+	}
 
 	if (is_sec_is_valid_moduleid(finfo->rom_module_id)) {
 		return sprintf(buf, "\"CAMIR_ID\":\"%c%c%c%c%cXX%02X%02X%02X\",\"I2CR_AF\":\"%d\","
@@ -3123,7 +2934,16 @@ static ssize_t front_camera_hw_param_show(struct device *dev,
 	position = cam_info->internal_id;
 
 	is_sec_get_sysfs_finfo(&finfo, is_vendor_get_rom_id_from_position(position));
+	if (!finfo) {
+		err("wrong position (%d)", position);
+		return 0;
+	}
+
 	is_sec_get_hw_param(&ec_param, position);
+	if (!ec_param) {
+		err("Fail to get ec_param (%d)", position);
+		return 0;
+	}
 
 	if (is_sec_is_valid_moduleid(finfo->rom_module_id)) {
 		return sprintf(buf, "\"CAMIF_ID\":\"%c%c%c%c%cXX%02X%02X%02X\",\"I2CF_AF\":\"%d\","
@@ -3174,7 +2994,16 @@ static ssize_t rear2_camera_hw_param_show(struct device *dev,
 	position = cam_info->internal_id;
 
 	is_sec_get_sysfs_finfo(&finfo, is_vendor_get_rom_id_from_position(position));
+	if (!finfo) {
+		err("wrong position (%d)", position);
+		return 0;
+	}
+
 	is_sec_get_hw_param(&ec_param, position);
+	if (!ec_param) {
+		err("Fail to get ec_param (%d)", position);
+		return 0;
+	}
 
 	if (is_sec_is_valid_moduleid(finfo->rom_module_id)) {
 		return sprintf(buf, "\"CAMIR2_ID\":\"%c%c%c%c%cXX%02X%02X%02X\",\"I2CR2_AF\":\"%d\","
@@ -3225,7 +3054,16 @@ static ssize_t rear3_camera_hw_param_show(struct device *dev,
 	position = cam_info->internal_id;
 
 	is_sec_get_sysfs_finfo(&finfo, is_vendor_get_rom_id_from_position(position));
+	if (!finfo) {
+		err("wrong position (%d)", position);
+		return 0;
+	}
+
 	is_sec_get_hw_param(&ec_param, position);
+	if (!ec_param) {
+		err("Fail to get ec_param (%d)", position);
+		return 0;
+	}
 
 	if (is_sec_is_valid_moduleid(finfo->rom_module_id)) {
 		return sprintf(buf, "\"CAMIR3_ID\":\"%c%c%c%c%cXX%02X%02X%02X\",\"I2CR3_AF\":\"%d\","
@@ -3276,7 +3114,16 @@ static ssize_t rear4_camera_hw_param_show(struct device *dev,
 	position = cam_info->internal_id;
 
 	is_sec_get_sysfs_finfo(&finfo, is_vendor_get_rom_id_from_position(position));
+	if (!finfo) {
+		err("wrong position (%d)", position);
+		return 0;
+	}
+
 	is_sec_get_hw_param(&ec_param, position);
+	if (!ec_param) {
+		err("Fail to get ec_param (%d)", position);
+		return 0;
+	}
 
 	if (is_sec_is_valid_moduleid(finfo->rom_module_id)) {
 		return sprintf(buf, "\"CAMIR4_ID\":\"%c%c%c%c%cXX%02X%02X%02X\",\"I2CR4_AF\":\"%d\","
@@ -3335,14 +3182,12 @@ static DEVICE_ATTR(rear_mtf_exif, S_IRUGO, camera_rear_mtf_exif_show, NULL);
 static DEVICE_ATTR(rear_afcal, S_IRUGO, camera_rear_afcal_show, NULL);
 static DEVICE_ATTR(rear_paf_cal_check, S_IRUGO, camera_rear_paf_cal_check_show, NULL);
 static DEVICE_ATTR(rear_moduleid, S_IRUGO, camera_rear_moduleid_show, NULL);
-static DEVICE_ATTR(rear_phy_tune, S_IRUGO, camera_rear_phy_tune_show, NULL);
 static DEVICE_ATTR(SVC_rear_module, S_IRUGO, camera_rear_moduleid_show, NULL);
 
 #ifdef CAMERA_REAR_DUAL_CAL
 static DEVICE_ATTR(rear_dualcal, S_IRUGO, camera_rear_dualcal_show, NULL);
 static DEVICE_ATTR(rear2_dualcal, S_IRUGO, camera_rear2_dualcal_show, NULL);
 static DEVICE_ATTR(rear3_dualcal, S_IRUGO, camera_rear3_dualcal_show, NULL);
-static DEVICE_ATTR(rear3_dualcal_size, S_IRUGO, camera_rear3_dualcal_size_show, NULL);
 #endif
 
 #ifdef CAMERA_FRONT_DUAL_CAL
@@ -3358,7 +3203,6 @@ static DEVICE_ATTR(rear2_checkfw_user, S_IRUGO, camera_rear2_checkfw_user_show, 
 static DEVICE_ATTR(rear2_checkfw_factory, S_IRUGO, camera_rear2_checkfw_factory_show, NULL);
 static DEVICE_ATTR(rear2_sensorid_exif, S_IRUGO, camera_rear2_sensorid_exif_show, NULL);
 static DEVICE_ATTR(rear2_mtf_exif, S_IRUGO, camera_rear2_mtf_exif_show, NULL);
-static DEVICE_ATTR(rear2_phy_tune, S_IRUGO, camera_rear2_phy_tune_show, NULL);
 #ifdef CAMERA_REAR2_AFCAL
 static DEVICE_ATTR(rear2_afcal, S_IRUGO, camera_rear2_afcal_show, NULL);
 static DEVICE_ATTR(rear2_paf_cal_check, S_IRUGO, camera_rear2_paf_cal_check_show, NULL);
@@ -3381,7 +3225,6 @@ static DEVICE_ATTR(rear3_checkfw_factory, S_IRUGO, camera_rear3_checkfw_factory_
 static DEVICE_ATTR(rear3_sensorid_exif, S_IRUGO, camera_rear3_sensorid_exif_show, NULL);
 static DEVICE_ATTR(rear3_mtf_exif, S_IRUGO, camera_rear3_mtf_exif_show, NULL);
 static DEVICE_ATTR(rear3_paf_cal_check, S_IRUGO, camera_rear3_paf_cal_check_show, NULL);
-static DEVICE_ATTR(rear3_phy_tune, S_IRUGO, camera_rear3_phy_tune_show, NULL);
 #ifdef CAMERA_REAR3_AFCAL
 static DEVICE_ATTR(rear3_afcal, S_IRUGO, camera_rear3_afcal_show, NULL);
 #endif
@@ -3402,7 +3245,6 @@ static DEVICE_ATTR(rear4_checkfw_user, S_IRUGO, camera_rear4_checkfw_user_show, 
 static DEVICE_ATTR(rear4_checkfw_factory, S_IRUGO, camera_rear4_checkfw_factory_show, NULL);
 static DEVICE_ATTR(rear4_sensorid_exif, S_IRUGO, camera_rear4_sensorid_exif_show, NULL);
 static DEVICE_ATTR(rear4_mtf_exif, S_IRUGO, camera_rear4_mtf_exif_show, NULL);
-static DEVICE_ATTR(rear4_phy_tune, S_IRUGO, camera_rear4_phy_tune_show, NULL);
 #ifdef CAMERA_REAR4_AFCAL
 static DEVICE_ATTR(rear4_afcal, S_IRUGO, camera_rear4_afcal_show, NULL);
 static DEVICE_ATTR(rear4_paf_cal_check, S_IRUGO, camera_rear4_paf_cal_check_show, NULL);
@@ -3410,7 +3252,7 @@ static DEVICE_ATTR(rear4_paf_cal_check, S_IRUGO, camera_rear4_paf_cal_check_show
 #ifdef CAMERA_REAR4_TILT
 static DEVICE_ATTR(rear4_tilt, S_IRUGO, camera_rear4_tilt_show, NULL);
 #endif
-#ifdef CAMERA_REAR4_MODULEID
+#ifdef CAMERA_REAR3_MODULEID
 static DEVICE_ATTR(rear4_moduleid, S_IRUGO, camera_rear4_moduleid_show, NULL);
 static DEVICE_ATTR(SVC_rear_module4, S_IRUGO, camera_rear4_moduleid_show, NULL);
 #endif
@@ -3422,7 +3264,6 @@ static DEVICE_ATTR(front_caminfo, S_IRUGO, camera_front_info_show, NULL);
 static DEVICE_ATTR(front_camtype, S_IRUGO, camera_front_camtype_show, NULL);
 static DEVICE_ATTR(front_camfw, S_IRUGO, camera_front_camfw_show, NULL);
 static DEVICE_ATTR(front_mipi_clock, 0440, camera_front_mipi_clock_show, NULL);
-static DEVICE_ATTR(front_phy_tune, S_IRUGO, camera_front_phy_tune_show, NULL);
 #if defined(CAMERA_EEPROM_SUPPORT_FRONT)
 static DEVICE_ATTR(front_camfw_full, S_IRUGO, camera_front_camfw_full_show, NULL);
 static DEVICE_ATTR(front_checkfw_factory, S_IRUGO, camera_front_checkfw_factory_show, NULL);
@@ -3487,7 +3328,6 @@ static DEVICE_ATTR(prevent_shaking_noise, S_IWUSR, NULL, camera_ois_shaking_nois
 static DEVICE_ATTR(check_cross_talk, S_IRUGO, camera_ois_check_cross_talk_show, NULL);
 static DEVICE_ATTR(check_hall_cal, S_IRUGO, camera_ois_check_hall_cal_show, NULL);
 static DEVICE_ATTR(check_ois_valid, S_IRUGO, camera_ois_check_valid_show, NULL);
-static DEVICE_ATTR(ois_center_shift, S_IWUSR, NULL, camera_ois_center_shift_store);
 static DEVICE_ATTR(ois_ext_clk, S_IRUGO, camera_ois_read_ext_clock_show, NULL);
 static DEVICE_ATTR(rear3_read_cross_talk, S_IRUGO, camera_ois_rear3_read_cross_talk_show, NULL);
 #endif
@@ -3623,7 +3463,7 @@ int is_create_sysfs(struct is_core *core)
 	svc_cheating_prevent_device_file_create();
 
 	if (camera_class == NULL) {
-		camera_class = class_create("camera");
+		camera_class = class_create(THIS_MODULE, "camera");
 		if (IS_ERR(camera_class)) {
 			pr_err("Failed to create class(camera)!\n");
 			return PTR_ERR(camera_class);
@@ -3746,10 +3586,6 @@ int is_create_sysfs(struct is_core *core)
 			pr_err("failed to create front device file, %s\n",
 				dev_attr_front_mipi_clock.attr.name);
 		}
-		if (device_create_file(camera_front_dev, &dev_attr_front_phy_tune) < 0) {
-			pr_err("failed to create front device file, %s\n",
-				dev_attr_front_phy_tune.attr.name);
-		}
 	}
 
 	camera_rear_dev = device_create(camera_class, NULL, 1, NULL, "rear");
@@ -3802,10 +3638,6 @@ int is_create_sysfs(struct is_core *core)
 			pr_err("failed to create rear device file, %s\n",
 					dev_attr_rear_moduleid.attr.name);
 		}
-		if (device_create_file(camera_rear_dev, &dev_attr_rear_phy_tune) < 0) {
-			pr_err("failed to create rear device file, %s\n",
-				dev_attr_rear_phy_tune.attr.name);
-		}
 #ifdef CAMERA_REAR_DUAL_CAL
 		if (device_create_file(camera_rear_dev, &dev_attr_rear_dualcal) < 0) {
 			pr_err("failed to create rear device file, %s\n",
@@ -3816,10 +3648,6 @@ int is_create_sysfs(struct is_core *core)
 					dev_attr_rear_dualcal.attr.name);
 		}
 		if (device_create_file(camera_rear_dev, &dev_attr_rear3_dualcal) < 0) {
-			pr_err("failed to create rear device file, %s\n",
-					dev_attr_rear_dualcal.attr.name);
-		}
-		if (device_create_file(camera_rear_dev, &dev_attr_rear3_dualcal_size) < 0) {
 			pr_err("failed to create rear device file, %s\n",
 					dev_attr_rear_dualcal.attr.name);
 		}
@@ -3853,10 +3681,6 @@ int is_create_sysfs(struct is_core *core)
 		if (device_create_file(camera_rear_dev, &dev_attr_rear2_mtf_exif) < 0) {
 			pr_err("failed to create rear device file, %s\n",
 					dev_attr_rear2_mtf_exif.attr.name);
-		}
-		if (device_create_file(camera_rear_dev, &dev_attr_rear2_phy_tune) < 0) {
-			pr_err("failed to create rear device file, %s\n",
-				dev_attr_rear2_phy_tune.attr.name);
 		}
 #ifdef CAMERA_REAR2_AFCAL
 		if (device_create_file(camera_rear_dev, &dev_attr_rear2_afcal) < 0) {
@@ -3924,10 +3748,6 @@ int is_create_sysfs(struct is_core *core)
 			pr_err("failed to create rear device file, %s\n",
 					dev_attr_rear3_paf_cal_check.attr.name);
 		}
-		if (device_create_file(camera_rear_dev, &dev_attr_rear3_phy_tune) < 0) {
-			pr_err("failed to create rear device file, %s\n",
-				dev_attr_rear3_phy_tune.attr.name);
-		}
 #ifdef CAMERA_REAR3_AFCAL
 		if (device_create_file(camera_rear_dev, &dev_attr_rear3_afcal) < 0) {
 			pr_err("failed to create rear device file, %s\n",
@@ -3982,10 +3802,6 @@ int is_create_sysfs(struct is_core *core)
 		if (device_create_file(camera_rear_dev, &dev_attr_rear4_mtf_exif) < 0) {
 			pr_err("failed to create rear device file, %s\n",
 					dev_attr_rear4_mtf_exif.attr.name);
-		}
-		if (device_create_file(camera_rear_dev, &dev_attr_rear4_phy_tune) < 0) {
-			pr_err("failed to create rear device file, %s\n",
-				dev_attr_rear4_phy_tune.attr.name);
 		}
 #ifdef CAMERA_REAR4_AFCAL
 		if (device_create_file(camera_rear_dev, &dev_attr_rear4_afcal) < 0) {
@@ -4145,10 +3961,6 @@ int is_create_sysfs(struct is_core *core)
 			pr_err("failed to create ois device file, %s\n",
 				dev_attr_check_ois_valid.attr.name);
 		}
-		if (device_create_file(camera_ois_dev, &dev_attr_ois_center_shift) < 0) {
-			pr_err("failed to create ois device file, %s\n",
-				dev_attr_ois_center_shift.attr.name);
-		}
 		if (device_create_file(camera_ois_dev, &dev_attr_ois_ext_clk) < 0) {
 			pr_err("failed to create ois device file, %s\n",
 				dev_attr_ois_ext_clk.attr.name);
@@ -4194,7 +4006,6 @@ int is_destroy_sysfs(struct is_core *core)
 		device_remove_file(camera_front_dev, &dev_attr_front_hwparam);
 #endif
 		device_remove_file(camera_front_dev, &dev_attr_front_mipi_clock);
-		device_remove_file(camera_front_dev, &dev_attr_front_phy_tune);
 	}
 
 	if (camera_rear_dev) {
@@ -4211,12 +4022,10 @@ int is_destroy_sysfs(struct is_core *core)
 		device_remove_file(camera_rear_dev, &dev_attr_rear_mtf_exif);
 		device_remove_file(camera_rear_dev, &dev_attr_rear_afcal);
 		device_remove_file(camera_rear_dev, &dev_attr_rear_moduleid);
-		device_remove_file(camera_rear_dev, &dev_attr_rear_phy_tune);
 #ifdef CAMERA_REAR_DUAL_CAL
 		device_remove_file(camera_rear_dev, &dev_attr_rear_dualcal);
 		device_remove_file(camera_rear_dev, &dev_attr_rear2_dualcal);
 		device_remove_file(camera_rear_dev, &dev_attr_rear3_dualcal);
-		device_remove_file(camera_rear_dev, &dev_attr_rear3_dualcal_size);
 #endif
 #ifdef CAMERA_REAR2
 		device_remove_file(camera_rear_dev, &dev_attr_rear2_caminfo);
@@ -4226,7 +4035,6 @@ int is_destroy_sysfs(struct is_core *core)
 		device_remove_file(camera_rear_dev, &dev_attr_rear2_checkfw_factory);
 		device_remove_file(camera_rear_dev, &dev_attr_rear2_sensorid_exif);
 		device_remove_file(camera_rear_dev, &dev_attr_rear2_mtf_exif);
-		device_remove_file(camera_rear_dev, &dev_attr_rear2_phy_tune);
 #ifdef CAMERA_REAR2_AFCAL
 		device_remove_file(camera_rear_dev, &dev_attr_rear2_afcal);
 		device_remove_file(camera_rear_dev, &dev_attr_rear2_paf_cal_check);
@@ -4249,7 +4057,6 @@ int is_destroy_sysfs(struct is_core *core)
 		device_remove_file(camera_rear_dev, &dev_attr_rear3_checkfw_factory);
 		device_remove_file(camera_rear_dev, &dev_attr_rear3_sensorid_exif);
 		device_remove_file(camera_rear_dev, &dev_attr_rear3_mtf_exif);
-		device_remove_file(camera_rear_dev, &dev_attr_rear3_phy_tune);
 		device_remove_file(camera_rear_dev, &dev_attr_rear3_paf_cal_check);
 #ifdef CAMERA_REAR3_AFCAL
 		device_remove_file(camera_rear_dev, &dev_attr_rear3_afcal);
@@ -4273,7 +4080,6 @@ int is_destroy_sysfs(struct is_core *core)
 		device_remove_file(camera_rear_dev, &dev_attr_rear4_checkfw_factory);
 		device_remove_file(camera_rear_dev, &dev_attr_rear4_sensorid_exif);
 		device_remove_file(camera_rear_dev, &dev_attr_rear4_mtf_exif);
-		device_remove_file(camera_rear_dev, &dev_attr_rear4_phy_tune);
 #ifdef CAMERA_REAR4_AFCAL
 		device_remove_file(camera_rear_dev, &dev_attr_rear4_afcal);
 		device_remove_file(camera_rear_dev, &dev_attr_rear4_paf_cal_check);
@@ -4336,7 +4142,6 @@ int is_destroy_sysfs(struct is_core *core)
 		device_remove_file(camera_ois_dev, &dev_attr_check_cross_talk);
 		device_remove_file(camera_ois_dev, &dev_attr_check_hall_cal);
 		device_remove_file(camera_ois_dev, &dev_attr_check_ois_valid);
-		device_remove_file(camera_ois_dev, &dev_attr_ois_center_shift);
 		device_remove_file(camera_ois_dev, &dev_attr_ois_ext_clk);
 		device_remove_file(camera_ois_dev, &dev_attr_rear3_read_cross_talk);
 	}
@@ -4359,9 +4164,3 @@ int is_destroy_sysfs(struct is_core *core)
 
 	return 0;
 }
-
-struct class *is_get_camera_class(void)
-{
-	return camera_class;
-}
-EXPORT_SYMBOL_GPL(is_get_camera_class);

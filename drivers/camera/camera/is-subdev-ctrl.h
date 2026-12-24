@@ -41,7 +41,6 @@ enum is_subdev_state {
 
 enum pablo_subdev_get_type {
 	PSGT_REGION_NUM,
-	PSGT_RTA_FRAME_INFO,
 };
 
 enum is_lme_subdev {
@@ -365,8 +364,5 @@ int __mcsc_dma_out_cfg(struct is_device_ischain *device,
 #define GET_SUBDEV_QUEUE(subdev) \
 	(((subdev) && (subdev)->vctx) ? (&(subdev)->vctx->queue) : NULL)
 #define CALL_SOPS(s, op, args...)	(((s) && (s)->ops && (s)->ops->op) ? ((s)->ops->op(s, args)) : 0)
-#ifndef MIN
-#define MIN(a, b) (((a) < (b)) ? (a) : (b))
-#endif
 
 #endif

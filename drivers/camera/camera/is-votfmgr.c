@@ -81,7 +81,7 @@ static int is_votf_get_votf_info(struct is_group *group, struct votf_info *src_i
 
 	if (caller_fn)
 		mginfo("[%s] IMG: %s(TWS[ip/id:0x%x/%d]-TRS[ip/id:0x%x:%d] mode %d)\n",
-			group, group, caller_fn, __func__, src_info->ip, src_info->id, dst_info->ip, dst_info->id, votf_mode);
+			group, group, caller_fn, __func__, src_info->ip, src_info->id, dst_info->ip, dst_info->id);
 
 	return 0;
 }
@@ -570,7 +570,7 @@ int is_votf_destroy_link_sensor(struct is_group *group)
 	struct is_framemgr *votf_fmgr;
 
 	if (group->id >= GROUP_ID_MAX) {
-		mgerr("group ID is invalid(%u)", group, group, group->id);
+		mgerr("group ID is invalid(%d)", group, group);
 
 		/* Do not access C2SERV after power off */
 		return 0;
@@ -667,7 +667,7 @@ int is_votf_destroy_link(struct is_group *group)
 	struct votf_info src_info, dst_info;
 
 	if (group->id >= GROUP_ID_MAX) {
-		mgerr("group ID is invalid(%u)", group, group, group->id);
+		mgerr("group ID is invalid(%d)", group, group);
 
 		/* Do not access C2SERV after power off */
 		return 0;

@@ -311,26 +311,26 @@ static int is_vender_caminfo_sec2lsi_cmd_get_module_info(void __user *user_data)
 
 	rom_id = is_vendor_get_rom_id_from_position(caminfo.camID);
 
-	info("%s in for ROM[%d]", __func__, rom_id);
+	info("%s in for ROM[%d]", __func__, caminfo.camID);
 
 	if (is_need_use_standard_cal(rom_id) == false) {
-		info("%s : ROM[%d] does not use standard cal", __func__, rom_id);
+		info("%s : ROM[%d] does not use standard cal", __func__, caminfo.camID);
 		ret = -EINVAL;
 		goto EXIT;
 	}
 
-	if (sec2lsi_conversion_done[rom_id] == false) {
+	if (sec2lsi_conversion_done[caminfo.camID] == false) {
 		is_sec_get_cal_buf(&cal_buf, rom_id);
 		is_sec_get_sysfs_finfo(&finfo, rom_id);
 
 		if (!cal_buf) {
-			err("%s: There is no cal buffer allocated (caminfo.camID : %d, rom ID : %d)\n", __func__, caminfo.camID, rom_id);
+			err("%s: There is no cal buffer allocated (caminfo.camID : %d)\n", __func__, caminfo.camID);
 			ret = -EINVAL;
 			goto EXIT;
 		}
 
 		if (!finfo) {
-			err("%s: There is no cal map (caminfo.camID : %d, rom_id : %d)\n", __func__, caminfo.camID, rom_id);
+			err("%s: There is no cal map (caminfo.camID : %d)\n", __func__, caminfo.camID);
 			ret = -EINVAL;
 			goto EXIT;
 		} else {
@@ -338,17 +338,17 @@ static int is_vender_caminfo_sec2lsi_cmd_get_module_info(void __user *user_data)
 		}
 
 		if (!test_bit(IS_ROM_STATE_CAL_READ_DONE, &finfo->rom_state)) {
-			info("%s : ROM[%d] cal data not read, skipping sec2lsi", __func__, rom_id);
+			info("%s : ROM[%d] cal data not read, skipping sec2lsi", __func__, caminfo.camID);
 			ret = -EINVAL;
 			goto EXIT;
 		}
 
 		if (finfo->rom_header_version_start_addr > 0) {
-			ret = copy_to_user(caminfo.mdInfo, &cal_buf[finfo->rom_header_version_start_addr],
+			copy_to_user(caminfo.mdInfo, &cal_buf[finfo->rom_header_version_start_addr],
 				sizeof(uint8_t) * SEC2LSI_MODULE_INFO_SIZE);
 		} else {
-			info("%s : rom_header_version_start_addr is invalid for rom_id %d",
-				__func__, rom_id);
+			info("%s : rom_header_version_start_addr is invalid for cam %d",
+				__func__, caminfo.camID);
 		}
 
 		if (copy_to_user(user_data, &caminfo, sizeof(caminfo_romdata_sec2lsi))) {
@@ -356,9 +356,9 @@ static int is_vender_caminfo_sec2lsi_cmd_get_module_info(void __user *user_data)
 			ret = -EINVAL;
 			goto EXIT;
 		}
-		info("%s : mdinfo size:%u", __func__, SEC2LSI_MODULE_INFO_SIZE);
+		info("%s : mdinfo size:%u, mdinfo addre:%x", __func__, SEC2LSI_MODULE_INFO_SIZE, caminfo.mdInfo);
 	} else {
-		info("%s already did for ROM_[%d]", __func__, rom_id);
+		info("%s already did for ROM_[%d]", __func__, caminfo.camID);
 	}
 
 EXIT:
@@ -383,26 +383,26 @@ static int is_vender_caminfo_sec2lsi_cmd_get_buff(void __user *user_data)
 
 	rom_id = is_vendor_get_rom_id_from_position(caminfo.camID);
 
-	info("%s in for ROM[%d]", __func__, rom_id);
+	info("%s in for ROM[%d]", __func__, caminfo.camID);
 
 	if (is_need_use_standard_cal(rom_id) == false) {
-		info("%s : ROM[%d] does not use standard cal", __func__, rom_id);
+		info("%s : ROM[%d] does not use standard cal", __func__, caminfo.camID);
 		ret = -EINVAL;
 		goto EXIT;
 	}
 
-	if (sec2lsi_conversion_done[rom_id] == false) {
+	if (sec2lsi_conversion_done[caminfo.camID] == false) {
 		is_sec_get_cal_buf(&cal_buf, rom_id);
 		is_sec_get_sysfs_finfo(&finfo, rom_id);
 
 		if (!cal_buf) {
-			err("%s: There is no cal buffer allocated (caminfo.camID : %d, rom_d : %d)\n", __func__, caminfo.camID, rom_id);
+			err("%s: There is no cal buffer allocated (caminfo.camID : %d)\n", __func__, caminfo.camID);
 			ret = -EINVAL;
 			goto EXIT;
 		}
 
 		if (!finfo) {
-			err("%s: There is no cal map (caminfo.camID : %d, rom_id : %d)\n", __func__, caminfo.camID, rom_id);
+			err("%s: There is no cal map (caminfo.camID : %d)\n", __func__, caminfo.camID);
 			ret = -EINVAL;
 			goto EXIT;
 		} else {
@@ -411,7 +411,7 @@ static int is_vender_caminfo_sec2lsi_cmd_get_buff(void __user *user_data)
 		}
 
 		if (!test_bit(IS_ROM_STATE_CAL_READ_DONE, &finfo->rom_state)) {
-			info("%s : ROM[%d] cal data not read, skipping sec2lsi", __func__, rom_id);
+			info("%s : ROM[%d] cal data not read, skipping sec2lsi", __func__, caminfo.camID);
 			ret = -EINVAL;
 			goto EXIT;
 		}
@@ -430,7 +430,7 @@ static int is_vender_caminfo_sec2lsi_cmd_get_buff(void __user *user_data)
 
 		if (standard_cal_data->rom_awb_start_addr > 0) {
 			info("%s rom[%d] awb_start_addr is 0x%08X size is %d", __func__,
-				rom_id, standard_cal_data->rom_awb_start_addr, caminfo.awb_size);
+				caminfo.camID, standard_cal_data->rom_awb_start_addr, caminfo.awb_size);
 			if (copy_to_user(caminfo.secBuf, &cal_buf[standard_cal_data->rom_awb_start_addr],
 				sizeof(uint8_t) * caminfo.awb_size)) {
 				err("%s : failed to copy data to user", __func__);
@@ -438,12 +438,12 @@ static int is_vender_caminfo_sec2lsi_cmd_get_buff(void __user *user_data)
 				goto EXIT;
 			}
 		} else {
-			info("%s sensor %d with rom_id %d does not have awb info", __func__, caminfo.camID, rom_id);
+			info("%s sensor %d does not have awb info", __func__, caminfo.camID);
 		}
 
 		if (standard_cal_data->rom_shading_start_addr > 0) {
 			info("%s rom[%d] shading_start_addr is 0x%08X size is %d", __func__,
-				rom_id, standard_cal_data->rom_shading_start_addr, caminfo.lsc_size);
+				caminfo.camID, standard_cal_data->rom_shading_start_addr, caminfo.lsc_size);
 			if (copy_to_user(caminfo.secBuf + caminfo.awb_size, &cal_buf[standard_cal_data->rom_shading_start_addr],
 				sizeof(uint8_t) * caminfo.lsc_size)) {
 				err("%s : failed to copy data to user", __func__);
@@ -451,17 +451,17 @@ static int is_vender_caminfo_sec2lsi_cmd_get_buff(void __user *user_data)
 				goto EXIT;
 			}
 		} else {
-			info("%s sensor %d with rom_id : %d does not have shading info", __func__, caminfo.camID, rom_id);
+			info("%s sensor %d does not have shading info", __func__, caminfo.camID);
 		}
 		if (copy_to_user(user_data, &caminfo, sizeof(caminfo_romdata_sec2lsi))) {
 			err("%s : failed to copy data to user", __func__);
 			ret = -EINVAL;
 			goto EXIT;
 		}
-		info("%s : awb size:%u, lsc size:%u", __func__,
-			caminfo.awb_size, caminfo.lsc_size);
+		info("%s : awb size:%u, lsc size:%u, secBuf addre:%x", __func__,
+			caminfo.awb_size, caminfo.lsc_size, caminfo.secBuf);
 	} else {
-		info("%s already did for ROM_[%d]", __func__, rom_id);
+		info("%s already did for ROM_[%d]", __func__, caminfo.camID);
 	}
 
 EXIT:
@@ -492,32 +492,32 @@ static int is_vender_caminfo_sec2lsi_cmd_set_buff(void __user *user_data)
 	}
 
 	rom_id = is_vendor_get_rom_id_from_position(caminfo.camID);
-	info("%s in for ROM[%d]", __func__, rom_id);
+	info("%s in for ROM[%d]", __func__, caminfo.camID);
 
 	if (is_need_use_standard_cal(rom_id) == false) {
-		info("%s : ROM[%d] does not use standard cal", __func__, rom_id);
+		info("%s : ROM[%d] does not use standard cal", __func__, caminfo.camID);
 		ret = -EINVAL;
 		goto EXIT;
 	}
 	
-	if (sec2lsi_conversion_done[rom_id] == false) {
+	if (sec2lsi_conversion_done[caminfo.camID] == false) {
 #ifdef USES_STANDARD_CAL_RELOAD
 		if (!is_sec_sec2lsi_check_cal_reload())
 #endif
 		{
-			sec2lsi_conversion_done[rom_id] = true;
+			sec2lsi_conversion_done[caminfo.camID] = true;
 		}
 		is_sec_get_cal_buf(&cal_buf, rom_id);
 		is_sec_get_sysfs_finfo(&finfo, rom_id);
 
 		if (!cal_buf) {
-			err("%s: There is no cal buffer allocated (caminfo.camID : %d, rom_id : %d)\n", __func__, caminfo.camID, rom_id);
+			err("%s: There is no cal buffer allocated (caminfo.camID : %d)\n", __func__, caminfo.camID);
 			ret = -EINVAL;
 			goto EXIT;
 		}
 
 		if (!finfo) {
-			err("%s: There is no cal map (caminfo.camID : %d, rom_id : %d)\n", __func__, caminfo.camID, rom_id);
+			err("%s: There is no cal map (caminfo.camID : %d)\n", __func__, caminfo.camID);
 			ret = -EINVAL;
 			goto EXIT;
 		} else {
@@ -526,7 +526,7 @@ static int is_vender_caminfo_sec2lsi_cmd_set_buff(void __user *user_data)
 		}
 
 		if (!test_bit(IS_ROM_STATE_CAL_READ_DONE, &finfo->rom_state)) {
-			info("%s : ROM[%d] cal data not read, skipping sec2lsi", __func__, rom_id);
+			info("%s : ROM[%d] cal data not read, skipping sec2lsi", __func__, caminfo.camID);
 			ret = -EINVAL;
 			goto EXIT;
 		}
@@ -566,11 +566,6 @@ static int is_vender_caminfo_sec2lsi_cmd_set_buff(void __user *user_data)
 
 		if (standard_cal_data->rom_awb_start_addr > 0) {
 			info("%s caminfo.awb_size is %d", __func__, caminfo.awb_size);
-			if (standard_cal_data->rom_awb_start_addr + caminfo.awb_size - 1 > IS_MAX_CAL_SIZE) {
-				err("%s Out of bound write for rom_awb_start_addr (0x%08X), awb_size = 0x%08x", __func__, standard_cal_data->rom_awb_start_addr, caminfo.awb_size);
-				ret = -EINVAL;
-				goto EXIT;
-			}
 			if (copy_from_user(&cal_buf[standard_cal_data->rom_awb_start_addr], caminfo.lsiBuf,
 				sizeof(uint8_t) * (caminfo.awb_size))) {
 				err("%s : failed to copy data from user", __func__);
@@ -578,14 +573,9 @@ static int is_vender_caminfo_sec2lsi_cmd_set_buff(void __user *user_data)
 				goto EXIT;
 			}
 		} else {
-			info("%s sensor %d with rom_id %d does not have awb info", __func__, caminfo.camID, rom_id);
+			info("%s sensor %d does not have awb info", __func__, caminfo.camID);
 		}
 		if (standard_cal_data->rom_shading_start_addr > 0) {
-			if (standard_cal_data->rom_shading_start_addr + caminfo.lsc_size - 1 > IS_MAX_CAL_SIZE) {
-				err("%s Out of bound write for rom_shading_start_addr (0x%08X), lsc_size = 0x%08x", __func__, standard_cal_data->rom_shading_start_addr, caminfo.lsc_size);
-				ret = -EINVAL;
-				goto EXIT;
-			}
 			info("%s  caminfo.lsc_size is %d", __func__, caminfo.lsc_size);
 			if (copy_from_user(&cal_buf[standard_cal_data->rom_shading_start_addr], caminfo.lsiBuf +
 				caminfo.awb_size, sizeof(uint8_t) * (caminfo.lsc_size))) {
@@ -594,10 +584,10 @@ static int is_vender_caminfo_sec2lsi_cmd_set_buff(void __user *user_data)
 				goto EXIT;
 			}
 		} else {
-			info("%s sensor %d with rom_id %d does not have shading info", __func__, caminfo.camID, rom_id);
+			info("%s sensor %d does not have shading info", __func__, caminfo.camID);
 		}
-		info("%s : awb size:%u, lsc size:%u", __func__, caminfo.awb_size,
-			caminfo.lsc_size);
+		info("%s : awb size:%u, lsc size:%u, secBuf addre:%x", __func__, caminfo.awb_size,
+			caminfo.lsc_size, caminfo.lsiBuf);
 
 		if (standard_cal_data->rom_factory_start_addr > 0) {
 			is_sec_get_cal_buf_rom_data(&cal_buf_rom_data, rom_id);
@@ -611,63 +601,13 @@ static int is_vender_caminfo_sec2lsi_cmd_set_buff(void __user *user_data)
 			is_sec_readcal_dump_post_sec2lsi(core, cal_buf, caminfo.camID);
 
 	} else {
-		info("%s already did for ROM_[%d]", __func__, rom_id);
+		info("%s already did for ROM_[%d]", __func__, caminfo.camID);
 	}
 
 EXIT:
 	return ret;
 }
 #endif
-
-static int is_vender_caminfo_cmd_perform_cal_reload(void __user *user_data)
-{
-	int ret = 0;
-	caminfo_romdata romdata;
-	struct is_rom_info *finfo;
-	int rom_id;
-	int curr_rom_id;
-	struct is_core *core = is_get_is_core();
-	struct is_vender_specific *specific = NULL;
-
-	specific = core->vender.private_data;
-
-	if (copy_from_user((void *)&romdata, user_data, sizeof(caminfo_romdata))) {
-		err("%s : failed to copy data from user", __func__);
-		ret = -EINVAL;
-		goto EXIT;
-	}
-
-	rom_id = is_vendor_get_rom_id_from_position(romdata.cam_position);
-
-	if (rom_id == ROM_ID_NOTHING) {
-		err("%s : invalid camera position (%d)", __func__, romdata.cam_position);
-		ret = -EINVAL;
-		goto EXIT;
-	}
-
-	/* Perform cal reload for all the sensors only when rear camera is opened */
-	if (rom_id == ROM_ID_REAR) {
-		for (curr_rom_id = 0; curr_rom_id < ROM_ID_MAX; curr_rom_id++) {
-			if (specific->rom_valid[curr_rom_id] == true) {
-				is_sec_get_sysfs_finfo(&finfo, curr_rom_id);
-				clear_bit(IS_ROM_STATE_CAL_READ_DONE, &finfo->rom_state);
-				ret = is_sec_run_fw_sel(curr_rom_id);
-				if (ret) {
-					err("is_sec_run_fw_sel for ROM_ID(%d) is fail(%d)", curr_rom_id, ret);
-					goto EXIT;
-				}
-				/* to enable sec2lsi reload */
-				sec2lsi_conversion_done[curr_rom_id] = false;
-			}
-		}
-#ifdef USES_STANDARD_CAL_RELOAD
-		is_sec_sec2lsi_set_cal_reload(true);
-#endif
-	}
-
-EXIT:
-	return ret;
-}
 
 static long is_vender_caminfo_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
@@ -685,7 +625,7 @@ static long is_vender_caminfo_ioctl(struct file *file, unsigned int cmd, unsigne
 	mutex_lock(&p_vender_caminfo->mlock);
 
 	if (cmd != IS_CAMINFO_IOCTL_COMMAND) {
-		err("%s : not support cmd:%x, arg:%lu", __func__, cmd, arg);
+		err("%s : not support cmd:%x, arg:%x", __func__, cmd, arg);
 		ret = -EINVAL;
 		goto EXIT;
 	}
@@ -702,9 +642,6 @@ static long is_vender_caminfo_ioctl(struct file *file, unsigned int cmd, unsigne
 		break;
 	case CAMINFO_CMD_ID_GET_ROM_DATA_BY_POSITION:
 		ret = is_vender_caminfo_cmd_get_rom_data_by_position(ioctl_cmd.data);
-		break;
-	case CAMINFO_CMD_ID_PERFORM_CAL_RELOAD:
-		ret = is_vender_caminfo_cmd_perform_cal_reload(ioctl_cmd.data);
 		break;
 	case CAMINFO_CMD_ID_SET_EFS_DATA:
 		ret = is_vender_caminfo_set_efs_data(ioctl_cmd.data);
@@ -727,7 +664,7 @@ static long is_vender_caminfo_ioctl(struct file *file, unsigned int cmd, unsigne
 		break;
 #endif
 	default:
-		err("%s : not support cmd number:%u, arg:%lu", __func__, ioctl_cmd.cmd, arg);
+		err("%s : not support cmd number:%u, arg:%x", __func__, ioctl_cmd.cmd, arg);
 		ret = -EINVAL;
 		break;
 	}

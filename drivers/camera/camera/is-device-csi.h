@@ -110,6 +110,7 @@ struct is_device_csi {
 	u32				overflow_cnt;
 	u32				sw_checker;
 	atomic_t			fcount;
+	atomic_t			chain_fcount;
 	u32				hw_fcount;
 	struct tasklet_struct		tasklet_csis_end;
 	struct tasklet_struct		tasklet_csis_line;
@@ -149,7 +150,6 @@ struct is_device_csi {
 	u32				otf_batch_num;
 	spinlock_t			dma_seq_slock;
 	spinlock_t			dma_irq_slock;
-	struct mutex			dma_rta_lock;
 
 	wait_queue_head_t		dma_flush_wait_q;
 	bool				crc_flag;

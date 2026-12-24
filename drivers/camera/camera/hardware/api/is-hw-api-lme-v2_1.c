@@ -13,7 +13,7 @@
 
 
 #include <linux/delay.h>
-#include <soc/samsung/exynos/exynos-soc.h>
+#include <linux/soc/samsung/exynos-soc.h>
 #include "is-hw-api-lme-v2_0.h"
 #include "is-hw-common-dma.h"
 #include "is-hw.h"
@@ -67,11 +67,42 @@ unsigned int lme_hw_is_occurred(unsigned int status, enum lme_event_type type)
 	return status & mask;
 }
 
+#ifdef LME_PERFRAME_SWRESET
+static int lme_hw_s_dma_reset(void __iomem *base)
+{
+	u32 reset_count = 0;
+	u32 temp;
+
+	LME_SET_R(base, GET_COREX_OFFSET(COREX_DIRECT) + LME_R_TRANS_STOP_REQ, 0x1);
+
+	while (1) {
+		temp = LME_GET_R(base, GET_COREX_OFFSET(COREX_DIRECT) +
+					LME_R_TRANS_STOP_REQ_RDY);
+		if (temp == 1)
+			break;
+		if (reset_count > LME_TRY_COUNT)
+			return reset_count;
+		reset_count++;
+	}
+
+	dbg_hw(1, "[LME] %s done.\n", __func__);
+
+	return 0;
+}
+#endif
+
 int lme_hw_s_reset(void __iomem *base)
 {
 	u32 reset_count = 0;
 	u32 temp;
-	u32 ret;
+	int ret = 0;
+#ifdef LME_PERFRAME_SWRESET
+	ret = lme_hw_s_dma_reset(base);
+	if (ret) {
+		err_hw("[LME] sw dma reset fail");
+		return ret;
+	}
+#endif
 
 	LME_SET_R(base + GET_LME_COREX_OFFSET(COREX_DIRECT), LME_R_SW_RESET, 0x1);
 
@@ -98,6 +129,9 @@ void lme_hw_s_init(void __iomem *base)
 {
 	/* LME_SET_R(base, LME_R_AUTO_MASK_PREADY, 0x1); */
 	LME_SET_F(base + GET_LME_COREX_OFFSET(COREX_DIRECT), LME_R_IP_PROCESSING, LME_F_IP_PROCESSING, 0x1);
+#ifdef LME_PERFRAME_SWRESET
+	LME_SET_R(base, LME_R_FORCE_INTERNAL_CLOCK, 1);
+#endif
 }
 
 int lme_hw_wait_idle(void __iomem *base, u32 set_id)
@@ -130,7 +164,7 @@ int lme_hw_wait_idle(void __iomem *base, u32 set_id)
 
 	int_all = LME_GET_R(base + GET_LME_COREX_OFFSET(set_id), LME_R_CONTINT_SIPULME2P1P0_4SETS_INT1_STATUS);
 
-	info_hw("[LME] idle status after disable (idle:%d, int1:0x%X)\n",
+	info_hw("[LME] idle status after disable (total:%d, curr:%d, idle:%d, int1:0x%X)\n",
 			idle, int_all);
 
 	return ret;

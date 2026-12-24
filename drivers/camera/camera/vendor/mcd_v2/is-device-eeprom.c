@@ -9,7 +9,7 @@
 #include <linux/clk.h>
 #include <linux/regulator/consumer.h>
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 #include <linux/module.h>
 #include <linux/moduleparam.h>
 #include <linux/platform_device.h>
@@ -43,14 +43,14 @@
  * published by the Free Software Foundation.
  */
 
-static int sensor_eeprom_probe(struct i2c_client *client)
+static int sensor_eeprom_probe(struct i2c_client *client,
+	const struct i2c_device_id *id)
 {
 	struct is_core *core;
 	static bool probe_retried = false;
 	struct is_device_eeprom *eeprom;
 	struct is_vender_specific *specific;
 	struct device *is_dev;
-	const struct i2c_device_id *id = i2c_client_get_device_id(client);
 
 	is_dev = is_get_is_dev();
 
@@ -112,9 +112,11 @@ probe_defer:
 
 }
 
-static void sensor_eeprom_remove(struct i2c_client *client)
+static int sensor_eeprom_remove(struct i2c_client *client)
 {
-	return;
+	int ret = 0;
+
+	return ret;
 }
 
 #ifdef CONFIG_OF

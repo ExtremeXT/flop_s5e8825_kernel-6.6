@@ -112,7 +112,6 @@
 #define USE_DDK_SHUT_DOWN_FUNC
 #define ENABLE_IRQ_MULTI_TARGET
 #define ENABLE_3AA_LIC_OFFSET	1
-#define PDP_RDMA_MO_LIMIT	0
 #define PDP_RDMA_LINE_GAP      (0x64)
 #define IS_MAX_HW_3AA_SRAM		(13696)
 
@@ -280,8 +279,6 @@
 #define CONFIG_VOTF_ONESHOT	1	/* oneshot mode is used when using VOTF in PDP input.  */
 #define VOTF_BACK_FIRST_OFF	0	/* This is only for v8.1. next AP don't have to use thie. */
 
-#define SDC_HEADER_GEN
-
 /* BTS */
 #define DISABLE_BTS_CALC	/* This is only for v8.1. next AP don't have to use this */
 
@@ -293,6 +290,7 @@
 #define SYNC_SHOT_ALWAYS	/* This is a feature for reducing late shot. */
 
 #define CLOGGING		1
+
 /*
  * ======================================================
  * CONFIG - Interface version configs

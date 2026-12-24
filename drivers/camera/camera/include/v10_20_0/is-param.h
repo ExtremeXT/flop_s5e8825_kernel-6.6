@@ -441,8 +441,7 @@ struct param_orbmch_dma {
 	u32	output_width;
 	u32	output_height;
 	u32	output_msb;
-	u32	prev_output_cmd;	/* mch input - previous descriptor */
-	u32	reserved[PARAMETER_MAX_MEMBER-21];
+	u32	reserved[PARAMETER_MAX_MEMBER-20];
 	u32	err;
 };
 

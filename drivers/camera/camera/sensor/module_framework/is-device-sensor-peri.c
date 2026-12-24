@@ -11,7 +11,7 @@
  */
 
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 
 #include "interface/is-interface-library.h"
 #include "interface/is-interface-ddk.h"
@@ -19,10 +19,6 @@
 #include "is-device-sensor.h"
 #include "is-video.h"
 #include "is-ois-mcu.h"
-#if IS_ENABLED(CONFIG_LEDS_S2MU106_FLASH)
-#include <linux/muic/slsi/s2mu106/s2mu106-muic.h>
-#include <linux/muic/slsi/s2mu106/s2mu106-muic-hv.h>
-#endif
 
 static struct is_device_sensor_peri *get_sensor_peri(struct v4l2_subdev *subdev)
 {
@@ -210,10 +206,6 @@ int is_sensor_mode_change(struct is_cis *cis, u32 mode)
 	CALL_CISOPS(cis, cis_data_calculation, cis->subdev, cis->cis_data->sens_config_index_cur);
 
 	schedule_work(&sensor_peri->cis.mode_setting_work);
-#if defined(CONFIG_CAMERA_USE_MCU)
-	if (sensor_peri->mcu && sensor_peri->mcu->ois)
-		schedule_work(&sensor_peri->cis.ois_init_work);
-#endif
 
 	return ret;
 }
@@ -313,28 +305,14 @@ void is_sensor_setting_mode_change(struct is_device_sensor_peri *sensor_peri)
 
 	if (sensor_peri->cis.long_term_mode.sen_strm_off_on_enable)
 		CALL_CISOPS(&sensor_peri->cis, cis_set_long_term_exposure, sensor_peri->subdev_cis);
-#ifdef CONFIG_CAMERA_VENDER_MCD_V2
-	else {
-		dbg_sensor(1, "%s frame_length_lines_shifter= %d min_frame_us_time=%d",__func__,
-			sensor_peri->cis.cis_data->frame_length_lines_shifter, sensor_peri->cis.cis_data->min_frame_us_time);
-		if (sensor_peri->cis.cis_data->frame_length_lines_shifter >= 0 /* for 15x NH*/
-			&& sensor_peri->cis.cis_data->min_frame_us_time >= 450000) {
-			CALL_CISOPS(&sensor_peri->cis, cis_data_calculation, sensor_peri->subdev_cis, device->cfg->mode);
-		}
-	}
-#endif
 
 	CALL_CISOPS(&sensor_peri->cis, cis_adjust_frame_duration, sensor_peri->subdev_cis,
 			expo.long_val, &frame_duration);
 	is_sensor_peri_s_frame_duration(device, frame_duration);
 
-	if (sensor_peri->cis.use_vendor_total_gain) {
-		is_sensor_peri_s_totalgain(device, expo, again, dgain);
-	} else {
-		is_sensor_peri_s_analog_gain(device, again);
-		is_sensor_peri_s_digital_gain(device, dgain);
-		is_sensor_peri_s_exposure_time(device, expo);
-	}
+	is_sensor_peri_s_analog_gain(device, again);
+	is_sensor_peri_s_digital_gain(device, dgain);
+	is_sensor_peri_s_exposure_time(device, expo);
 
 	is_sensor_peri_s_wb_gains(device, sensor_peri->cis.mode_chg_wb_gains);
 	is_sensor_peri_s_sensor_stats(device, false, NULL,
@@ -342,19 +320,12 @@ void is_sensor_setting_mode_change(struct is_device_sensor_peri *sensor_peri)
 
 	is_sensor_peri_s_test_pattern(device, sensor_ctrl);
 
-	/*
-	 * When sensor mode change with MFHDR Capture as Cropped Remosaic EX mode in case of upper x2 zoom,
-	 * exp & gain reset don't be required.
-	 */
-
-	if (device->cfg->ex_mode != EX_LOW_RES_TETRA) {
-		sensor_peri->sensor_interface.cis_itf_ops.request_reset_expo_gain(&sensor_peri->sensor_interface,
-				num_data,
-				&expo.long_val,
-				tgain,
-				&again.long_val,
-				&dgain.long_val);
-	}
+	sensor_peri->sensor_interface.cis_itf_ops.request_reset_expo_gain(&sensor_peri->sensor_interface,
+			num_data,
+			&expo.long_val,
+			tgain,
+			&again.long_val,
+			&dgain.long_val);
 }
 
 void is_sensor_flash_fire_work(struct work_struct *data)
@@ -385,10 +356,6 @@ void is_sensor_flash_fire_work(struct work_struct *data)
 	FIMC_BUG_VOID(!device);
 
 	mutex_lock(&sensor_peri->cis.control_lock);
-
-#if defined(USE_LEDS_FLASH_CHARGING_VOLTAGE_CONTROL)
-	struct is_core *core = is_get_is_core();
-#endif
 
 	if (!sensor_peri->cis.cis_data->stream_on) {
 		warn("[%s] already stream off\n", __func__);
@@ -424,13 +391,9 @@ void is_sensor_flash_fire_work(struct work_struct *data)
 		    flash->flash_ae.expo[step], &frame_duration);
 		is_sensor_peri_s_frame_duration(device, frame_duration);
 
-		if (sensor_peri->cis.use_vendor_total_gain) {
-			is_sensor_peri_s_totalgain(device, expo, again, dgain);
-		} else {
-			is_sensor_peri_s_analog_gain(device, again);
-			is_sensor_peri_s_digital_gain(device, dgain);
-			is_sensor_peri_s_exposure_time(device, expo);
-		}
+		is_sensor_peri_s_analog_gain(device, again);
+		is_sensor_peri_s_digital_gain(device, dgain);
+		is_sensor_peri_s_exposure_time(device, expo);
 
 		sensor_peri->sensor_interface.cis_itf_ops.request_reset_expo_gain(&sensor_peri->sensor_interface,
 			EXPOSURE_GAIN_COUNT_3,
@@ -452,13 +415,9 @@ void is_sensor_flash_fire_work(struct work_struct *data)
 			MAX(flash->flash_ae.long_expo[step], flash->flash_ae.short_expo[step]), &frame_duration);
 		is_sensor_peri_s_frame_duration(device, frame_duration);
 
-		if (sensor_peri->cis.use_vendor_total_gain) {
-			is_sensor_peri_s_totalgain(device, expo, again, dgain);
-		} else {
-			is_sensor_peri_s_analog_gain(device, again);
-			is_sensor_peri_s_digital_gain(device, dgain);
-			is_sensor_peri_s_exposure_time(device, expo);
-		}
+		is_sensor_peri_s_analog_gain(device, again);
+		is_sensor_peri_s_digital_gain(device, dgain);
+		is_sensor_peri_s_exposure_time(device, expo);
 
 		sensor_peri->sensor_interface.cis_itf_ops.request_reset_expo_gain(&sensor_peri->sensor_interface,
 			EXPOSURE_GAIN_COUNT_3,
@@ -521,11 +480,6 @@ void is_sensor_flash_fire_work(struct work_struct *data)
 				ret = is_sensor_flash_fire(sensor_peri, flash->flash_data.intensity);
 				if (ret) {
 					err("failed to turn off flash at flash expired handler\n");
-#ifdef USE_LEDS_FLASH_CHARGING_VOLTAGE_CONTROL
-					CALL_VENDOR_INTERFACE_OPS(core->vender, pdo_ctrl_by_flash, 0);
-					CALL_VENDOR_INTERFACE_OPS(core->vender, muic_afc_request_voltage, FLED, 9);
-					info("[%s](%d) MAIN Flash Info: Power Down set Clear(5V -> 9V).\n" ,__func__, __LINE__);
-#endif
 				}
 			} else {
 				flash->flash_ae.main_fls_ae_reset = false;
@@ -549,12 +503,6 @@ void is_sensor_flash_fire_work(struct work_struct *data)
 			if (ret) {
 				err("failed to turn off flash at flash expired handler\n");
 			}
-
-#ifdef USE_LEDS_FLASH_CHARGING_VOLTAGE_CONTROL
-			CALL_VENDOR_INTERFACE_OPS(core->vender, pdo_ctrl_by_flash, 0);
-			CALL_VENDOR_INTERFACE_OPS(core->vender, muic_afc_request_voltage, FLED, 9);
-			info("[%s](%d) MAIN Flash Info: Power Down set Clear(5V -> 9V).\n" ,__func__, __LINE__);
-#endif
 
 			flash->flash_ae.main_fls_ae_reset = false;
 			flash->flash_ae.main_fls_strm_on_off_step = 0;
@@ -634,7 +582,8 @@ void is_sensor_actuator_active_off_work(struct work_struct *data)
 	int ret = 0;
 	struct is_actuator *act;
 	struct is_device_sensor_peri *sensor_peri;
-	struct is_core *core;
+	struct is_dual_info *dual_info = NULL;
+	struct is_core *core = NULL;
 	struct is_device_sensor *device;
 	const char *sensor_name;
 
@@ -651,9 +600,9 @@ void is_sensor_actuator_active_off_work(struct work_struct *data)
 	info("[%s] E\n", __func__);
 
 	core = (struct is_core *)device->private_data;
+	dual_info = &core->dual_info;
 
-	/* multi-camera */
-	if (atomic_read(&core->resourcemgr.global_param.sensor_cnt) > 1) {
+	if (dual_info->mode != IS_DUAL_MODE_NOTHING) {
 		if (sensor_peri->cis.cis_data->video_mode) {
 			ret = CALL_ACTUATOROPS(sensor_peri->actuator, soft_landing_on_recording, sensor_peri->subdev_actuator);
 			if (ret)
@@ -668,56 +617,12 @@ void is_sensor_actuator_active_off_work(struct work_struct *data)
 	info("[%s] X\n", __func__);
 }
 
-void is_sensor_actuator_init_work(struct work_struct *data)
-{
-	int ret = 0;
-	struct is_actuator *act = NULL;
-	struct is_device_sensor_peri *sensor_peri = NULL;
-	int retry = 0;
-	int act_state = ACTUATOR_INIT_DONE;
-
-	info("[%s] E\n", __func__);
-
-	if (!data) {
-		err("[%s] data is NULL!!", __func__);
-		return;
-	}
-
-	act = container_of(data, struct is_actuator, actuator_init_work);
-	if (!act) {
-		err("[%s] act is NULL!!", __func__);
-		return;
-	}
-
-	sensor_peri = act->sensor_peri;
-	if (!sensor_peri) {
-		err("[%s] sensor_peri is NULL!!", __func__);
-		return;
-	}
-
-	do {
-		ret = v4l2_subdev_call(sensor_peri->subdev_actuator, core, init, 0);
-		if (ret) {
-			msleep(100);
-			retry++;
-		}
-	} while (ret && retry < 10);
-
-	if (ret)
-		act_state = ACTUATOR_INIT_FAILED;
-
-	mutex_lock(&act->control_init_lock);
-	act->actuator_init_state = act_state;
-	mutex_unlock(&act->control_init_lock);
-
-	info("[%s] actuator_init_state[%d] retry[%dms] X\n", __func__, act_state, retry*100);
-}
-
 void is_sensor_ois_set_init_work(struct work_struct *data)
 {
 	int ret = 0;
 	struct is_ois *ois;
 	struct is_device_sensor_peri *sensor_peri;
+
 	WARN_ON(!data);
 
 	ois = container_of(data, struct is_ois, ois_set_init_work);
@@ -777,82 +682,29 @@ void is_sensor_ois_set_deinit_work(struct work_struct *data)
 	info("[%s] X\n", __func__);
 }
 
-#if defined(CONFIG_CAMERA_USE_MCU)
+#ifdef USE_OIS_INIT_WORK
 void is_sensor_ois_init_work(struct work_struct *data)
 {
 	int ret = 0;
-	struct is_core *core;
-	struct is_device_sensor *device_mcu = NULL;
+	struct is_ois *ois;
 	struct is_device_sensor_peri *sensor_peri;
 
-	core = is_get_is_core();
-	device_mcu = &core->sensor[0];
-	sensor_peri = get_sensor_peri(device_mcu->subdev_module);
+	WARN_ON(!data);
 
-	if (sensor_peri->mcu && sensor_peri->mcu->ois) {
-		if (!CALL_OISOPS(sensor_peri->mcu->ois, ois_get_active)) {
-			CALL_OISOPS(sensor_peri->mcu->ois, ois_fw_update, core);
+	ois = container_of(data, struct is_ois, init_work);
 
-			ret = CALL_OISOPS(sensor_peri->mcu->ois, ois_init, device_mcu->subdev_mcu);
-			if (ret < 0) {
-				err("v4l2_subdev_call(ois_init) is fail(%d)", ret);
-				return;
-			}
-			ret = CALL_OISOPS(sensor_peri->mcu->ois, ois_set_mode, device_mcu->subdev_mcu,
-				OPTICAL_STABILIZATION_MODE_STILL);
-			if (ret < 0) {
-				err("v4l2_subdev_call(ois_set_mode) is fail(%d)", ret);
-				return;
-			}
-		}
-	}
-	info("[%d] ois init work done!\n", sensor_peri->module->instance);
-}
+	sensor_peri = ois->sensor_peri;
+
+	if (sensor_peri->subdev_ois) {
+#ifdef CONFIG_OIS_DIRECT_FW_CONTROL
+	ret = CALL_OISOPS(ois, ois_fw_update, sensor_peri->subdev_ois);
+	if (ret < 0)
+		err("v4l2_subdev_call(ois_init) is fail(%d)", ret);
 #endif
 
-#ifdef USE_LEDS_FLASH_CHARGING_VOLTAGE_CONTROL
-void is_sensor_muic_ctrl_and_flash_fire(struct work_struct *data)
-{
-	struct is_flash *flash;
-	struct is_flash_data *flash_data;
-	struct is_device_sensor_peri *sensor_peri;
-
-	FIMC_BUG_VOID(!data);
-
-	flash_data = container_of(data, struct is_flash_data, muic_ctrl_and_flash_fire_work);
-	FIMC_BUG_VOID(!flash_data);
-
-	flash = container_of(flash_data, struct is_flash, flash_data);
-	FIMC_BUG_VOID(!flash);
-
-	sensor_peri = flash->sensor_peri;
-
-	struct is_core *core = is_get_is_core();
-
-	/* Pre-flash on */
-	if (flash->flash_data.mode == CAM2_FLASH_MODE_TORCH) {
-		CALL_VENDOR_INTERFACE_OPS(core->vender, pdo_ctrl_by_flash, 1);
-		CALL_VENDOR_INTERFACE_OPS(core->vender, muic_afc_request_voltage, FLED, 5);
-		info("[%s](%d) Pre-Flash On: Power Down Volatge set(9V -> 5V). \n" ,__func__, __LINE__);
-	}
-
-	info("[%s] pre-flash mode(%d), pow(%d), time(%d)\n", __func__,
-		flash->flash_data.mode,
-		flash->flash_data.intensity, flash->flash_data.firing_time_us);
-
-	/* If pre-flash on failed, set voltage to 9V */
-	if (is_sensor_flash_fire(sensor_peri, flash->flash_data.intensity)) {
-		err("failed to turn off flash at flash expired handler\n");
-		if(flash->flash_data.mode == CAM2_FLASH_MODE_TORCH) {
-			CALL_VENDOR_INTERFACE_OPS(core->vender, pdo_ctrl_by_flash, 0);
-			CALL_VENDOR_INTERFACE_OPS(core->vender, muic_afc_request_voltage, FLED, 9);
-			info("[%s](%d) Pre-Flash ERR: Power Down Volatge set Clear(5V -> 9V).\n" ,__func__, __LINE__);
-		}
-	}
-	else if (flash->flash_data.mode == CAM2_FLASH_MODE_OFF) { /* Torch off - used only in Video Mode */
-		CALL_VENDOR_INTERFACE_OPS(core->vender, pdo_ctrl_by_flash, 0);
-		CALL_VENDOR_INTERFACE_OPS(core->vender, muic_afc_request_voltage, FLED, 9);
-		info("[%s](%d) Pre-Flash OFF: Power Down Volatge set Clear(5V -> 9V).\n" ,__func__, __LINE__);
+	ret = CALL_OISOPS(ois, ois_init, sensor_peri->subdev_ois);
+	if (ret < 0)
+		err("v4l2_subdev_call(ois_init) is fail(%d)", ret);
 	}
 }
 #endif
@@ -985,6 +837,9 @@ int is_sensor_peri_notify_vsync(struct v4l2_subdev *subdev, void *arg)
 	cis = (struct is_cis *)v4l2_get_subdevdata(sensor_peri->subdev_cis);
 
 	cis->cis_data->sen_vsync_count = vsync_count;
+
+	if (cis->use_seamless_mode)
+		CALL_CISOPS(&sensor_peri->cis, cis_update_latest_seamless_state, sensor_peri->subdev_cis);
 
 	if (sensor_peri->sensor_task != NULL
 		|| sensor_peri->use_sensor_work) {
@@ -1157,7 +1012,6 @@ int is_sensor_peri_notify_actuator_init(struct v4l2_subdev *subdev)
 {
 	int ret = 0;
 	struct is_device_sensor_peri *sensor_peri = NULL;
-	bool is_act_init_require = false;
 
 	sensor_peri = get_sensor_peri(subdev);
 	if (!sensor_peri) {
@@ -1165,30 +1019,15 @@ int is_sensor_peri_notify_actuator_init(struct v4l2_subdev *subdev)
 		return -EINVAL;
 	}
 
-	if (!test_bit(IS_SENSOR_ACTUATOR_AVAILABLE, &sensor_peri->peri_state))
-		return ret;
-
-	flush_work(&sensor_peri->actuator->actuator_init_work);
-
-	mutex_lock(&sensor_peri->actuator->control_init_lock);
-	if (sensor_peri->actuator->actuator_init_state == ACTUATOR_NOT_INITIALIZED) {
-		sensor_peri->actuator->actuator_init_state = ACTUATOR_INIT_INPROGRESS;
-		is_act_init_require = true;
-	} else if (sensor_peri->actuator->actuator_init_state == ACTUATOR_INIT_FAILED) {
-		ret = -1;
-	}
-	mutex_unlock(&sensor_peri->actuator->control_init_lock);
-
-	if (is_act_init_require) {
+	if (test_bit(IS_SENSOR_ACTUATOR_AVAILABLE, &sensor_peri->peri_state) &&
+		(sensor_peri->actuator->actuator_data.actuator_init)) {
 
 		ret = v4l2_subdev_call(sensor_peri->subdev_actuator, core, init, 0);
 		if (ret)
 			warn("Actuator init fail\n");
-	}
 
-	mutex_lock(&sensor_peri->actuator->control_init_lock);
-	sensor_peri->actuator->actuator_init_state = ret ? ACTUATOR_INIT_FAILED : ACTUATOR_INIT_DONE;
-	mutex_unlock(&sensor_peri->actuator->control_init_lock);
+		sensor_peri->actuator->actuator_data.actuator_init = false;
+	}
 
 	return ret;
 }
@@ -1218,27 +1057,24 @@ int is_sensor_peri_pre_flash_fire(struct v4l2_subdev *subdev, void *arg)
 	flash = sensor_peri->flash;
 	FIMC_BUG(!flash);
 
-	if (sensor_ctl->valid_flash_udctrl == false || vsync_count != sensor_ctl->flash_frame_number)
+	if (sensor_ctl->valid_flash_udctrl == false)
 		goto p_err;
 
 	flash_uctl = &sensor_ctl->cur_cam20_flash_udctrl;
-	mutex_lock(&sensor_peri->cis.control_lock);
 
 	if ((flash_uctl->flashMode != flash->flash_data.mode) ||
 		(flash_uctl->flashMode != CAM2_FLASH_MODE_OFF && flash_uctl->firingPower == 0)) {
 		flash->flash_data.mode = flash_uctl->flashMode;
 		flash->flash_data.intensity = flash_uctl->firingPower;
 		flash->flash_data.firing_time_us = flash_uctl->firingTime;
-#ifdef USE_LEDS_FLASH_CHARGING_VOLTAGE_CONTROL
-		schedule_work(&sensor_peri->flash->flash_data.muic_ctrl_and_flash_fire_work);
-#else
 
 		info("[%s](%d) pre-flash mode(%d), pow(%d), time(%d)\n", __func__,
 			vsync_count, flash->flash_data.mode,
 			flash->flash_data.intensity, flash->flash_data.firing_time_us);
 		ret = is_sensor_flash_fire(sensor_peri, flash->flash_data.intensity);
-#endif
 	}
+
+	mutex_lock(&sensor_peri->cis.control_lock);
 
 	/* update flash expecting dm in current mode */
 	flash->expecting_flash_dm[vsync_count % EXPECT_DM_NUM].flashMode =
@@ -1402,13 +1238,9 @@ void is_sensor_long_term_mode_set_work(struct work_struct *data)
 	CALL_CISOPS(&sensor_peri->cis, cis_adjust_frame_duration, sensor_peri->subdev_cis,
 			expo.val, &frame_duration);
 	is_sensor_peri_s_frame_duration(device, frame_duration);
-	if (sensor_peri->cis.use_vendor_total_gain) {
-		is_sensor_peri_s_totalgain(device, expo, again, dgain);
-	} else {
-		is_sensor_peri_s_analog_gain(device, again);
-		is_sensor_peri_s_digital_gain(device, dgain);
-		is_sensor_peri_s_exposure_time(device, expo);
-	}
+	is_sensor_peri_s_analog_gain(device, again);
+	is_sensor_peri_s_digital_gain(device, dgain);
+	is_sensor_peri_s_exposure_time(device, expo);
 
 	sensor_peri->sensor_interface.cis_itf_ops.request_reset_expo_gain(&sensor_peri->sensor_interface,
 			EXPOSURE_GAIN_COUNT_3,
@@ -1604,17 +1436,11 @@ void is_sensor_peri_init_work(struct is_device_sensor_peri *sensor_peri)
 	if (sensor_peri->flash) {
 		INIT_WORK(&sensor_peri->flash->flash_data.flash_fire_work, is_sensor_flash_fire_work);
 		INIT_WORK(&sensor_peri->flash->flash_data.flash_expire_work, is_sensor_flash_expire_work);
-#ifdef USE_LEDS_FLASH_CHARGING_VOLTAGE_CONTROL
-		INIT_WORK(&sensor_peri->flash->flash_data.muic_ctrl_and_flash_fire_work, is_sensor_muic_ctrl_and_flash_fire);
-#endif
 	}
 
 	INIT_WORK(&sensor_peri->cis.cis_status_dump_work, is_sensor_cis_status_dump_work);
 
 	if (sensor_peri->actuator) {
-		sensor_peri->actuator->actuator_init_state = ACTUATOR_NOT_INITIALIZED;
-		mutex_init(&sensor_peri->actuator->control_init_lock);
-		INIT_WORK(&sensor_peri->actuator->actuator_init_work, is_sensor_actuator_init_work);
 		INIT_WORK(&sensor_peri->actuator->actuator_data.actuator_work, is_sensor_peri_m2m_actuator);
 		hrtimer_init(&sensor_peri->actuator->actuator_data.afwindow_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
 	}
@@ -1645,10 +1471,6 @@ void is_sensor_peri_init_work(struct is_device_sensor_peri *sensor_peri)
 
 	INIT_WORK(&sensor_peri->cis.global_setting_work, is_sensor_cis_global_setting_work);
 	INIT_WORK(&sensor_peri->cis.mode_setting_work, is_sensor_cis_mode_setting_work);
-#if defined(CONFIG_CAMERA_USE_MCU)
-	if (sensor_peri->mcu && sensor_peri->mcu->ois)
-		INIT_WORK(&sensor_peri->cis.ois_init_work, is_sensor_ois_init_work);
-#endif
 }
 
 void is_sensor_peri_probe(struct is_device_sensor_peri *sensor_peri)
@@ -1718,6 +1540,7 @@ static struct is_cis *get_streaming_cis_dual(struct is_device_sensor *device,
 	return cis_dual;
 }
 
+#ifndef USE_CAMERA_MCD_SW_DUAL_SYNC
 static void is_sensor_peri_ctl_dual_sync(struct is_device_sensor *device, bool on)
 {
 	int ret = 0;
@@ -1792,6 +1615,7 @@ static void is_sensor_peri_ctl_dual_sync(struct is_device_sensor *device, bool o
 		}
 	}
 }
+#endif
 
 #if defined(CONFIG_CAMERA_USE_INTERNAL_MCU)
 int is_sensor_peri_check_mcu_disable_condition(struct is_device_sensor *device, bool on)
@@ -1854,15 +1678,8 @@ int is_sensor_peri_s_stream(struct is_device_sensor *device,
 	struct is_device_sensor_peri *sensor_peri = NULL;
 	struct v4l2_subdev *subdev_cis = NULL;
 	struct is_cis *cis = NULL;
-#if IS_ENABLED(CONFIG_SEC_ABC) || defined(USE_LEDS_FLASH_CHARGING_VOLTAGE_CONTROL)
-	struct is_core *core = is_get_is_core();
-#else
 	struct is_core *core = NULL;
-#endif
-	int sensor_cnt;
-#if defined(CONFIG_CAMERA_USE_MCU)
-	struct is_device_sensor *device_mcu = NULL;
-#endif
+	struct is_dual_info *dual_info = NULL;
 #if defined(CONFIG_CAMERA_USE_INTERNAL_MCU)
 	struct is_device_sensor *device_mcu = NULL;
 	struct is_mcu *current_mcu = NULL;
@@ -1876,7 +1693,7 @@ int is_sensor_peri_s_stream(struct is_device_sensor *device,
 	FIMC_BUG(!device);
 
 	core = (struct is_core *)device->private_data;
-	sensor_cnt = atomic_read(&core->resourcemgr.global_param.sensor_cnt);
+	dual_info = &core->dual_info;
 
 	sensor_peri = get_sensor_peri(device->subdev_module);
 	if (!sensor_peri) {
@@ -1921,7 +1738,7 @@ int is_sensor_peri_s_stream(struct is_device_sensor *device,
 	if (!on) {
 		if (sensor_peri->check_auto_framing) {
 			sensor_peri->check_auto_framing = false;
-			info("%s off auto framing flag", __func__);
+			info("%s off auto framing flag\n", __func__);
 		}
 	}
 
@@ -1939,15 +1756,20 @@ int is_sensor_peri_s_stream(struct is_device_sensor *device,
 			if ((device_mcu && device_mcu->mcu && device_mcu->subdev_mcu) || (sensor_peri->mcu && sensor_peri->subdev_mcu)) {
 #ifdef CAMERA_2ND_OIS
 				if (!sensor_peri->mcu) {
-					ret = CALL_OISOPS(device_mcu->mcu->ois, ois_set_power_mode, device_mcu->subdev_mcu, OIS_USE_UW_ONLY);
+					if (check_mcu_disable == OIS_USE_UW_ONLY) {
+						ret = CALL_OISOPS(device_mcu->mcu->ois, ois_set_power_mode, device_mcu->subdev_mcu, OIS_USE_UW_ONLY);
+					} else {
+						ret = CALL_OISOPS(device_mcu->mcu->ois, ois_set_power_mode, device_mcu->subdev_mcu, OIS_USE_UW_WIDE);
+					}
+
 					current_mcu = device_mcu->mcu;
 					subdev_mcu = device_mcu->subdev_mcu;
-					info("[%s] Use default mcu.", __func__);
+					info("[%s] Use default mcu.\n", __func__);
 				} else if (check_mcu_disable == OIS_USE_UW_WIDE && sensor_peri->mcu) {
 					ret = CALL_OISOPS(sensor_peri->mcu->ois, ois_set_power_mode, sensor_peri->subdev_mcu, OIS_USE_UW_WIDE);
 					current_mcu = sensor_peri->mcu;
 					subdev_mcu = sensor_peri->subdev_mcu;
-					info("[%s] Use sensor-peri mcu.", __func__);
+					info("[%s] Use sensor-peri mcu.\n", __func__);
 				}
 				if (ret < 0)
 					err("v4l2_subdev_call(ois_set_power_mode) is fail(%d)", ret);
@@ -1961,7 +1783,7 @@ int is_sensor_peri_s_stream(struct is_device_sensor *device,
 					if (ret < 0)
 						err("v4l2_subdev_call(ois_set_mode) is fail(%d)", ret);
 
-					info("[%s] ois disable in case of supersteady/auto framing scenario. pos = %d", __func__, sensor_peri->module->position);
+					info("[%s] ois disable in case of supersteady/auto framing scenario. pos = %d\n", __func__, sensor_peri->module->position);
 				} else {
 					err("[%s] mcu or subdev_mcu is Null.", __func__);
 				}
@@ -1969,24 +1791,8 @@ int is_sensor_peri_s_stream(struct is_device_sensor *device,
 		}
 #endif
 
-#if defined(CONFIG_CAMERA_USE_MCU)
-		device_mcu = &core->sensor[0];
-
-		if (sensor_peri->mcu && sensor_peri->mcu->ois) {
-			if (!skip_sub_device) {
-				if (CALL_OISOPS(sensor_peri->mcu->ois, ois_get_active)) {
-					ret = CALL_OISOPS(sensor_peri->mcu->ois, ois_set_mode, sensor_peri->subdev_mcu,
-						sensor_peri->mcu->ois->ois_mode);
-					if (ret < 0) {
-						err("v4l2_subdev_call(ois_set_mode) is fail(%d)", ret);
-						goto p_err;
-					}
-				}
-			}
-		}
-#endif
 		if (core->vender.opening_hint == IS_OPENING_HINT_TO_REMOSAIC) {
-			info("[%s] opening hint to remosaic, skip sub device", __func__);
+			info("[%s] opening hint to remosaic, skip sub device\n", __func__);
 			skip_sub_device = true;
 			core->vender.opening_hint = IS_OPENING_HINT_NONE;
 		}
@@ -2010,10 +1816,10 @@ int is_sensor_peri_s_stream(struct is_device_sensor *device,
 						&& (device->ischain->setfile & IS_SETFILE_MASK) != ISS_SUB_SCENARIO_VIDEO_SUPER_STEADY_WDR_ON) {
 						CALL_LASEROPS(sensor_peri->laser_af, set_active, sensor_peri->subdev_laser_af, true);
 					} else {
-						info("[%s] supersteady RS not active", __func__);
+						info("[%s] supersteady RS not active\n", __func__);
 					}
 				} else {
-					info("[%s] CAMERA_RANGE_SENSOR_MODE_OFF", __func__);
+					info("[%s] CAMERA_RANGE_SENSOR_MODE_OFF\n", __func__);
 				}
 			}
 #endif
@@ -2027,10 +1833,7 @@ int is_sensor_peri_s_stream(struct is_device_sensor *device,
 		/* If sensor setting @work is queued or executing,
 		   wait for it to finish execution when working s_format */
 		flush_work(&cis->mode_setting_work);
-#if defined(CONFIG_CAMERA_USE_MCU)
-		if (sensor_peri->mcu && sensor_peri->mcu->ois)
-			flush_work(&cis->ois_init_work);
-#endif
+
 		/* set mode_change or initial exp/gain and stats */
 		is_sensor_setting_mode_change(sensor_peri);
 
@@ -2038,7 +1841,7 @@ int is_sensor_peri_s_stream(struct is_device_sensor *device,
 		is_sensor_init_expecting_dm(device, cis);
 
 		if (!skip_sub_device) {
-			info("[%s] join time E", __func__);
+			info("[%s] join time E\n", __func__);
 #ifdef USE_AF_SLEEP_MODE
 #if defined(USE_TELE_OIS_AF_COMMON_INTERFACE) || defined(USE_TELE2_OIS_AF_COMMON_INTERFACE)
 			if (!(sensor_peri->mcu && sensor_peri->mcu->mcu_ctrl_actuator))
@@ -2049,25 +1852,26 @@ int is_sensor_peri_s_stream(struct is_device_sensor *device,
 				}
 			}
 #endif
-			info("[%s] join time X", __func__);
+			info("[%s] join time X\n", __func__);
 		}
 
 		if (!skip_sub_device_mcu && !check_mcu_disable) {
-			info("[%s] mcu join time E", __func__);
+			info("[%s] mcu join time E\n", __func__);
 
 			if (sensor_peri->mcu && sensor_peri->mcu->ois)
 				flush_work(&sensor_peri->mcu->ois->ois_set_init_work);
 
-			info("[%s] mcu join time X", __func__);
+			info("[%s] mcu join time X\n", __func__);
 		}
 
+#ifndef USE_CAMERA_MCD_SW_DUAL_SYNC
 		if (cis->dual_sync_mode)
 			is_sensor_peri_ctl_dual_sync(device, on);
+#endif
 
 #ifdef USE_HIGH_RES_FLASH_FIRE_BEFORE_STREAM_ON
 		if (sensor_peri->flash != NULL) {
-			/* single camera */
-			if (sensor_cnt <= 1) {
+			if (dual_info->mode == IS_DUAL_MODE_NOTHING) {
 				if (sensor_peri->flash->flash_data.high_resolution_flash == true) {
 					ret = is_sensor_flash_fire(sensor_peri, sensor_peri->flash->flash_data.intensity);
 					sensor_peri->flash->flash_data.high_resolution_flash = false;
@@ -2083,8 +1887,7 @@ int is_sensor_peri_s_stream(struct is_device_sensor *device,
 		if (ret < 0) {
 			err("[%s]: sensor stream on fail\n", __func__);
 #if IS_ENABLED(CONFIG_SEC_ABC)
-			CALL_VENDOR_INTERFACE_OPS(core->vender, sec_abc_send_event,
-				"MODULE=camera@INFO=camera_error");
+			sec_abc_send_event("MODULE=camera@INFO=camera_error");
 #endif
 		} else {
 			ret = CALL_CISOPS(cis, cis_wait_streamon, subdev_cis);
@@ -2103,7 +1906,7 @@ int is_sensor_peri_s_stream(struct is_device_sensor *device,
 
 	} else {
 		if (core->vender.closing_hint == IS_CLOSING_HINT_FROM_TETRA) {
-			info("[%s] closing hint from tetra, skip sub device", __func__);
+			info("[%s] closing hint from tetra, skip sub device\n", __func__);
 			skip_sub_device = true;
 			core->vender.closing_hint = IS_CLOSING_HINT_NONE;
 		}
@@ -2129,8 +1932,10 @@ int is_sensor_peri_s_stream(struct is_device_sensor *device,
 
 		mutex_lock(&cis->control_lock);
 
+#ifndef USE_CAMERA_MCD_SW_DUAL_SYNC
 		if (cis->dual_sync_mode)
 			is_sensor_peri_ctl_dual_sync(device, on);
+#endif
 
 		/* wait seamless_update_delay if need */
 		CALL_CISOPS(cis, cis_wait_seamless_update_delay, subdev_cis);
@@ -2173,7 +1978,7 @@ int is_sensor_peri_s_stream(struct is_device_sensor *device,
 		mutex_unlock(&cis->control_lock);
 
 		if (!skip_sub_device) {
-			info("[%s] join time E", __func__);
+			info("[%s] join time E\n", __func__);
 #ifndef USE_RTA_CONTROL_LASER_AF
 			if (sensor_peri->laser_af && test_bit(IS_SENSOR_LASER_AF_AVAILABLE, &sensor_peri->peri_state))
 				CALL_LASEROPS(sensor_peri->laser_af, set_active, sensor_peri->subdev_laser_af, false);
@@ -2189,47 +1994,28 @@ int is_sensor_peri_s_stream(struct is_device_sensor *device,
 			}
 #endif
 
-			info("[%s] join time X", __func__);
+			info("[%s] join time X\n", __func__);
 		}
 
 		if (!skip_sub_device_mcu && !check_mcu_disable) {
-			info("[%s] mcu join time E", __func__);
+			info("[%s] mcu join time E\n", __func__);
 
 			if (sensor_peri->mcu && sensor_peri->mcu->ois)
 				flush_work(&sensor_peri->mcu->ois->ois_set_deinit_work);
 
-			info("[%s] mcu join time X", __func__);
+			info("[%s] mcu join time X\n", __func__);
 		}
 
 		if (sensor_peri->flash != NULL) {
-			/* single camera */
-			if (sensor_cnt <= 1) {
-				mutex_lock(&sensor_peri->cis.control_lock);
+			if (dual_info->mode == IS_DUAL_MODE_NOTHING) {
 				sensor_peri->flash->flash_data.mode = CAM2_FLASH_MODE_OFF;
 				sensor_peri->flash->flash_data.high_resolution_flash = false;
 				if (sensor_peri->flash->flash_data.flash_fired == true) {
-					sensor_peri->flash->flash_data.intensity = 0;
-					sensor_peri->flash->flash_data.firing_time_us = 0;
-
-					info("[%s] Flash OFF(%d), pow(%d), time(%d)\n",
-					__func__,
-						sensor_peri->flash->flash_data.mode,
-						sensor_peri->flash->flash_data.intensity,
-						sensor_peri->flash->flash_data.firing_time_us);
-
 					ret = is_sensor_flash_fire(sensor_peri, 0);
 					if (ret) {
 						err("failed to turn off flash at flash expired handler\n");
 					}
-					sensor_peri->flash->flash_ae.pre_fls_ae_reset = false;
-					sensor_peri->flash->flash_ae.frm_num_pre_fls = 0;
-#if defined(USE_LEDS_FLASH_CHARGING_VOLTAGE_CONTROL)
-					CALL_VENDOR_INTERFACE_OPS(core->vender, pdo_ctrl_by_flash, 0);
-					CALL_VENDOR_INTERFACE_OPS(core->vender, muic_afc_request_voltage, FLED, 9);
-					info("[%s]%d Down Voltage set Clear \n" ,__func__, __LINE__);
-#endif
 				}
-				mutex_unlock(&sensor_peri->cis.control_lock);
 			}
 			memset(&sensor_peri->flash->expecting_flash_dm[0], 0, sizeof(camera2_flash_dm_t) * EXPECT_DM_NUM);
 		}
@@ -2515,66 +2301,6 @@ p_err:
 	return ret;
 }
 
-int is_sensor_peri_s_totalgain(struct is_device_sensor *device,
-	struct ae_param expo,
-	struct ae_param again,
-	struct ae_param dgain)
-{
-	int ret = 0;
-	struct v4l2_subdev *subdev_module;
-	struct is_module_enum *module;
-	struct is_device_sensor_peri *sensor_peri = NULL;
-
-	FIMC_BUG(!device);
-
-	subdev_module = device->subdev_module;
-	if (!subdev_module) {
-		err("subdev_module is NULL");
-		ret = -EINVAL;
-		goto p_err;
-	}
-
-	module = v4l2_get_subdevdata(subdev_module);
-	if (!module) {
-		err("module is NULL");
-		ret = -EINVAL;
-		goto p_err;
-	}
-	sensor_peri = (struct is_device_sensor_peri *)module->private_data;
-
-#ifdef FIXED_SENSOR_DEBUG
-	if (unlikely(sysfs_sensor.is_en == true)) {
-		expo.long_val = sysfs_sensor.long_exposure_time;
-		expo.short_val = sysfs_sensor.short_exposure_time;
-		dbg_sensor(1, "exposure = %d %d\n", expo.long_val, expo.short_val);
-
-		again.long_val = sysfs_sensor.long_analog_gain * 10;
-		again.short_val = sysfs_sensor.short_analog_gain * 10;
-		dbg_sensor(1, "again = %d %d\n", sysfs_sensor.long_analog_gain, sysfs_sensor.short_analog_gain);
-
-		dgain.long_val = sysfs_sensor.long_digital_gain * 10;
-		dgain.short_val = sysfs_sensor.short_digital_gain * 10;
-		dbg_sensor(1, "dgain = %d %d\n", sysfs_sensor.long_digital_gain, sysfs_sensor.short_digital_gain);
-	}
-#endif
-
-	ret = CALL_CISOPS(&sensor_peri->cis, cis_set_totalgain, sensor_peri->subdev_cis, &expo, &again, &dgain);
-	if (ret < 0) {
-		err("err!!! ret(%d)", ret);
-		goto p_err;
-	}
-
-	device->exposure_time = expo.long_val;
-	/* 0: Previous input, 1: Current input */
-	sensor_peri->cis.cis_data->analog_gain[0] = sensor_peri->cis.cis_data->analog_gain[1];
-	sensor_peri->cis.cis_data->analog_gain[1] = again.long_val;
-	sensor_peri->cis.cis_data->digital_gain[0] = sensor_peri->cis.cis_data->digital_gain[1];
-	sensor_peri->cis.cis_data->digital_gain[1] = dgain.long_val;
-
-p_err:
-	return ret;
-}
-
 int is_sensor_peri_s_wb_gains(struct is_device_sensor *device,
 		struct wb_gains wb_gains)
 {
@@ -2807,6 +2533,9 @@ void is_sensor_peri_compensate_duration_for_frame_sync(struct is_device_sensor *
 	int group_scount = 0;
 	u64 cur_ts_s, pre_ts_m, cur_ts_m;
 	u64 apply_duration_s, pre_duration_m, cur_duration_m, compensate_duration;
+#ifdef USE_CAMERA_MCD_SW_DUAL_SYNC
+	u64 add_criteria = 0;
+#endif
 	struct is_sensor_ctl *module_ctl = NULL;
 	camera2_sensor_uctl_t *sensor_uctrl;
 
@@ -2814,7 +2543,7 @@ void is_sensor_peri_compensate_duration_for_frame_sync(struct is_device_sensor *
 
 	cis_master = get_streaming_cis_dual(device, DUAL_SYNC_MASTER, &master_idx);
 	if (!cis_master) {
-		dbg_sensor(2, "cis_master for sw frame sync is NULL");
+		dbg_sensor(2, "[%s]cis_master for sw frame sync is NULL", __func__);
 		return;
 	}
 
@@ -2843,6 +2572,10 @@ void is_sensor_peri_compensate_duration_for_frame_sync(struct is_device_sensor *
 		return;
 	}
 	vsync_count_m = atomic_read(&csi_master->fcount);
+	if (vsync_count_m == 0) {
+		 err("vsync_count_m is zero");
+		 return;
+	}
 
 	sensor_peri_m = get_sensor_peri(device_master->subdev_module);
 	if (!sensor_peri_m) {
@@ -2859,29 +2592,64 @@ void is_sensor_peri_compensate_duration_for_frame_sync(struct is_device_sensor *
 	module_ctl = &sensor_peri->cis.sensor_ctls[vsync_count % CAM2P0_UCTL_LIST_SIZE];
 	sensor_uctrl = &module_ctl->cur_cam20_sensor_udctrl;
 
+#ifdef USE_CAMERA_MCD_SW_DUAL_SYNC
+	if (sensor_uctrl->dynamicFrameDuration > SW_SYNC_24FPS_DURATION) {
+		add_criteria = (sensor_uctrl->dynamicFrameDuration - SW_SYNC_24FPS_DURATION)
+						* (SW_SYNC_ADJUST_MAX_CRITERIA - SW_SYNC_ADJUST_CRITERIA)
+						/ (SW_SYNC_10FPS_DURATION - SW_SYNC_24FPS_DURATION);
+		if (add_criteria > (SW_SYNC_ADJUST_MAX_CRITERIA - SW_SYNC_ADJUST_CRITERIA))
+			add_criteria = (SW_SYNC_ADJUST_MAX_CRITERIA - SW_SYNC_ADJUST_CRITERIA);
+
+		dbg_sensor(2, "[%s]add_criteria(%lld)", __func__, add_criteria);
+	}
+#endif
+
 	apply_duration_s = sensor_uctrl->dynamicFrameDuration;
 	cur_duration_m = sensor_peri_m->cis.expecting_sensor_udm[vsync_count_m % EXPECT_DM_NUM].dynamicFrameDuration;
 	pre_duration_m = sensor_peri_m->cis.expecting_sensor_udm[(vsync_count_m - 1)% EXPECT_DM_NUM].dynamicFrameDuration;
 
-	dbg_sensor(2, "[F:%d,%d,%d] T_stmp(%lld,%lld,%lld), Duration(%lld,%lld,%lld),(diff:%lld)",
+	dbg_sensor(2, "[%s][F:%d,%d,%d] T_stmp(%lld,%lld,%lld), Duration(%lld,%lld,%lld),(diff:%lld)", __func__,
 		vsync_count, vsync_count_m, vsync_count_m - 1,
 		cur_ts_s, cur_ts_m, pre_ts_m,
 		apply_duration_s, cur_duration_m, pre_duration_m,cur_ts_s >= cur_ts_m ? cur_ts_s - cur_ts_m : cur_ts_m - cur_ts_s);
 
+#ifdef USE_CAMERA_MCD_SW_DUAL_SYNC
+	if (pre_duration_m == 0 || cur_duration_m == 0 || cur_duration_m > SW_SYNC_MAX_DURATION) {
+		dbg_sensor(2, "[%s]skip SW SYNC", __func__);
+		return;
+	}
+
+	if ((cur_ts_s >= cur_ts_m) && ((cur_ts_s - cur_ts_m) >= SW_SYNC_ADJUST_CRITERIA + add_criteria)) {
+		if ((cur_duration_m * 2) < (cur_ts_s - cur_ts_m)) {
+			dbg_sensor(2, "[%s](exceed value cur_durationx2(%lld) < diff(%lld) skip SW SYNC", __func__,
+				(cur_duration_m * 2), (cur_ts_s - cur_ts_m));
+			return;
+		}
+		compensate_duration = (cur_duration_m * 2) - (cur_ts_s - cur_ts_m);
+	} else if ((cur_ts_s < cur_ts_m) && ((cur_ts_m - cur_ts_s) >= SW_SYNC_ADJUST_CRITERIA + add_criteria)) {
+		compensate_duration = pre_duration_m + (cur_ts_m - cur_ts_s);
+	} else {
+		dbg_sensor(2, "[%s][F:%d] S/W frame sync is working(diff:%lld)", __func__, vsync_count,
+				cur_ts_s >= cur_ts_m ? cur_ts_s - cur_ts_m : cur_ts_m - cur_ts_s);
+		return;
+	}
+#else
 	if ((cur_ts_s >= cur_ts_m) && ((cur_ts_s - cur_ts_m) >= SW_SYNC_ADJUST_CRITERIA)) {
 		compensate_duration = cur_duration_m + (cur_ts_s - cur_ts_m);
 	} else if ((cur_ts_s < cur_ts_m) && ((cur_ts_m - cur_ts_s) >= SW_SYNC_ADJUST_CRITERIA)) {
 		compensate_duration = pre_duration_m + (cur_ts_m - cur_ts_s);
 	} else {
-		dbg_sensor(2, "[F:%d] S/W frame sync is working(diff:%lld)", vsync_count,
+		dbg_sensor(2, "[%s][F:%d] S/W frame sync is working(diff:%lld)", __func__, vsync_count,
 				cur_ts_s >= cur_ts_m ? cur_ts_s - cur_ts_m : cur_ts_m - cur_ts_s);
 		return;
 	}
-	if(sensor_uctrl->dynamicFrameDuration < 35714000)
-       sensor_uctrl->dynamicFrameDuration = 35714000;
+#endif
 
-	dbg_sensor(2, "[F:%d] Duration is adjusted(%lld) for frame sync cur_duration_m(%lld)", vsync_count,
-			 compensate_duration, cur_duration_m );
+	if(sensor_uctrl->dynamicFrameDuration < 35714000)
+		sensor_uctrl->dynamicFrameDuration = 35714000;
+
+	dbg_sensor(2, "[%s][F:%d] Duration is adjusted(%lld) for frame sync cur_duration_m(%lld)", __func__, vsync_count,
+			 compensate_duration, cur_duration_m);
 
 
 	sensor_uctrl->dynamicFrameDuration = compensate_duration;
@@ -3048,17 +2816,6 @@ int is_sensor_peri_actuator_softlanding(struct is_device_sensor_peri *device)
 		soft_landing_table->step_delay = 200;
 		soft_landing_table->hw_table[0] = 0;
 	}
-
-#ifdef USE_CAMERA_ACT_DRIVER_SOFT_LANDING
-	v4l2_ctrl.id = V4L2_CID_ACTUATOR_SOFT_LANDING;
-	ret = v4l2_subdev_call(device->subdev_actuator, core, ioctl, SENSOR_IOCTL_ACT_S_CTRL, &v4l2_ctrl);
-	if(ret != HW_SOFTLANDING_FAIL) {
-		if (ret) {
-			err("v4l2_subdev_call(s_ctrl, id:%d) is fail(%d)", v4l2_ctrl.id, ret);
-		}
-		return ret;
-	}
-#endif
 
 	ret = is_sensor_peri_actuator_check_move_done(device);
 	if (ret) {

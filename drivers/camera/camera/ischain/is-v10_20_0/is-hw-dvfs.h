@@ -20,10 +20,6 @@
 #define IS_DVFS_OTF_PPC		4
 #define IS_DVFS_M2M_PPC		2
 #define IS_DVFS_POTF_BIT	64
-#define IS_DVFS_CAM_MIN_LV	5
-#define IS_DVFS_ISP_MIN_LV	6
-
-#define MIN_REMOSAIC_SIZE	(8000 * 6000)
 
 /* for porting DVFS V2.0 */
 /* sensor position */
@@ -43,6 +39,12 @@
 #define IS_DVFS_RESOL_FHD_TH (3*1920*1080)
 #define IS_DVFS_RESOL_UHD_TH (3*3840*2160)
 #define IS_DVFS_RESOL_8K_TH (3*7680*4320)
+
+#define IS_DVFS_STATIC		0
+#define IS_DVFS_DYNAMIC		1
+#define IS_DVFS_EXTERNAL	2
+
+#define IS_DVFS_STR_LEN 100
 
 #define DVFS_PARAM_SAVE	0
 #define DVFS_PARAM_RESTORE	1
@@ -77,7 +79,6 @@ enum IS_DVFS_MODE {
 	IS_DVFS_MODE_PHOTO,
 	IS_DVFS_MODE_CAPTURE,
 	IS_DVFS_MODE_VIDEO,
-	IS_DVFS_MODE_SENSOR_ONLY,
 	IS_DVFS_MODE_END,
 };
 
@@ -111,8 +112,10 @@ struct is_dvfs_scenario_param {
 	int macro_mask;
 	int ultratele_mask;
 	int front_sensor_mask;
+	unsigned long sensor_map;
 	unsigned long sensor_active_map;
 	u32 sensor_mode;
+	int dual_mode;
 	int sensor_fps;
 	int setfile;
 	int scen;
@@ -124,11 +127,11 @@ struct is_dvfs_scenario_param {
 	int mode;
 	int resol;
 	int fps;
-	bool sensor_only;
 };
 
 /* for assign staic / dynamic scenario check logic data */
 int is_hw_dvfs_get_scenario(struct is_device_ischain *device, int flag_capture);
+int is_hw_dvfs_get_ext_scenario(struct is_device_ischain *device, int flag_capture);
 int is_hw_dvfs_get_scenario_param(struct is_device_ischain *device, int flag_capture, struct is_dvfs_scenario_param *param);
 bool is_hw_dvfs_get_bundle_update_seq(u32 scenario_id, u32 *bundle_num,
 		u32 *bundle_domain, u32 *bundle_scn, bool *operating);

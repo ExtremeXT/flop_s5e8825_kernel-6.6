@@ -24,7 +24,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/scatterlist.h>
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 #include <linux/v4l2-mediabus.h>
 #include <linux/bug.h>
 
@@ -301,14 +301,13 @@ int frame_manager_open(struct is_framemgr *this, u32 buffers)
 	 * each video node was opened.
 	 */
 	if (this->frames)
-		vfree(this->frames);
+		pablo_free(this->frames);
 
-	this->frames = vzalloc(sizeof(struct is_frame) * buffers);
+	this->frames = pablo_zalloc(sizeof(struct is_frame) * buffers, GFP_KERNEL);
 	if (!this->frames) {
 		err("failed to allocate frames");
 		return -ENOMEM;
 	}
-	spin_lock_init(&this->slock);
 
 	spin_lock_irqsave(&this->slock, flag);
 

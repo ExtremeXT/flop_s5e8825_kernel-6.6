@@ -17,7 +17,6 @@
 #include <linux/module.h>
 #include <linux/spi/spi.h>
 #include <linux/gpio.h>
-#include <linux/pinctrl/consumer.h>
 
 #include "is-config.h"
 #include "is-core.h"
@@ -211,9 +210,9 @@ p_err:
 	return ret;
 }
 
-static void is_spi_remove(struct spi_device *spi)
+static int is_spi_remove(struct spi_device *spi)
 {
-	return;
+	return 0;
 }
 
 static const struct of_device_id exynos_is_spi_match[] = {

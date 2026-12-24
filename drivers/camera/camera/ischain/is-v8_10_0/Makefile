@@ -38,6 +38,6 @@ obj-$(CONFIG_PABLO_V8_10_0) += is-subdev-sensor_vc3.o
 endif
 obj-$(CONFIG_PABLO_V8_10_0) += is-subdev-framemgr.o
 
-ccflags-y += -I$(srctree)/drivers/media/platform/exynos/camera
-ccflags-y += -I$(srctree)/drivers/media/platform/exynos/camera/include
-ccflags-y += -I$(srctree)/drivers/media/platform/exynos/camera-pp
+ccflags-y += -I$(srctree)/drivers/camera/camera
+ccflags-y += -I$(srctree)/drivers/camera/camera/include
+ccflags-y += -I$(srctree)/drivers/camera/camera/camera-pp

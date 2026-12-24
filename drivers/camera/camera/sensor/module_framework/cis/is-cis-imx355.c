@@ -19,7 +19,7 @@
 #include <linux/clk.h>
 #include <linux/regulator/consumer.h>
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 #include <linux/module.h>
 #include <linux/moduleparam.h>
 #include <linux/platform_device.h>
@@ -41,7 +41,6 @@
 #include "is-cis-imx355-setB.h"
 
 #include "is-helper-i2c.h"
-#include "is-vender-specific.h"
 
 #define SENSOR_NAME "IMX355"
 
@@ -219,6 +218,7 @@ u32 sensor_imx355_cis_calc_dgain_permile(u32 code)
 	return (((code & 0x0F00) >> 8) * 1000) + ((code & 0x00FF) * 1000 / 256);
 }
 
+
 int sensor_imx355_cis_init(struct v4l2_subdev *subdev)
 {
 	int ret = 0;
@@ -330,9 +330,9 @@ p_err:
 	return ret;
 }
 
+#if USE_GROUP_PARAM_HOLD
 static int sensor_imx355_cis_group_param_hold_func(struct v4l2_subdev *subdev, unsigned int hold)
 {
-#if USE_GROUP_PARAM_HOLD
 	int ret = 0;
 	struct is_cis *cis = NULL;
 	struct i2c_client *client = NULL;
@@ -364,21 +364,23 @@ static int sensor_imx355_cis_group_param_hold_func(struct v4l2_subdev *subdev, u
 	ret = 1;
 p_err:
 	return ret;
-#else
-	return 0;
-#endif
 }
+#else
+static inline int sensor_imx355_cis_group_param_hold_func(struct v4l2_subdev *subdev, unsigned int hold)
+{ return 0; }
+#endif
 
-/*
-  hold control register for updating multiple-parameters within the same frame. 
-  true : hold, flase : no hold/release
-*/
-#if USE_GROUP_PARAM_HOLD
+/* Input
+ *	hold : true - hold, flase - no hold
+ * Output
+ *      return: 0 - no effect(already hold or no hold)
+ *		positive - setted by request
+ *		negative - ERROR value
+ */
 int sensor_imx355_cis_group_param_hold(struct v4l2_subdev *subdev, bool hold)
 {
 	int ret = 0;
 	struct is_cis *cis = NULL;
-	u32 mode;
 
 	WARN_ON(!subdev);
 
@@ -387,20 +389,6 @@ int sensor_imx355_cis_group_param_hold(struct v4l2_subdev *subdev, bool hold)
 	WARN_ON(!cis);
 	WARN_ON(!cis->cis_data);
 
-	if (cis->cis_data->stream_on == false && hold == true) {
-		ret = 0;
-		dbg_sensor(1, "%s : sensor stream off skip group_param_hold", __func__);
-		goto p_err;
-	}
-
-	mode = cis->cis_data->sens_config_index_cur;
-
-	if (mode == SENSOR_IMX355_800X600_115FPS) {
-		ret = 0;
-		dbg_sensor(1, "%s : fast ae skip group_param_hold", __func__);
-		goto p_err;
-	}
-
 	ret = sensor_imx355_cis_group_param_hold_func(subdev, hold);
 	if (ret < 0)
 		goto p_err;
@@ -408,7 +396,6 @@ int sensor_imx355_cis_group_param_hold(struct v4l2_subdev *subdev, bool hold)
 p_err:
 	return ret;
 }
-#endif
 
 int sensor_imx355_cis_set_global_setting(struct v4l2_subdev *subdev)
 {
@@ -461,8 +448,6 @@ int sensor_imx355_cis_mode_change(struct v4l2_subdev *subdev, u32 mode)
 
 	info("[%s] sensor mode(%d)\n", __func__, mode);
 
-	cis->mipi_clock_index_cur = CAM_MIPI_NOT_INITIALIZED;
-
 	ret = sensor_cis_set_registers(subdev, sensor_imx355_setfiles[mode], sensor_imx355_setfile_sizes[mode]);
 	if (ret < 0) {
 		err("sensor_imx355_set_registers fail!!");
@@ -470,7 +455,7 @@ int sensor_imx355_cis_mode_change(struct v4l2_subdev *subdev, u32 mode)
 	}
 
 	/* Disable Embedded Data */
-	ret = is_sensor_write8(client, 0x300C, 0x01);
+	ret = is_sensor_write8(client, 0x4041, 0x00);
 	if (ret < 0) {
 		err("disable emb data fail");
 	}
@@ -513,6 +498,10 @@ int sensor_imx355_cis_stream_on(struct v4l2_subdev *subdev)
 	dbg_sensor(1, "[MOD:D:%d] %s\n", cis->id, __func__);
 
 	is_vendor_set_mipi_clock(device);
+
+	ret = sensor_imx355_cis_group_param_hold_func(subdev, 0x00);
+	if (ret < 0)
+		err("group_param_hold_func failed at stream on");
 
 #ifdef DEBUG_IMX355_PLL
 	{
@@ -599,8 +588,6 @@ int sensor_imx355_cis_stream_off(struct v4l2_subdev *subdev)
 
 	dbg_sensor(1, "[MOD:D:%d] %s\n", cis->id, __func__);
 
-	cis_data->stream_on = false; /* for not working group_param_hold after stream off */
-
 	ret = sensor_imx355_cis_group_param_hold_func(subdev, 0x00);
 	if (ret < 0)
 		err("group_param_hold_func failed at stream off");
@@ -611,6 +598,8 @@ int sensor_imx355_cis_stream_off(struct v4l2_subdev *subdev)
 	is_sensor_write8(client, 0x0100, 0x00);
 	if (ret < 0)
 		err("i2c transfer fail addr(%x), val(%x), ret = %d\n", 0x0100, 0x00, ret);
+
+	cis_data->stream_on = false;
 
 #ifdef DEBUG_SENSOR_TIME
 	do_gettimeofday(&end);
@@ -624,6 +613,7 @@ p_err:
 int sensor_imx355_cis_set_exposure_time(struct v4l2_subdev *subdev, struct ae_param *target_exposure)
 {
 	int ret = 0;
+	int hold = 0;
 	struct is_cis *cis;
 	struct i2c_client *client;
 	cis_shared_data *cis_data;
@@ -697,6 +687,12 @@ int sensor_imx355_cis_set_exposure_time(struct v4l2_subdev *subdev, struct ae_pa
 		short_coarse_int = cis_data->min_coarse_integration_time;
 	}
 
+	hold = sensor_imx355_cis_group_param_hold_func(subdev, 0x01);
+	if (hold < 0) {
+		ret = hold;
+		goto p_err;
+	}
+
 	/* Short exposure */
 	ret = is_sensor_write16(client, 0x0202, short_coarse_int);
 	if (ret < 0)
@@ -724,6 +720,12 @@ int sensor_imx355_cis_set_exposure_time(struct v4l2_subdev *subdev, struct ae_pa
 #endif
 
 p_err:
+	if (hold > 0) {
+		hold = sensor_imx355_cis_group_param_hold_func(subdev, 0x00);
+		if (hold < 0)
+			ret = hold;
+	}
+
 	return ret;
 }
 
@@ -850,7 +852,6 @@ int sensor_imx355_cis_adjust_frame_duration(struct v4l2_subdev *subdev,
 	u32 line_length_pck = 0;
 	u32 frame_length_lines = 0;
 	u32 frame_duration = 0;
-	int adj_frame_duration = 0;
 
 #ifdef DEBUG_SENSOR_TIME
 	struct timeval st, end;
@@ -879,21 +880,13 @@ int sensor_imx355_cis_adjust_frame_duration(struct v4l2_subdev *subdev,
 	frame_length_lines += cis_data->max_margin_coarse_integration_time;
 
 	frame_duration = (u32)(((u64)frame_length_lines * line_length_pck) * 1000 / vt_pic_clk_freq_khz);
-	
-	/* HACK for Cts: due to short in frame_duration, there will be adjust for frame_duration 
-	   from diff between frame_duration and input_exposure_time. */
-	adj_frame_duration = (frame_duration - input_exposure_time) * 2;
-	if (adj_frame_duration < 0)
-		adj_frame_duration = 0;
 
-	dbg_sensor(1, "[%s](vsync cnt = %d) input exp(%d), adj duration(%d), frame duraion(%d), min_frame_us(%d)\n",
-			__func__, cis_data->sen_vsync_count, input_exposure_time, adj_frame_duration, frame_duration, cis_data->min_frame_us_time);
-	dbg_sensor(1, "[%s](vsync cnt = %d) adj duration(%d), frame duraion(%d), min_frame_us(%d)\n",
-			__func__, cis_data->sen_vsync_count, adj_frame_duration, frame_duration, cis_data->min_frame_us_time);
+	dbg_sensor(1, "[%s](vsync cnt = %d) input exp(%d), adj duration, frame duraion(%d), min_frame_us(%d)\n",
+			__func__, cis_data->sen_vsync_count, input_exposure_time, frame_duration, cis_data->min_frame_us_time);
+	dbg_sensor(1, "[%s](vsync cnt = %d) adj duration, frame duraion(%d), min_frame_us(%d)\n",
+			__func__, cis_data->sen_vsync_count, frame_duration, cis_data->min_frame_us_time);
 
 	*target_duration = MAX(frame_duration, cis_data->min_frame_us_time);
-	// HACK for Cts: adjust for frame_duration.
-	*target_duration += adj_frame_duration;
 
 #ifdef DEBUG_SENSOR_TIME
 	do_gettimeofday(&end);
@@ -906,6 +899,7 @@ int sensor_imx355_cis_adjust_frame_duration(struct v4l2_subdev *subdev,
 int sensor_imx355_cis_set_frame_duration(struct v4l2_subdev *subdev, u32 frame_duration)
 {
 	int ret = 0;
+	int hold = 0;
 	struct is_cis *cis;
 	struct i2c_client *client;
 	cis_shared_data *cis_data;
@@ -949,6 +943,12 @@ int sensor_imx355_cis_set_frame_duration(struct v4l2_subdev *subdev, u32 frame_d
 		KERN_CONT "(line_length_pck%#x), frame_length_lines(%#x)\n",
 		cis->id, __func__, vt_pic_clk_freq_khz, frame_duration, line_length_pck, frame_length_lines);
 
+	hold = sensor_imx355_cis_group_param_hold_func(subdev, 0x01);
+	if (hold < 0) {
+		ret = hold;
+		goto p_err;
+	}
+
 	ret = is_sensor_write16(client, 0x0340, frame_length_lines);
 	if (ret < 0)
 		goto p_err;
@@ -963,6 +963,12 @@ int sensor_imx355_cis_set_frame_duration(struct v4l2_subdev *subdev, u32 frame_d
 #endif
 
 p_err:
+	if (hold > 0) {
+		hold = sensor_imx355_cis_group_param_hold_func(subdev, 0x00);
+		if (hold < 0)
+			ret = hold;
+	}
+
 	return ret;
 }
 
@@ -1077,6 +1083,7 @@ int sensor_imx355_cis_adjust_analog_gain(struct v4l2_subdev *subdev, u32 input_a
 int sensor_imx355_cis_set_analog_gain(struct v4l2_subdev *subdev, struct ae_param *again)
 {
 	int ret = 0;
+	int hold = 0;
 	struct is_cis *cis;
 	struct i2c_client *client;
 
@@ -1116,6 +1123,12 @@ int sensor_imx355_cis_set_analog_gain(struct v4l2_subdev *subdev, struct ae_para
 	dbg_sensor(1, "[MOD:D:%d] %s(vsync cnt = %d), input_again = %d us, analog_gain(%#x)\n",
 		cis->id, __func__, cis->cis_data->sen_vsync_count, again->val, analog_gain);
 
+	hold = sensor_imx355_cis_group_param_hold_func(subdev, 0x01);
+	if (hold < 0) {
+		ret = hold;
+		goto p_err;
+	}
+
 	ret = is_sensor_write16(client, 0x0204, analog_gain);
 	if (ret < 0)
 		goto p_err;
@@ -1126,12 +1139,19 @@ int sensor_imx355_cis_set_analog_gain(struct v4l2_subdev *subdev, struct ae_para
 #endif
 
 p_err:
+	if (hold > 0) {
+		hold = sensor_imx355_cis_group_param_hold_func(subdev, 0x00);
+		if (hold < 0)
+			ret = hold;
+	}
+
 	return ret;
 }
 
 int sensor_imx355_cis_get_analog_gain(struct v4l2_subdev *subdev, u32 *again)
 {
 	int ret = 0;
+	int hold = 0;
 	struct is_cis *cis;
 	struct i2c_client *client;
 
@@ -1156,6 +1176,12 @@ int sensor_imx355_cis_get_analog_gain(struct v4l2_subdev *subdev, u32 *again)
 		goto p_err;
 	}
 
+	hold = sensor_imx355_cis_group_param_hold_func(subdev, 0x01);
+	if (hold < 0) {
+		ret = hold;
+		goto p_err;
+	}
+
 	ret = is_sensor_read16(client, 0x0204, &analog_gain);
 	if (ret < 0)
 		goto p_err;
@@ -1171,6 +1197,12 @@ int sensor_imx355_cis_get_analog_gain(struct v4l2_subdev *subdev, u32 *again)
 #endif
 
 p_err:
+	if (hold > 0) {
+		hold = sensor_imx355_cis_group_param_hold_func(subdev, 0x00);
+		if (hold < 0)
+			ret = hold;
+	}
+
 	return ret;
 }
 
@@ -1291,6 +1323,7 @@ p_err:
 int sensor_imx355_cis_set_digital_gain(struct v4l2_subdev *subdev, struct ae_param *dgain)
 {
 	int ret = 0;
+	int hold = 0;
 	struct is_cis *cis;
 	struct i2c_client *client;
 	cis_shared_data *cis_data;
@@ -1345,6 +1378,12 @@ int sensor_imx355_cis_set_digital_gain(struct v4l2_subdev *subdev, struct ae_par
 	dbg_sensor(1, "[MOD:D:%d] %s(vsync cnt = %d), input_dgain = %d/%d us, long_gain(%#x), short_gain(%#x)\n",
 			cis->id, __func__, cis->cis_data->sen_vsync_count, dgain->long_val, dgain->short_val, long_gain, short_gain);
 
+	hold = sensor_imx355_cis_group_param_hold_func(subdev, 0x01);
+	if (hold < 0) {
+		ret = hold;
+		goto p_err;
+	}
+
 	dgains[0] = dgains[1] = dgains[2] = dgains[3] = long_gain;
 	/* Long digital gain */
 	ret = is_sensor_write16_array(client, 0x020E, dgains, 4);
@@ -1357,12 +1396,19 @@ int sensor_imx355_cis_set_digital_gain(struct v4l2_subdev *subdev, struct ae_par
 #endif
 
 p_err:
+	if (hold > 0) {
+		hold = sensor_imx355_cis_group_param_hold_func(subdev, 0x00);
+		if (hold < 0)
+			ret = hold;
+	}
+
 	return ret;
 }
 
 int sensor_imx355_cis_get_digital_gain(struct v4l2_subdev *subdev, u32 *dgain)
 {
 	int ret = 0;
+	int hold = 0;
 	struct is_cis *cis;
 	struct i2c_client *client;
 
@@ -1387,6 +1433,12 @@ int sensor_imx355_cis_get_digital_gain(struct v4l2_subdev *subdev, u32 *dgain)
 		goto p_err;
 	}
 
+	hold = sensor_imx355_cis_group_param_hold_func(subdev, 0x01);
+	if (hold < 0) {
+		ret = hold;
+		goto p_err;
+	}
+
 	ret = is_sensor_read16(client, 0x020E, &digital_gain);
 	if (ret < 0)
 		goto p_err;
@@ -1402,6 +1454,12 @@ int sensor_imx355_cis_get_digital_gain(struct v4l2_subdev *subdev, u32 *dgain)
 #endif
 
 p_err:
+	if (hold > 0) {
+		hold = sensor_imx355_cis_group_param_hold_func(subdev, 0x00);
+		if (hold < 0)
+			ret = hold;
+	}
+
 	return ret;
 }
 
@@ -1541,9 +1599,7 @@ p_err:
 static struct is_cis_ops cis_ops = {
 	.cis_init = sensor_imx355_cis_init,
 	.cis_log_status = sensor_imx355_cis_log_status,
-#if USE_GROUP_PARAM_HOLD
 	.cis_group_param_hold = sensor_imx355_cis_group_param_hold,
-#endif
 	.cis_set_global_setting = sensor_imx355_cis_set_global_setting,
 	.cis_mode_change = sensor_imx355_cis_mode_change,
 	.cis_stream_on = sensor_imx355_cis_stream_on,
@@ -1577,10 +1633,6 @@ static int cis_imx355_probe(struct i2c_client *client,
 	struct is_device_sensor_peri *sensor_peri;
 	char const *setfile;
 	struct device_node *dnode = client->dev.of_node;
-	int i;
-	int index;
-	const int *verify_sensor_mode = NULL;
-	int verify_sensor_mode_size = 0;
 
 	ret = sensor_cis_probe(client, id, &sensor_peri);
 	if (ret) {
@@ -1605,18 +1657,16 @@ static int cis_imx355_probe(struct i2c_client *client,
 		probe_info("%s setfile_A\n", __func__);
 		sensor_imx355_global = sensor_imx355_setfile_A_Global;
 		sensor_imx355_global_size = ARRAY_SIZE(sensor_imx355_setfile_A_Global);
+
 		sensor_imx355_setfiles = sensor_imx355_setfiles_A;
 		sensor_imx355_setfile_sizes = sensor_imx355_setfile_A_sizes;
 		sensor_imx355_pllinfos = sensor_imx355_pllinfos_A;
 		sensor_imx355_max_setfile_num = ARRAY_SIZE(sensor_imx355_setfiles_A);
-		cis->mipi_sensor_mode = sensor_imx355_setfile_A_mipi_sensor_mode;
-		cis->mipi_sensor_mode_size = ARRAY_SIZE(sensor_imx355_setfile_A_mipi_sensor_mode);
-		verify_sensor_mode = sensor_imx355_setfile_A_verify_sensor_mode;
-		verify_sensor_mode_size = ARRAY_SIZE(sensor_imx355_setfile_A_verify_sensor_mode);
 	} else if (strcmp(setfile, "setB") == 0) {
 		probe_info("%s setfile_B\n", __func__);
 		sensor_imx355_global = sensor_imx355_setfile_B_Global;
 		sensor_imx355_global_size = ARRAY_SIZE(sensor_imx355_setfile_B_Global);
+
 		sensor_imx355_setfiles = sensor_imx355_setfiles_B;
 		sensor_imx355_setfile_sizes = sensor_imx355_setfile_B_sizes;
 		sensor_imx355_pllinfos = sensor_imx355_pllinfos_B;
@@ -1625,31 +1675,11 @@ static int cis_imx355_probe(struct i2c_client *client,
 		err("%s setfile index out of bound, take default (setfile_A)", __func__);
 		sensor_imx355_global = sensor_imx355_setfile_A_Global;
 		sensor_imx355_global_size = ARRAY_SIZE(sensor_imx355_setfile_A_Global);
+
 		sensor_imx355_setfiles = sensor_imx355_setfiles_A;
 		sensor_imx355_setfile_sizes = sensor_imx355_setfile_A_sizes;
 		sensor_imx355_pllinfos = sensor_imx355_pllinfos_A;
 		sensor_imx355_max_setfile_num = ARRAY_SIZE(sensor_imx355_setfiles_A);
-		cis->mipi_sensor_mode = sensor_imx355_setfile_A_mipi_sensor_mode;
-		cis->mipi_sensor_mode_size = ARRAY_SIZE(sensor_imx355_setfile_A_mipi_sensor_mode);
-		verify_sensor_mode = sensor_imx355_setfile_A_verify_sensor_mode;
-		verify_sensor_mode_size = ARRAY_SIZE(sensor_imx355_setfile_A_verify_sensor_mode);
-	}
-
-	if (cis->vendor_use_adaptive_mipi) {
-		for (i = 0; i < verify_sensor_mode_size; i++) {
-			index = verify_sensor_mode[i];
-
-			if (index >= cis->mipi_sensor_mode_size || index < 0) {
-				panic("wrong mipi_sensor_mode index");
-				break;
-			}
-
-			if (is_vendor_verify_mipi_channel(cis->mipi_sensor_mode[index].mipi_channel,
-							cis->mipi_sensor_mode[index].mipi_channel_size)) {
-				panic("wrong mipi channel");
-				break;
-			}
-		}
 	}
 
 	probe_info("%s done\n", __func__);

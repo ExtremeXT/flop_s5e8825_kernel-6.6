@@ -569,11 +569,8 @@ int dns_hw_s_fro(void __iomem *base, u32 set_id, u32 num_buffers)
 
 	if (prev_fro_en != fro_en) {
 		info_hw("[DNS] FRO: %d -> %d\n", prev_fro_en, fro_en);
-		/* fro core + Configuration register reset */
-		DNS_SET_R_DIRECT(base, DNS_R_FRO_SW_RESET, 3);
-
-		DNS_SET_R_DIRECT(base, DNS_R_FRO_INT0_CLEAR, (1 << INTR1_DNS_MAX) - 1);
-		DNS_SET_R_DIRECT(base, DNS_R_FRO_INT1_CLEAR, (1 << INTR2_DNS_MAX) - 1);
+		/* fro core reset */
+		DNS_SET_R_DIRECT(base, DNS_R_FRO_SW_RESET, 1);
 	}
 
 	DNS_SET_R_DIRECT(base, DNS_R_FRO_FRAME_COUNT_TO_RUN_MINUS1_SHADOW, (num_buffers - 1));

@@ -25,7 +25,6 @@ struct exynos_sensor_pin {
 	char *name;
 	u32 act;
 	u32 voltage;
-	u32 voltage_max;
 
 	u32 shared_rsc_type;
 	spinlock_t *shared_rsc_slock;
@@ -87,6 +86,7 @@ struct is_module_regulator {
 	struct regulator *regulator;
 	char *name;
 	struct list_head list;
+	struct mutex regulator_lock;
 };
 
 struct exynos_platform_is_module {

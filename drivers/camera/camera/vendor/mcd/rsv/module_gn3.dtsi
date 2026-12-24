@@ -91,7 +91,7 @@
 				*	SENSOR_GN3_4080X2296_60FPS_R10 = 11,
 				*	SENSOR_GN3_4080X2296_60FPS_R12 = 12,
 				*	SENSOR_GN3_3328X1872_120FPS = 13,
-				*	SENSOR_GN3_2800X2100_60FPS = 14,
+				*	SENSOR_GN3_2800X2100_30FPS = 14,
 				*	SENSOR_GN3_2040X1532_120FPS = 15,
 				*	SENSOR_GN3_2040X1148_240FPS = 16,
 				*	SENSOR_GN3_2040X1148_480FPS = 17,
@@ -224,7 +224,7 @@
 						vc1 = </* in */ 1 HW_FORMAT_UNKNOWN 0 0		/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
 						vc2 = </* in */ 2 HW_FORMAT_RAW10_POTF 4080 574	/* out */ HW_FORMAT_RAW10_POTF VC_TAILPDAF 4080 574>;
 						vc3 = </* in */ 3 HW_FORMAT_UNKNOWN 0 0		/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
-						option { votf = <0>; };
+						option { votf = <0>; vvalid_time = <5996>; req_vvalid_time = <10000>; };
 					};
 
 					mode14 { /* SENSOR_GN3_4080X2296_60FPS_R12 EX_AEB */
@@ -254,8 +254,8 @@
 						option { votf = <0>; };
 					};
 
-					mode17 { /* SENSOR_GN3_2800X2100_60FPS */
-						common = <2800 2100 60 0 14 CSI_DATA_LANES_3 3046 CSI_MODE_VC_DT LRTE_ENABLE PD_MOD3>;
+					mode17 { /* SENSOR_GN3_2800X2100_30FPS */
+						common = <2800 2100 30 0 14 CSI_DATA_LANES_3 3046 CSI_MODE_VC_DT LRTE_ENABLE PD_MOD3>;
 						vc0 = </* in */ 0 HW_FORMAT_RAW10 2800 2100	/* out */ HW_FORMAT_RAW10 VC_NOTHING 2800 2100>;
 						vc1 = </* in */ 1 HW_FORMAT_UNKNOWN 0 0		/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
 						vc2 = </* in */ 2 HW_FORMAT_RAW10_POTF 2800 524	/* out */ HW_FORMAT_RAW10_POTF VC_TAILPDAF 2800 524>;
@@ -307,6 +307,24 @@
 						vc3 = </* in */ 3 HW_FORMAT_UNKNOWN 0 0		/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
 						option { votf = <0>; special_mode = <IS_SPECIAL_MODE_REMOSAIC>; };
 					};
+
+					mode23 { /* SENSOR_GN3_2040X1532_30FPS */
+						common = <2040 1532 30 0 18 CSI_DATA_LANES_3 2585 CSI_MODE_VC_DT LRTE_ENABLE PD_MOD3>;
+						vc0 = </* in */ 0 HW_FORMAT_RAW10 2040 1532	/* out */ HW_FORMAT_RAW10 VC_NOTHING 2040 1532>;
+						vc1 = </* in */ 1 HW_FORMAT_UNKNOWN 0 0		/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
+						vc2 = </* in */ 2 HW_FORMAT_RAW10_POTF 2032 382	/* out */ HW_FORMAT_RAW10_POTF VC_TAILPDAF 2032 382>;
+						vc3 = </* in */ 3 HW_FORMAT_UNKNOWN 0 0		/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
+						option { votf = <0>; };
+					};
+
+					mode24 { /* SENSOR_GN3_2040X1148_30FPS */
+						common = <2040 1148 30 0 19 CSI_DATA_LANES_3 2585 CSI_MODE_VC_DT LRTE_ENABLE PD_MOD3>;
+						vc0 = </* in */ 0 HW_FORMAT_RAW10 2040 1148	/* out */ HW_FORMAT_RAW10 VC_NOTHING 2040 1148>;
+						vc1 = </* in */ 1 HW_FORMAT_UNKNOWN 0 0		/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
+						vc2 = </* in */ 2 HW_FORMAT_RAW10_POTF 2032 286	/* out */ HW_FORMAT_RAW10_POTF VC_TAILPDAF 2032 286>;
+						vc3 = </* in */ 3 HW_FORMAT_UNKNOWN 0 0		/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
+						option { votf = <0>; };
+					};
 				};
 
 				power_seq {
@@ -325,7 +343,7 @@
 						35 { pname = "VDDIO_1.8V_SUB"; pin = <PIN_REGULATOR 1 0>; share = <SRT_ACQUIRE SHARED_PIN1 1>; };
 						40 { pname = "VDDPHY_0.92V_CAM"; pin = <PIN_REGULATOR 1 0>; };
 						50 { pname = "VDDD_0.92V_CAM"; pin = <PIN_REGULATOR 1 1>; };
-						60 { pname = "VDDAF_3.2V_CAM"; pin = <PIN_REGULATOR 1 1>; share = <SRT_ACQUIRE SHARED_PIN4 1>; };
+						60 { pname = "VDDAF_3.2V_CAM"; pin = <PIN_REGULATOR 1 1>; share = <SRT_ACQUIRE SHARED_PIN4 1>; actuator_i2c_delay = <10000>; };
 						65 { pname = "VDDAF_2.8V_SUB"; pin = <PIN_REGULATOR 1 0>; share = <SRT_ACQUIRE SHARED_PIN5 1>; };
 						70 { pname = "VDDD_3.2V_OIS"; pin = <PIN_REGULATOR 1 100>; share = <SRT_ACQUIRE SHARED_PIN6 1>; };
 						80 { pname = "VDDOIS_2.8V_SUB"; pin = <PIN_REGULATOR 1 0>; share = <SRT_ACQUIRE SHARED_PIN3 1>; };
@@ -349,7 +367,7 @@
 						35 { pname = "VDDIO_1.8V_SUB"; pin = <PIN_REGULATOR 1 0>; share = <SRT_ACQUIRE SHARED_PIN1 1>; };
 						40 { pname = "VDDPHY_0.92V_CAM"; pin = <PIN_REGULATOR 1 0>; };
 						50 { pname = "VDDD_0.92V_CAM"; pin = <PIN_REGULATOR 1 1>; };
-						60 { pname = "VDDAF_3.2V_CAM"; pin = <PIN_REGULATOR 1 1>; share = <SRT_ACQUIRE SHARED_PIN4 1>; };
+						60 { pname = "VDDAF_3.2V_CAM"; pin = <PIN_REGULATOR 1 1>; share = <SRT_ACQUIRE SHARED_PIN4 1>; actuator_i2c_delay = <10000>; };
 						65 { pname = "VDDAF_2.8V_SUB"; pin = <PIN_REGULATOR 1 0>; share = <SRT_ACQUIRE SHARED_PIN5 1>; };
 						70 { pname = "VDDD_3.2V_OIS"; pin = <PIN_REGULATOR 1 100>; share = <SRT_ACQUIRE SHARED_PIN6 1>; };
 						80 { pname = "VDDOIS_2.8V_SUB"; pin = <PIN_REGULATOR 1 0>; share = <SRT_ACQUIRE SHARED_PIN3 1>; };
@@ -424,7 +442,7 @@
 						30 { pname = "pin"; pin = <PIN_FUNCTION 1 0>; };
 						40 { pname = "pin"; pin = <PIN_FUNCTION 0 0>; };
 						50 { pname = "(retention) sen_rst low"; pin = <PIN_OUTPUT 0 10>; gpio = <&gpc0 0 0x1>; };
-						60 { pname = "VDDAF_3.2V_CAM"; pin = <PIN_REGULATOR 0 10>; };
+						60 { pname = "VDDAF_3.2V_CAM"; pin = <PIN_REGULATOR 0 10>; share = <SRT_RELEASE SHARED_PIN4 0>; };
 						65 { pname = "VDDAF_2.8V_SUB"; pin = <PIN_REGULATOR 0 10>; share = <SRT_RELEASE SHARED_PIN5 0>; };
 						70 { pname = "VDDPHY_0.92V_CAM"; pin = <PIN_REGULATOR 0 0>; };
 						80 { pname = "VDDD_0.92V_CAM"; pin = <PIN_REGULATOR 0 10>; };

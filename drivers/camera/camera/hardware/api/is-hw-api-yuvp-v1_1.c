@@ -13,7 +13,7 @@
 
 
 #include <linux/delay.h>
-#include <soc/samsung/exynos/exynos-soc.h>
+#include <linux/soc/samsung/exynos-soc.h>
 #include "is-hw-api-yuvp-v1_1.h"
 #include "is-hw-common-dma.h"
 #include "is-hw.h"
@@ -136,7 +136,7 @@ int yuvp_hw_wait_idle(void __iomem *base)
 
 	int_all = YUVP_GET_R(base, YUVP_R_INT_REQ_INT0);
 
-	info_hw("[YUVP] idle status after disable (idle:%d, int1:0x%X)\n",
+	info_hw("[YUVP] idle status after disable (total:%d, curr:%d, idle:%d, int1:0x%X)\n",
 			idle, int_all);
 
 	return ret;

@@ -1854,7 +1854,7 @@ int pdp_hw_wait_idle(void __iomem *base, unsigned long state, u32 frame_time)
 
 		try_cnt++;
 		if (try_cnt >= max_try_cnt) {
-			err_hw("[PDP] timeout waiting idle - disable fail, state=%lx, frame_time=%d", state, frame_time);
+			err_hw("[PDP] timeout waiting idle - disable fail, state=%x, frame_time=%d", state, frame_time);
 			pdp_hw_dump(base);
 			ret = -ETIME;
 			break;

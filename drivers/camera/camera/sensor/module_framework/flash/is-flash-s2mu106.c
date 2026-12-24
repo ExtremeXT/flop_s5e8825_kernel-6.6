@@ -17,16 +17,13 @@
 #include <linux/of_gpio.h>
 
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 
 #include "is-device-sensor.h"
 #include "is-device-sensor-peri.h"
 #include "is-core.h"
 
 #include <linux/leds-s2mu106.h>
-#include <linux/muic/muic.h>
-
-extern int muic_afc_get_voltage(void);
 
 #define CAPTURE_MAX_TOTAL_CURRENT	(1500)
 #define TORCH_MAX_TOTAL_CURRENT		(150)
@@ -200,7 +197,7 @@ static int flash_s2mu106_control(struct v4l2_subdev *subdev, enum flash_mode mod
 			}
 			break;
 		case CAM2_FLASH_MODE_SINGLE:
-			ret = s2mu106_fled_set_curr(flash->led_ch[i], CAM_FLASH_MODE_SINGLE);
+			ret = s2mu106_fled_set_curr(flash->led_ch[i], CAM_FLASH_MODE_SINGLE, adj_current);
 			if (ret < 0) {
 				err("capture flash set current fail(led_ch:%d)", flash->led_ch[i]);
 				ret = -EINVAL;
@@ -213,7 +210,7 @@ static int flash_s2mu106_control(struct v4l2_subdev *subdev, enum flash_mode mod
 			}
 			break;
 		case CAM2_FLASH_MODE_TORCH:
-			ret = s2mu106_fled_set_curr(flash->led_ch[i], CAM_FLASH_MODE_TORCH);
+			ret = s2mu106_fled_set_curr(flash->led_ch[i], CAM_FLASH_MODE_TORCH, adj_current);
 			if (ret < 0) {
 				err("torch flash set current fail(led_ch:%d)", flash->led_ch[i]);
 				ret = -EINVAL;
@@ -311,36 +308,6 @@ p_err:
 	return ret;
 }
 
-int flash_s2mu106_g_ctrl(struct v4l2_subdev *subdev, struct v4l2_control *ctrl)
-{
-	int ret = 0;
-	struct is_flash *flash = NULL;
-	int voltage;
-
-	FIMC_BUG(!subdev);
-
-	flash = (struct is_flash *)v4l2_get_subdevdata(subdev);
-	FIMC_BUG(!flash);
-
-	switch (ctrl->id) {
-	case V4L2_CID_FLASH_GET_DELAYED_PREFLASH_TIME:
-		voltage = muic_afc_get_voltage();
-		if (voltage == 9) {
-			ctrl->value = 200; /* ms */
-		} else {
-			ctrl->value = 0;
-		}
-		break;
-	default:
-		err("err!!! Unknown CID(%#x)", ctrl->id);
-		ret = -EINVAL;
-		goto p_err;
-	}
-
-p_err:
-	return ret;
-}
-
 long flash_s2mu106_ioctl(struct v4l2_subdev *subdev, unsigned int cmd, void *arg)
 {
 	int ret = 0;
@@ -356,11 +323,6 @@ long flash_s2mu106_ioctl(struct v4l2_subdev *subdev, unsigned int cmd, void *arg
 		}
 		break;
 	case SENSOR_IOCTL_FLS_G_CTRL:
-		ret = flash_s2mu106_g_ctrl(subdev, ctrl);
-		if (ret) {
-			err("err!!! flash_gpio_g_ctrl failed(%d)", ret);
-			goto p_err;
-		}
 		break;
 	default:
 		err("err!!! Unknown command(%#x)", cmd);
@@ -387,15 +349,19 @@ static int flash_s2mu106_probe(struct device *dev, struct i2c_client *client)
 	struct v4l2_subdev *subdev_flash;
 	struct is_device_sensor *device;
 	struct is_flash *flash;
-	const u32 *sensor_id_spec;
-	u32 sensor_id_len;
-	u32 sensor_id[IS_SENSOR_COUNT];
+	u32 sensor_id = 0;
 	struct device_node *dnode;
-	int i, elements, led_ch_num;
+	int i, elements;
 
 	FIMC_BUG(!dev);
 
 	dnode = dev->of_node;
+
+	ret = of_property_read_u32(dnode, "id", &sensor_id);
+	if (ret) {
+		err("id read is fail(%d)", ret);
+		goto p_err;
+	}
 
 	core = is_get_is_core();
 	if (!core) {
@@ -404,91 +370,60 @@ static int flash_s2mu106_probe(struct device *dev, struct i2c_client *client)
 		goto p_err;
 	}
 
-	sensor_id_spec = of_get_property(dnode, "id", &sensor_id_len);
-	if (!sensor_id_spec) {
-		err("sensor_id num read is fail(%d)", ret);
-		goto p_err;
-	}
+	device = &core->sensor[sensor_id];
 
-	sensor_id_len /= (unsigned int)sizeof(*sensor_id_spec);
-
-	ret = of_property_read_u32_array(dnode, "id", sensor_id, sensor_id_len);
-	if (ret) {
-		err("sensor_id read is fail(%d)", ret);
-		goto p_err;
-	}
-
-	for (i = 0; i < sensor_id_len; i++) {
-		device = &core->sensor[sensor_id[i]];
-		if (!device) {
-			err("sensor device is NULL");
-			ret = -EPROBE_DEFER;
-			goto p_err;
-		}
-	}
-
-	flash = kzalloc(sizeof(struct is_flash) * sensor_id_len, GFP_KERNEL);
+	flash = pablo_zalloc(sizeof(struct is_flash), GFP_KERNEL);
 	if (!flash) {
 		err("flash is NULL");
 		ret = -ENOMEM;
 		goto p_err;
 	}
 
-	subdev_flash = kzalloc(sizeof(struct v4l2_subdev) * sensor_id_len, GFP_KERNEL);
+	subdev_flash = pablo_zalloc(sizeof(struct v4l2_subdev), GFP_KERNEL);
 	if (!subdev_flash) {
 		err("subdev_flash is NULL");
 		ret = -ENOMEM;
-		kfree(flash);
+		pablo_free(flash);
 		goto p_err;
 	}
 
+	flash->id = FLADRV_NAME_S2MU106;
+	flash->subdev = subdev_flash;
+	flash->client = client;
 
-	for (i = 0; i < sensor_id_len; i++) {
-		probe_info("%s sensor_id %d\n", __func__, sensor_id[i]);
-		flash[i].id = FLADRV_NAME_S2MU106;
-		flash[i].subdev = &subdev_flash[i];
-		flash[i].client = client;
+	flash->flash_data.mode = CAM2_FLASH_MODE_OFF;
+	flash->flash_data.intensity = 100; /* TODO: Need to figure out min/max range */
+	flash->flash_data.firing_time_us = 1 * 1000 * 1000; /* Max firing time is 1sec */
 
-		flash[i].flash_data.mode = CAM2_FLASH_MODE_OFF;
-		flash[i].flash_data.intensity = 100; /* TODO: Need to figure out min/max range */
-		flash[i].flash_data.firing_time_us = 1 * 1000 * 1000; /* Max firing time is 1sec */
+	/* get flash_led ch by dt */
+	for (i = 0; i < FLASH_LED_CH_MAX; i++)
+		flash->led_ch[i] = -1;
 
-		/* get flash_led ch by dt */
-		for (led_ch_num = 0; led_ch_num < FLASH_LED_CH_MAX; led_ch_num++)
-			flash[i].led_ch[led_ch_num] = -1;
-
-		elements = of_property_count_u32_elems(dnode, "led_ch");
-		if (elements < 0 || elements > FLASH_LED_CH_MAX) {
-			warn("flash led elements is too much or wrong(%d), set to max(%d)\n",
-				elements, FLASH_LED_CH_MAX);
-			elements = FLASH_LED_CH_MAX;
-		}
-
-		if (elements) {
-			if (of_property_read_u32_array(dnode, "led_ch", flash[i].led_ch, elements)) {
-				err("cannot get flash led_ch, set only ch1\n");
-				flash[i].led_ch[0] = 1;
-			}
-		} else {
-			probe_info("set flash_ch as default(only ch1)\n");
-			flash[i].led_ch[0] = 1;
-		}
-
-		device = &core->sensor[sensor_id[i]];
-		device->subdev_flash = &subdev_flash[i];
-		device->flash = &flash[i];
-
-		if (client)
-			v4l2_i2c_subdev_init(&subdev_flash[i], client, &subdev_ops);
-		else
-			v4l2_subdev_init(&subdev_flash[i], &subdev_ops);
-
-		v4l2_set_subdevdata(&subdev_flash[i], &flash[i]);
-		v4l2_set_subdev_hostdata(&subdev_flash[i], device);
-		snprintf(subdev_flash[i].name, V4L2_SUBDEV_NAME_SIZE, "flash-subdev.%d", flash[i].id);
-
-		probe_info("%s done\n", __func__);
+	elements = of_property_count_u32_elems(dnode, "led_ch");
+	if (elements < 0 || elements > FLASH_LED_CH_MAX) {
+		warn("flash led elements is too much or wrong(%d), set to max(%d)\n",
+			elements, FLASH_LED_CH_MAX);
+		elements = FLASH_LED_CH_MAX;
 	}
+
+	if (elements) {
+		if (of_property_read_u32_array(dnode, "led_ch", flash->led_ch, elements)) {
+			err("cannot get flash led_ch, set only ch1\n");
+			flash->led_ch[0] = 1;
+		}
+	} else {
+		probe_info("set flash_ch as default(only ch1)\n");
+		flash->led_ch[0] = 1;
+	}
+
+	device->subdev_flash = subdev_flash;
+	device->flash = flash;
+
+	v4l2_subdev_init(subdev_flash, &subdev_ops);
+
+	v4l2_set_subdevdata(subdev_flash, flash);
+	v4l2_set_subdev_hostdata(subdev_flash, device);
+	snprintf(subdev_flash->name, V4L2_SUBDEV_NAME_SIZE, "flash-subdev.%d", flash->id);
 
 p_err:
 	return ret;

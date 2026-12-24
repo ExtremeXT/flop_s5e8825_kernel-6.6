@@ -24,7 +24,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/scatterlist.h>
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 #include <linux/v4l2-mediabus.h>
 #include <linux/bug.h>
 
@@ -665,6 +665,41 @@ void is_group_subdev_cancel(struct is_group *group,
 	}
 }
 
+int is_group_immediately_standby_done(struct is_groupmgr *groupmgr,
+               struct is_group *group){
+	int ret = 0;
+	int frame_count = 0;
+	int i = 0;
+	unsigned long flags;
+	struct is_framemgr *framemgr;
+	struct is_group *head;
+	struct is_video_ctx *ldr_vctx;
+	struct is_frame *frame;
+
+	FIMC_BUG(!groupmgr);
+	FIMC_BUG(!group);
+
+	head = group->head;
+	framemgr = GET_HEAD_GROUP_FRAMEMGR(group, 0);
+	ldr_vctx = group->head->leader.vctx;
+	framemgr_e_barrier_irqs(framemgr, 0, flags);
+	frame_count = framemgr->queued_count[FS_COMPLETE];
+	framemgr_x_barrier_irqr(framemgr, 0, flags);
+	for (i = 0; i < frame_count; i++) {
+		framemgr_e_barrier_irqs(framemgr, 0, flags);
+		frame = peek_frame(framemgr, FS_COMPLETE);
+		if (frame->fcount == 0) {
+			mrinfo("%s: frame index(%d)\n", group, frame, __func__, frame->index);
+			CALL_VOPS(ldr_vctx, done, frame->index, VB2_BUF_STATE_ERROR);
+		}
+		clear_bit(group->leader.id, &frame->out_flag);
+		trans_frame(framemgr, frame, FS_FREE);
+		framemgr_x_barrier_irqr(framemgr, 0, flags);
+	}
+	return ret;
+
+}
+
 static void is_group_cancel(struct is_group *group,
 	struct is_frame *ldr_frame)
 {
@@ -673,6 +708,7 @@ static void is_group_cancel(struct is_group *group,
 	struct is_video_ctx *ldr_vctx;
 	struct is_framemgr *ldr_framemgr;
 	struct is_frame *prev_frame, *next_frame;
+	int setfile;
 
 	FIMC_BUG_VOID(!group);
 	FIMC_BUG_VOID(!ldr_frame);
@@ -713,6 +749,7 @@ p_retry:
 	}
 
 	prev_frame = peek_frame(ldr_framemgr, FS_PROCESS);
+	setfile = group->device->setfile & IS_SETFILE_MASK;
 	if (wait_count && prev_frame && prev_frame->bak_flag != prev_frame->out_flag) {
 		mginfo("prev frame(F%d) is on process(%lX %lX), waiting...\n", group, group,
 			prev_frame->fcount, prev_frame->bak_flag, prev_frame->out_flag);
@@ -720,8 +757,16 @@ p_retry:
 		usleep_range(1000, 1000);
 		wait_count--;
 		goto p_retry;
+	} else if(CHK_PIP_SAT_SCN(setfile) && prev_frame && prev_frame->bak_flag == prev_frame->out_flag) {
+		trans_frame(ldr_framemgr, ldr_frame, FS_COMPLETE);
+		mgrinfo("[ERR] CANCEL(i%d)(R%d, P%d, C%d) only for standby\n", group, group, ldr_frame,
+		ldr_frame->index,
+		ldr_framemgr->queued_count[FS_REQUEST],
+		ldr_framemgr->queued_count[FS_PROCESS],
+		ldr_framemgr->queued_count[FS_COMPLETE]);
+		is_group_unlock(group, flags, IS_DEVICE_MAX, true);
+		return;
 	}
-
 	if (ldr_frame->state == FS_COMPLETE || ldr_frame->state == FS_FREE) {
 		mgrwarn("Can't cancel this frame because state(%s) is invalid, skip buffer done",
 			group, group, ldr_frame,
@@ -1189,14 +1234,14 @@ static int is_group_path_dmsg(struct is_device_ischain *device,
 	u32 *_path = path->group;
 
 	if (test_bit(IS_ISCHAIN_REPROCESSING, &device->state)) {
-		is_dmsg_init();
-		is_dmsg_concate("STM(R) PH:");
+		is_dmsg_init(device->instance);
+		is_dmsg_concate(device->instance, "STM(R) PH:");
 	} else if (test_bit(IS_GROUP_USE_MULTI_CH, &leader_group->state)) {
-		is_dmsg_concate("STM(N:2) PH:");
+		is_dmsg_concate(device->instance, "STM(N:2) PH:");
 		_path = path->group_2nd;
 	} else {
-		is_dmsg_init();
-		is_dmsg_concate("STM(N) PH:");
+		is_dmsg_init(device->instance);
+		is_dmsg_concate(device->instance, "STM(N) PH:");
 	}
 
 	/*
@@ -1212,13 +1257,13 @@ static int is_group_path_dmsg(struct is_device_ischain *device,
 	 */
 	if (test_bit(IS_GROUP_OTF_INPUT, &leader_group->state)) {
 		if (test_bit(IS_GROUP_VOTF_INPUT, &leader_group->state))
-			is_dmsg_concate(" %02d *> ", leader_group->source_vid);
+			is_dmsg_concate(device->instance, " %02d *> ", leader_group->source_vid);
 		else if (test_bit(IS_GROUP_USE_MULTI_CH, &leader_group->state))
-			is_dmsg_concate(" %02d ^> ", leader_group->source_vid);
+			is_dmsg_concate(device->instance, " %02d ^> ", leader_group->source_vid);
 		else
-			is_dmsg_concate(" %02d -> ", leader_group->source_vid);
+			is_dmsg_concate(device->instance, " %02d -> ", leader_group->source_vid);
 	} else {
-		is_dmsg_concate(" %02d => ", leader_group->source_vid);
+		is_dmsg_concate(device->instance, " %02d => ", leader_group->source_vid);
 	}
 
 	group = leader_group;
@@ -1234,7 +1279,7 @@ static int is_group_path_dmsg(struct is_device_ischain *device,
 			_path[group->slot] = group->logical_id;
 		}
 
-		is_dmsg_concate("GP%s ( ", group_id_name[group->id]);
+		is_dmsg_concate(device->instance, "GP%s ( ", group_id_name[group->id]);
 		list_for_each_entry(subdev, &group->subdev_list, list) {
 			vctx = subdev->vctx;
 			if (!vctx)
@@ -1248,17 +1293,17 @@ static int is_group_path_dmsg(struct is_device_ischain *device,
 
 			/* connection check */
 			if (video->id == source_vid) {
-				is_dmsg_concate("*%02d ", video->id);
+				is_dmsg_concate(device->instance, "*%02d ", video->id);
 				group->junction = subdev;
 				_path[group->slot] = group->logical_id;
 				if (next)
 					_path[next->slot] = next->logical_id;
 			} else {
-				is_dmsg_concate("%02d ", video->id);
+				is_dmsg_concate(device->instance, "%02d ", video->id);
 			}
 
 		}
-		is_dmsg_concate(")");
+		is_dmsg_concate(device->instance, ")");
 
 		if (next && !group->junction) {
 			mgerr("junction subdev can NOT be found", device, group);
@@ -1280,21 +1325,47 @@ static int is_group_path_dmsg(struct is_device_ischain *device,
 
 				if (test_bit(IS_GROUP_VOTF_INPUT, &next->state)) {
 					set_bit(IS_GROUP_VOTF_OUTPUT, &group->state);
-					is_dmsg_concate(" *> ");
+					is_dmsg_concate(device->instance, " *> ");
 				} else {
-					is_dmsg_concate(" -> ");
+					is_dmsg_concate(device->instance, " -> ");
 				}
 			} else {
-				is_dmsg_concate(" => ");
+				is_dmsg_concate(device->instance, " => ");
 			}
 		}
 
 		group = next;
 	}
-	is_dmsg_concate("\n");
+	is_dmsg_concate(device->instance, "\n");
 
 	return 0;
 }
+
+static void is_group_set_group_ops(struct is_group *leader_group, struct is_hardware *hw)
+{
+	struct is_group *pos, *g_ldr, *head;
+	u32 instance = leader_group->instance;
+
+	g_ldr = leader_group;
+
+
+	while (g_ldr) {
+		for_each_group_child(pos, g_ldr) {
+			head = pos->head;
+			if (head == pos) {
+				if (test_bit(IS_GROUP_OTF_INPUT, &head->state))
+					head->hw_grp_ops = is_hw_get_otf_group_ops();
+				else
+					head->hw_grp_ops = is_hw_get_m2m_group_ops();
+			}
+		}
+		g_ldr = g_ldr->next;
+	}
+
+	mginfo("%s: hw_map[0x%X]\n", leader_group, leader_group, __func__, hw->hw_map[instance]);
+}
+
+
 
 int is_groupmgr_init(struct is_groupmgr *groupmgr,
 	struct is_device_ischain *device)
@@ -1472,13 +1543,16 @@ int is_groupmgr_init(struct is_groupmgr *groupmgr,
 		else
 			sibling = next;
 
+
 		group = next;
 		next = group->next;
 	}
 
+	is_group_set_group_ops(leader_group, device->hardware);
+
 p_err:
 	minfo(" =STM CFG===============\n", device);
-	minfo(" %s", device, is_dmsg_print());
+	minfo(" %s", device, is_dmsg_print(device->instance));
 	minfo(" DEVICE GRAPH :", device);
 	for (slot = 0; slot < GROUP_SLOT_MAX; ++slot)
 		printk(KERN_CONT " %d(%s),",
@@ -1819,6 +1893,9 @@ int is_group_open(struct is_groupmgr *groupmgr,
 	group->pcount = 0;
 	group->aeflashMode = 0; /* Flash Mode Control */
 	group->remainIntentCount = 0;
+	group->remainCaptureIntentCount = 0;
+	group->remainRemosaicCropIntentCount = 0;
+
 	atomic_set(&group->scount, 0);
 	atomic_set(&group->rcount, 0);
 	atomic_set(&group->backup_fcount, 0);
@@ -2349,8 +2426,7 @@ int is_group_start(struct is_groupmgr *groupmgr,
 			}
 
 			if (!width || !height) {
-				if (core &&
-				    (core->vender.isp_max_width || core->vender.isp_max_height)) {
+				if (core->vender.isp_max_width || core->vender.isp_max_height) {
 					width = core->vender.isp_max_width;
 					height = core->vender.isp_max_height;
 				}
@@ -2423,7 +2499,7 @@ void wait_subdev_flush_work(struct is_device_ischain *device,
 	case ENTRY_BYRP:
 	case ENTRY_RGBP:
 	case ENTRY_MCFP:
-		mginfo("flush SHOT_DONE wq, subdev[%d]", device, group, entry);
+		mginfo("flush SHOT_DONE wq, subdev[%d]\n", device, group, entry);
 		break;
 	default:
 		return;
@@ -2468,7 +2544,7 @@ int is_group_stop(struct is_groupmgr *groupmgr,
 
 	if (!test_bit(IS_GROUP_START, &group->state) &&
 	    !test_bit(IS_GROUP_START, &head->state)) {
-		mgwarn("already group stop", group, group);
+		info("[%d][%s][%s]already group stop\n", group->instance, group_id_name[group->id], __func__);
 		return -EPERM;
 	}
 
@@ -2880,11 +2956,6 @@ int pablo_group_buffer_init(struct is_groupmgr *grpmgr, struct is_group *ig, u32
 	struct is_framemgr *framemgr = GET_HEAD_GROUP_FRAMEMGR(ig, 0);
 	struct is_frame *frame;
 
-	if (!framemgr) {
-		mgerr("framemgr is NULL", idi, ig);
-		return -EINVAL;
-	}
-
 	if (index >= framemgr->num_frames) {
 		mgerr("out of range (%d >= %d)", idi, ig, index, framemgr->num_frames);
 		return -EINVAL;
@@ -2895,22 +2966,10 @@ int pablo_group_buffer_init(struct is_groupmgr *grpmgr, struct is_group *ig, u32
 	frame = &framemgr->frames[index];
 	frame->groupmgr = grpmgr;
 	frame->group = ig;
-	memset(&frame->prfi, 0x0, sizeof(struct pablo_rta_frame_info));
-	frame->prfi.magic = 0x5F4D5246;
 
 	framemgr_x_barrier_irqr(framemgr, FMGR_IDX_23, flags);
 
 	return 0;
-}
-
-int pablo_group_update_prfi(struct is_group *group, struct is_frame *frame)
-{
-       struct is_group *pos;
-
-       for_each_group_child(pos, group)
-               CALL_SOPS(&pos->leader, get, group->device, frame, PSGT_RTA_FRAME_INFO, NULL);
-
-       return 0;
 }
 
 int is_group_buffer_queue(struct is_groupmgr *groupmgr,
@@ -3054,9 +3113,7 @@ trigger_multi_grp_shot:
 
 	is_group_update_stripe(group, frame, resourcemgr);
 
-	pablo_group_update_prfi(group, frame);
-
-	is_group_start_trigger(groupmgr, group, frame);
+		is_group_start_trigger(groupmgr, group, frame);
 
 	if (cur_shot_idx++ < (frame->num_shots - 1))
 		goto trigger_multi_grp_shot;
@@ -3413,7 +3470,8 @@ static bool is_group_throttling_tick_check(struct is_device_ischain *device,
 
 	if (!resourcemgr->limited_fps) {
 		/* throttling release event */
-		mgrinfo("throttling restore scenario(%d)-[%s]\n", device, group, frame,
+		mgrinfo("tbl[%d] throttling restore scenario(%d)-[%s]\n", device, group, frame,
+			resourcemgr->dvfs_ctrl.dvfs_table_idx,
 			static_ctrl->cur_scenario_id,
 			static_ctrl->scenario_nm);
 		return true;
@@ -3429,7 +3487,8 @@ static bool is_group_throttling_tick_check(struct is_device_ischain *device,
 		if (!group->thrott_tick) {
 			set_bit(IS_DVFS_TICK_THROTT, &resourcemgr->dvfs_ctrl.state);
 			ret = true;
-			mgrinfo("throttling scenario(%d)-[%s]\n", device, group, frame,
+			mgrinfo("tbl[%d] throttling scenario(%d)-[%s]\n", device, group, frame,
+				resourcemgr->dvfs_ctrl.dvfs_table_idx,
 				static_ctrl->cur_scenario_id,
 				static_ctrl->scenario_nm);
 		}
@@ -3450,27 +3509,32 @@ static void is_group_update_dvfs(struct is_device_ischain *device,
 	struct is_sysfs_debug *sysfs_debug;
 
 	mutex_lock(&resourcemgr->dvfs_ctrl.lock);
+	is_dual_mode_update(device, group, frame);
 	sysfs_debug = is_get_sysfs_debug();
 
 	if ((!is_pm_qos_request_active(&device->user_qos)) && (sysfs_debug->en_dvfs)) {
 		int scenario_id;
 
 		/* try to find dynamic scenario to apply */
+		is_dual_dvfs_update(device, group, frame);
+
 		scenario_id = is_dvfs_sel_dynamic(device, group, frame);
 		if (scenario_id > 0) {
 			struct is_dvfs_scenario_ctrl *dynamic_ctrl = resourcemgr->dvfs_ctrl.dynamic_ctrl;
-			mgrinfo("dynamic scenario(%d)-[%s]\n", device, group, frame,
+			mgrinfo("tbl[%d] dynamic scenario(%d)-[%s]\n", device, group, frame,
+				resourcemgr->dvfs_ctrl.dvfs_table_idx,
 				scenario_id,
 				dynamic_ctrl->scenario_nm);
-			is_set_dvfs_m2m(device, scenario_id);
+			is_set_dvfs((struct is_core *)device->interface->core, device, scenario_id);
 		}
 
 		if ((scenario_id < 0) && (resourcemgr->dvfs_ctrl.dynamic_ctrl->cur_frame_tick == 0)) {
 			struct is_dvfs_scenario_ctrl *static_ctrl = resourcemgr->dvfs_ctrl.static_ctrl;
-			mgrinfo("restore scenario(%d)-[%s]\n", device, group, frame,
+			mgrinfo("tbl[%d] restore scenario(%d)-[%s]\n", device, group, frame,
+				resourcemgr->dvfs_ctrl.dvfs_table_idx,
 				static_ctrl->cur_scenario_id,
 				static_ctrl->scenario_nm);
-			is_set_dvfs_m2m(device, static_ctrl->cur_scenario_id);
+			is_set_dvfs((struct is_core *)device->interface->core, device, static_ctrl->cur_scenario_id);
 		}
 
 		if (test_bit(IS_DVFS_TMU_THROTT, &resourcemgr->dvfs_ctrl.state)) {
@@ -3478,7 +3542,8 @@ static void is_group_update_dvfs(struct is_device_ischain *device,
 				struct is_dvfs_scenario_ctrl *static_ctrl =
 					resourcemgr->dvfs_ctrl.static_ctrl;
 				clear_bit(IS_DVFS_TMU_THROTT, &resourcemgr->dvfs_ctrl.state);
-				is_set_dvfs_m2m(device, static_ctrl->cur_scenario_id);
+				is_set_dvfs((struct is_core *)device->interface->core,
+					device, static_ctrl->cur_scenario_id);
 			}
 		} else
 			group->thrott_tick = KEEP_FRAME_TICK_THROTT;
@@ -3615,9 +3680,6 @@ int is_group_shot(struct is_groupmgr *groupmgr,
 		 * for next shot without real frame start
 		 */
 		if (group->init_shots > atomic_read(&group->scount)) {
-			set_bit(IS_SENSOR_START, &device->sensor->state);
-			pablo_set_static_dvfs(device, "", IS_DVFS_SN_END, IS_DVFS_PATH_OTF);
-
 			frame->fcount = atomic_read(&group->sensor_fcount);
 			atomic_set(&group->backup_fcount, frame->fcount);
 			atomic_inc(&group->sensor_fcount);

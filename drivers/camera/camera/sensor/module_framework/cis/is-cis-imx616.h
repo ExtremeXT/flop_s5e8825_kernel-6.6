@@ -167,49 +167,60 @@
 #define NR_ROI_AREAS		(2)
 
 /*
- * Sensor Modes
- * - 2x2 BIN For Single Still Preview / Capture / Video
- *    [ 0 ] 2x2 Binning 3264x2448 30fps    : Single Still Preview (4:3)
- *    [ 1 ] 2x2 Binning 3264x1836 30fps    : Single Still Preview (16:9)
- *    [ 2 ] 2x2 Binning 3264x1836 60fps    : Single Video (16:9)
- *    [ 3 ] 2x2 Binning 3264x1836 120fps : Single Video (16:9)
- *    [ 4 ] 2x2 Binning 3264x1504 30fps    : Single Still Preview (19.5:9)
- *    [ 5 ] 2X2 Binning 3264x1472 30fps    : Single Still Preview (20:9)
- *    [ 6 ] 2x2 Binning 2448x2448 30fps    : Single Still Preview (1:1)
- *    [ 7 ] 2x2 Binning 2144x1200 120fps   : Single Video (16:9)
+ * [Mode Information]
  *
- * -.68 deg 2x2 BIN For Single Still Preview / Capture -
- *    [ 8 ] 2x2 Binning 2640x1980 30fps    : Single Still Preview (4:3)
- *    [ 9 ] 2x2 Binning 2640x1488 30fps    : Single Still Preview (16:9)
- *    [ 10 ] 2x2 Binning 2640x1216 30fps   : Single Still Preview (19.5:9)
- *    [ 11 ] 2x2 Binning 1968x1968 30fps : Single Still Preview (1:1)
+ * Reference File : IMX616-AAJH5_SAM-DPHY_26MHz_RegisterSetting_ver14.00-20.01_b1_191023.xlsx
  *
- * - 2x2 BIN H2V2 For FastAE
- *    [ 12 ] 2x2 Binning 1632x1224 120fps   : FAST AE (4:3)
+ * -. Global Setting -
  *
- * - FULL Remosaic For Single Still Remosaic Capture -
- *    [ 13 ] Full Remosaic 6528x4896 24fps   : Single Still Remosaic Capture (4:3)
+ * -. 2x2 BIN For Single Still Preview / Capture / Video -
+ *    [ 0 ] REG_H : 2x2 Binning 3264x2448 30fps    : Single Still Preview (4:3)     ,  MIPI lane: 4, MIPI data rate(Mbps/lane): 2054
+ *    [ 1 ] REG_I : 2x2 Binning 3264x1836 30fps    : Single Still Preview (16:9)    ,  MIPI lane: 4, MIPI data rate(Mbps/lane): 2054
+ *    [ 2 ] REG_T : 2x2 Binning 3264x1836 60fps    : Single Video (16:9)            ,  MIPI lane: 4, MIPI data rate(Mbps/lane): 2054
+ *    [ 3 ] REG_I_2 : 2x2 Binning 3264x1836 120fps : Single Video (16:9)            ,  MIPI lane: 4, MIPI data rate(Mbps/lane): 2054
+ *    [ 4 ] REG_J : 2x2 Binning 3264x1504 30fps    : Single Still Preview (19.5:9)  ,  MIPI lane: 4, MIPI data rate(Mbps/lane): 2054
+ *    [ 5 ] REG_Q : 2X2 Binning 3264x1472 30fps    : Single Still Preview (20:9)    ,  MIPI lane: 4, MIPI data rate(Mbps/lane): 2054
+ *    [ 6 ] REG_N : 2x2 Binning 2448x2448 30fps    : Single Still Preview (1:1)     ,  MIPI lane: 4, MIPI data rate(Mbps/lane): 2054
+ *    [ 7 ] REG_Y : 2x2 Binning 2144x1200 120fps   : Single Video (16:9)            ,  MIPI lane: 4, MIPI data rate(Mbps/lane): 2054
  *
- * - 68 deg FULL Remosaic For Single Still Remosaic Capture -
- *    [ 14 ] Full Remosaic 5264x3948 24fps    : Single Still Remosaic Capture (4:3)
+ * -. 68 deg 2x2 BIN For Single Still Preview / Capture -
+ *    [ 8 ] REG_K : 2x2 Binning 2640x1980 30fps    : Single Still Preview (4:3)     ,  MIPI lane: 4, MIPI data rate(Mbps/lane): 2054
+ *    [ 9 ] REG_L : 2x2 Binning 2640x1488 30fps    : Single Still Preview (16:9)    ,  MIPI lane: 4, MIPI data rate(Mbps/lane): 2054
+ *    [ 10 ] REG_M : 2x2 Binning 2640x1216 30fps   : Single Still Preview (19.5:9)  ,  MIPI lane: 4, MIPI data rate(Mbps/lane): 2054
+ *    [ 11 ] REG_O_2 : 2x2 Binning 1968x1968 30fps : Single Still Preview (1:1)     ,  MIPI lane: 4, MIPI data rate(Mbps/lane): 2054
  *
- * - QBC HDR
- *    [ 15 ] QBCHDR Seamless 3264x2448 24fps  : QBCHDR seamless (4:3)
- *    [ 16 ] QBCHDR Seamless 3264x1836 30fps  : QBCHDR seamless (16:9)
- *    [ 17 ] 2x2Bin Seamless 3264x1836 30fps  : 2X2Bin seamless (4:3)
- *    [ 18 ] 2x2Bin Seamless 3264x2448 24fps  : 2X2Bin seamless (16:9)
+ * -. 2x2 BIN H2V2 For FastAE
+ *    [ 12 ] REG_R_2 : 2x2 Binning 1632x1224 120fps   : FAST AE (4:3)               ,  MIPI lane: 4, MIPI data rate(Mbps/lane): 2054
+ *
+ * -. FULL Remosaic For Single Still Remosaic Capture -
+ *    [ 13 ] REG_F  : Full Remosaic 6528x4896 24fps   : Single Still Remosaic Capture (4:3) , MIPI lane: 4, MIPI data rate(Mbps/lane): 2218
+ *
+ * -. 68 deg FULL Remosaic For Single Still Remosaic Capture -
+ *    [ 14 ] REG_G : Full Remosaic 5264x3948 24fps    : Single Still Remosaic Capture (4:3) , MIPI lane: 4, MIPI data rate(Mbps/lane): 2218
+ *
+ * -. QBC HDR
+ *    [ 15 ] REG_S : QBCHDR Seamless 3264x2448 24fps  : QBCHDR seamless (4:3)        ,  MIPI lane: 4, MIPI data rate(Mbps/lane): 2218
+ *    [ 16 ] REG_W : QBCHDR Seamless 3264x1836 30fps  : QBCHDR seamless (16:9)       ,  MIPI lane: 4, MIPI data rate(Mbps/lane): 2218
+ *    [ 17 ] REG_X : 2x2Bin Seamless 3264x1836 30fps  : 2X2Bin seamless (4:3)        ,  MIPI lane: 4, MIPI data rate(Mbps/lane): 2218
+ *    [ 18 ] REG_Z : 2x2Bin Seamless 3264x2448 24fps  : 2X2Bin seamless (16:9)       ,  MIPI lane: 4, MIPI data rate(Mbps/lane): 2218
  *
  */
+
 
 enum sensor_imx616_mode_enum {
 	IMX616_MODE_2X2BIN_3264x2448_30FPS = 0,		/* 0 */
 	IMX616_MODE_2X2BIN_3264x1836_30FPS,
 	IMX616_MODE_2X2BIN_3264x1836_60FPS,
 	IMX616_MODE_2X2BIN_3264x1836_120FPS,
+	IMX616_MODE_2X2BIN_3264x1504_30FPS,
+	IMX616_MODE_2X2BIN_3264x1472_30FPS,
+	IMX616_MODE_2X2BIN_2448x2448_30FPS,
+	IMX616_MODE_2X2BIN_2144x1200_120FPS,
 
-	IMX616_MODE_2X2BIN_2880x1980_30FPS,
 	IMX616_MODE_2X2BIN_2640x1980_30FPS,
 	IMX616_MODE_2X2BIN_2640x1488_30FPS,
+	IMX616_MODE_2X2BIN_2640x1216_30FPS,
+	IMX616_MODE_2X2BIN_1968x1968_30FPS,
 
 	IMX616_MODE_H2V2_1632x1224_120FPS,
 	/* FULL Remosaic */

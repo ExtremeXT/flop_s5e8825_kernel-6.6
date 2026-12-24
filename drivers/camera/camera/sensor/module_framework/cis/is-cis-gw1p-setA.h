@@ -904,6 +904,7 @@ const u32 sensor_gw1_setfile_A_9248x6396_15fps_1586Msps[] = {
 	0x6000,	0x0085,	0x02,
 	0x6214,	0xF9F0,	0x02,
 	0x6218,	0xF9F0,	0x02,
+	0x0100,	0x0100,	0x02,
 };
 
 //R2
@@ -1471,6 +1472,7 @@ const u32 sensor_gw1_setfile_A_4624x3468_30fps_1586Msps[] = {
 	0x6000,	0x0085,	0x02,
 	0x6214,	0xF9F0,	0x02,
 	0x6218,	0xF9F0,	0x02,
+	0x0100,	0x0100,	0x02,
 };
 
 //R3
@@ -2038,6 +2040,7 @@ const u32 sensor_gw1_setfile_A_4624x2604_30fps_1586Msps[] = {
 	0x6000,	0x0085,	0x02,
 	0x6214,	0xF9F0,	0x02,
 	0x6218,	0xF9F0,	0x02,
+	0x0100,	0x0100,	0x02,
 };
 
 //R4
@@ -2605,6 +2608,7 @@ const u32 sensor_gw1_setfile_A_4624x3468_30fps_1430Msps[] = {
 	0x6000,	0x0085,	0x02,
 	0x6214,	0xF9F0,	0x02,
 	0x6218,	0xF9F0,	0x02,
+	0x0100,	0x0100,	0x02,
 };
 
 //R5
@@ -3172,6 +3176,7 @@ const u32 sensor_gw1_setfile_A_4624x2604_30fps_1430Msps[] = {
 	0x6000,	0x0085,	0x02,
 	0x6214,	0xF9F0,	0x02,
 	0x6218,	0xF9F0,	0x02,
+	0x0100,	0x0100,	0x02,
 };
 
 //R6
@@ -3739,6 +3744,7 @@ const u32 sensor_gw1_setfile_A_4000x3000_30fps_1430Msps[] = {
 	0x6000,	0x0085,	0x02,
 	0x6214,	0xF9F0,	0x02,
 	0x6218,	0xF9F0,	0x02,
+	0x0100,	0x0100,	0x02,
 };
 
 //R7
@@ -4306,6 +4312,7 @@ const u32 sensor_gw1_setfile_A_2304x1728_120fps_1813Msps[] = {
 	0x6000,	0x0085,	0x02,
 	0x6214,	0xF9F0,	0x02,
 	0x6218,	0xF9F0,	0x02,
+	0x0100,	0x0100,	0x02,
 };
 
 //R8
@@ -4873,6 +4880,7 @@ const u32 sensor_gw1_setfile_A_2000x1128_240fps_1813Msps[] = {
 	0x6000,	0x0085,	0x02,
 	0x6214,	0xF9F0,	0x02,
 	0x6218,	0xF9F0,	0x02,
+	0x0100,	0x0100,	0x02,
 };
 
 //R9
@@ -5440,6 +5448,7 @@ const u32 sensor_gw1_setfile_A_3328x1872_60fps_1430Msps[] = {
 	0x6000,	0x0085,	0x02,
 	0x6214,	0xF9F0,	0x02,
 	0x6218,	0xF9F0,	0x02,
+	0x0100,	0x0100,	0x02,
 };
 
 //R1
@@ -5524,33 +5533,33 @@ const struct sensor_pll_info_compact sensor_gw1_pllinfo_A_3328x1872_60fps_1430Ms
 };
 
 static const u32 *sensor_gw1_setfiles_A[] = {
+	sensor_gw1_setfile_A_9248x6396_15fps_1586Msps,
 	sensor_gw1_setfile_A_4624x3468_30fps_1430Msps,
 	sensor_gw1_setfile_A_4624x2604_30fps_1430Msps,
 	sensor_gw1_setfile_A_4000x3000_30fps_1430Msps,
 	sensor_gw1_setfile_A_2304x1728_120fps_1813Msps,
 	sensor_gw1_setfile_A_2000x1128_240fps_1813Msps,
 	sensor_gw1_setfile_A_3328x1872_60fps_1430Msps,
-	sensor_gw1_setfile_A_9248x6396_15fps_1586Msps,
 };
 
 static const u32 sensor_gw1_setfile_A_sizes[] = {
+	ARRAY_SIZE(sensor_gw1_setfile_A_9248x6396_15fps_1586Msps),
 	ARRAY_SIZE(sensor_gw1_setfile_A_4624x3468_30fps_1430Msps),
 	ARRAY_SIZE(sensor_gw1_setfile_A_4624x2604_30fps_1430Msps),
 	ARRAY_SIZE(sensor_gw1_setfile_A_4000x3000_30fps_1430Msps),
 	ARRAY_SIZE(sensor_gw1_setfile_A_2304x1728_120fps_1813Msps),
 	ARRAY_SIZE(sensor_gw1_setfile_A_2000x1128_240fps_1813Msps),
 	ARRAY_SIZE(sensor_gw1_setfile_A_3328x1872_60fps_1430Msps),
-	ARRAY_SIZE(sensor_gw1_setfile_A_9248x6396_15fps_1586Msps),
 };
 
 static const struct sensor_pll_info_compact *sensor_gw1_pllinfos_A[] = {
+	&sensor_gw1_pllinfo_A_9248x6396_15fps_1586Msps,
 	&sensor_gw1_pllinfo_A_4624x3468_30fps_1430Msps,
 	&sensor_gw1_pllinfo_A_4624x2604_30fps_1430Msps,
 	&sensor_gw1_pllinfo_A_4000x3000_30fps_1430Msps,
 	&sensor_gw1_pllinfo_A_2304x1728_120fps_1813Msps,
 	&sensor_gw1_pllinfo_A_2000x1128_240fps_1813Msps,
 	&sensor_gw1_pllinfo_A_3328x1872_60fps_1430Msps,
-	&sensor_gw1_pllinfo_A_9248x6396_15fps_1586Msps,
 };
 
 #endif

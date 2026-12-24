@@ -6,7 +6,7 @@
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 as
- * published by the Free Software Foundation. 
+ * published by the Free Software Foundation.
  */
 
 #include <linux/i2c.h>
@@ -19,7 +19,7 @@
 #include <linux/clk.h>
 #include <linux/regulator/consumer.h>
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 #include <linux/module.h>
 #include <linux/moduleparam.h>
 #include <linux/platform_device.h>
@@ -37,11 +37,7 @@
 #include "is-resourcemgr.h"
 #include "is-dt.h"
 #include "is-cis-gc5035.h"
-#ifdef CONFIG_CAMERA_STX_V04
-#include "is-cis-gc5035-setA-5mp.h"
-#else
 #include "is-cis-gc5035-setA.h"
-#endif
 #include "is-cis-gc5035-setB.h"
 
 #include "is-helper-i2c.h"
@@ -75,6 +71,48 @@ static u32 sensor_gc5035_dpc_init_setting_size;
 static const u32 *sensor_gc5035_dpc_function_enable;
 static u32 sensor_gc5035_dpc_function_enable_size;
 
+#if USE_GROUP_PARAM_HOLD
+static int sensor_gc5035_group_param_hold_func(struct v4l2_subdev *subdev, unsigned int hold)
+{
+	int ret = 0;
+	struct is_cis *cis = NULL;
+	struct i2c_client *client = NULL;
+
+	FIMC_BUG(!subdev);
+
+	cis = (struct is_cis *)v4l2_get_subdevdata(subdev);
+
+	FIMC_BUG(!cis);
+	FIMC_BUG(!cis->cis_data);
+
+	client = cis->client;
+	if (unlikely(!client)) {
+		err("client is NULL");
+		ret = -EINVAL;
+		goto p_err;
+	}
+
+	if (hold == cis->cis_data->group_param_hold) {
+		pr_debug("already group_param_hold (%d)\n", cis->cis_data->group_param_hold);
+		goto p_err;
+	}
+
+	ret = is_sensor_write8(client, 0x0104, hold);
+	if (ret < 0)
+		goto p_err;
+
+	cis->cis_data->group_param_hold = hold;
+	ret = 1;
+p_err:
+	return ret;
+}
+#else
+static inline int sensor_gc5035_group_param_hold_func(struct v4l2_subdev *subdev, unsigned int hold)
+{
+	return 0;
+}
+#endif
+
 static bool sensor_gc5035_check_master_stream_off(struct is_core *core)
 {
 	if (test_bit(IS_SENSOR_OPEN, &(core->sensor[0].state)) &&	/* Dual mode and master stream off */
@@ -86,8 +124,8 @@ static bool sensor_gc5035_check_master_stream_off(struct is_core *core)
 
 static void sensor_gc5035_data_calculation(const struct sensor_pll_info_compact *pll_info, cis_shared_data *cis_data)
 {
-	u64 vt_pix_clk_hz = 0;
-	u32 frame_rate = 0, max_fps = 0, frame_valid_us = 0;
+	u64 vt_pix_clk_hz;
+	u32 frame_rate, max_fps, frame_valid_us;
 
 	FIMC_BUG_VOID(!pll_info);
 
@@ -130,7 +168,7 @@ static void sensor_gc5035_data_calculation(const struct sensor_pll_info_compact 
 
 	dbg_sensor(2, "Fps: %d, max fps(%d)\n", frame_rate, cis_data->max_fps);
 	dbg_sensor(2, "min_frame_time(%d us)\n", cis_data->min_frame_us_time);
-	dbg_sensor(2, "Pixel rate(Mbps): %llu\n", cis_data->pclk / 1000000);
+	dbg_sensor(2, "Pixel rate(Mbps): %d\n", cis_data->pclk / 1000000);
 
 	/* Frame period calculation */
 	cis_data->frame_time = (cis_data->line_readOut_time * cis_data->cur_height / 1000);
@@ -201,28 +239,28 @@ int sensor_gc5035_check_rev(struct is_cis *cis)
 	/* read chip id */
 	ret = is_sensor_addr8_write8(client, 0xfe, 0x02);
 	if (ret < 0) {
-		err("sensor_gc5035_set_registers fail to write page select");
+		err("sensor_gc5035_set_registers fail!!");
 		goto p_err;
 	}
 	ret = is_sensor_addr8_write8(client, 0x69, 0x00);
 	if (ret < 0) {
-		err("sensor_gc5035_set_registers fail to write access address high");
+		err("sensor_gc5035_set_registers fail!!");
 		goto p_err;
 	}
 	ret = is_sensor_addr8_write8(client, 0x6a, 0x08);
 	if (ret < 0) {
-		err("sensor_gc5035_set_registers fail to write access address low");
+		err("sensor_gc5035_set_registers fail!!");
 		goto p_err;
 	}
 	ret = is_sensor_addr8_write8(client, 0xf3, 0x20);
 	if (ret < 0) {
-		err("sensor_gc5035_set_registers fail to write pulse");
+		err("sensor_gc5035_set_registers fail!!");
 		goto p_err;
 	}
 
 	ret = is_sensor_addr8_read8(client, 0x6c, &rev);
 	if (ret < 0) {
-		err("sensor_gc5035_set_registers fail to read rev value");
+		err("sensor_gc5035_set_registers fail!!");
 		goto p_err;
 	}
 
@@ -242,8 +280,8 @@ u32 sensor_gc5035_calc_again_closest(u32 permile)
 
 	if (permile <= sensor_gc5035_analog_gain[CODE_GAIN_INDEX][PERMILE_GAIN_INDEX])
 		return sensor_gc5035_analog_gain[CODE_GAIN_INDEX][PERMILE_GAIN_INDEX];
-	if (permile >= sensor_gc5035_analog_gain[MAX_GAIN_INDEX - 1][PERMILE_GAIN_INDEX])
-		return sensor_gc5035_analog_gain[MAX_GAIN_INDEX - 1][PERMILE_GAIN_INDEX];
+	if (permile >= sensor_gc5035_analog_gain[MAX_GAIN_INDEX-1][PERMILE_GAIN_INDEX])
+		return sensor_gc5035_analog_gain[MAX_GAIN_INDEX-1][PERMILE_GAIN_INDEX];
 
 	for (i = 0; i < MAX_GAIN_INDEX; i++)
 	{
@@ -278,7 +316,9 @@ u32 sensor_gc5035_calc_again_code(u32 permile)
 	u32 ret = 0, nearest_val = 0;
 	int i;
 
+	dbg_sensor(2, "[%s] permile %d\n", __func__, permile);
 	nearest_val = sensor_gc5035_calc_again_closest(permile);
+	dbg_sensor(2, "[%s] nearest_val %d\n", __func__, nearest_val);
 
 	for (i = 0; i < MAX_GAIN_INDEX; i++)
 	{
@@ -287,7 +327,6 @@ u32 sensor_gc5035_calc_again_code(u32 permile)
 			break;
 		}
 	}
-	dbg_sensor(2, "[%s] permile(%d), nearest_val(%d)\n", __func__, permile, nearest_val);
 
 	return ret;
 }
@@ -297,21 +336,28 @@ u32 sensor_gc5035_calc_dgain_code(u32 input_gain, u32 permile)
 	u32 calc_value = 0;
 	u8 digital_gain = 0;
 
-	if (permile > 0)
-		calc_value = input_gain * 1000 / permile;
+	calc_value = input_gain * 1000 / permile;
 	digital_gain = (calc_value * 256) / 1000;
 
 	dbg_sensor(2, "[%s] input_gain : %d, calc_value : %d, digital_gain : %d \n",
-			__func__, input_gain, calc_value, digital_gain);
+        __func__, input_gain, calc_value, digital_gain);
 
 	return digital_gain;
 }
 
-int sensor_gc5035_set_exposure_time(struct v4l2_subdev *subdev, u16 multiple_exp)
+int sensor_gc5035_set_exposure_time(struct v4l2_subdev *subdev, struct ae_param *target_exposure)
 {
 	int ret = 0;
+	int hold = 0;
 	struct is_cis *cis;
 	struct i2c_client *client;
+	cis_shared_data *cis_data;
+
+	u32 vt_pic_clk_freq_mhz = 0;
+	u16 long_coarse_int = 0;
+	u16 short_coarse_int = 0;
+	u32 line_length_pck = 0;
+	u32 min_fine_int = 0;
 
 	cis = (struct is_cis *)v4l2_get_subdevdata(subdev);
 
@@ -323,9 +369,65 @@ int sensor_gc5035_set_exposure_time(struct v4l2_subdev *subdev, u16 multiple_exp
 		ret = -EINVAL;
 		return ret;
 	}
-	dbg_sensor(2, "[%s] multiple_exp %d\n", __func__, multiple_exp);
+
+	if ((target_exposure->long_val <= 0) || (target_exposure->short_val <= 0)) {
+		err("[%s] invalid target exposure(%d, %d)\n", __func__,
+				target_exposure->long_val, target_exposure->short_val);
+		ret = -EINVAL;
+		goto p_err;
+	}
+
+	cis_data = cis->cis_data;
+
+	dbg_sensor(2, "[MOD:D:%d] %s, vsync_cnt(%d), target long(%d), short(%d)\n", cis->id, __func__,
+			cis_data->sen_vsync_count, target_exposure->long_val, target_exposure->short_val);
+
+	vt_pic_clk_freq_mhz = cis_data->pclk / (1000 * 1000);
+	line_length_pck = cis_data->line_length_pck;
+	min_fine_int = cis_data->min_fine_integration_time;
+
+	dbg_sensor(2, "[MOD:D:%d] %s, vt_pic_clk_freq_mhz (%d), line_length_pck(%d), min_fine_int (%d)\n",
+		cis->id, __func__, vt_pic_clk_freq_mhz, line_length_pck, min_fine_int);
+
+	long_coarse_int = ((target_exposure->long_val * vt_pic_clk_freq_mhz) - min_fine_int) / line_length_pck;
+	short_coarse_int = ((target_exposure->short_val * vt_pic_clk_freq_mhz) - min_fine_int) / line_length_pck;
+
+	if (long_coarse_int > cis_data->max_coarse_integration_time) {
+		long_coarse_int = cis_data->max_coarse_integration_time;
+		dbg_sensor(2, "[MOD:D:%d] %s, vsync_cnt(%d), long coarse(%d) max\n", cis->id, __func__,
+			cis_data->sen_vsync_count, long_coarse_int);
+	}
+
+	if (short_coarse_int > cis_data->max_coarse_integration_time) {
+		short_coarse_int = cis_data->max_coarse_integration_time;
+		dbg_sensor(2, "[MOD:D:%d] %s, vsync_cnt(%d), short coarse(%d) max\n", cis->id, __func__,
+			cis_data->sen_vsync_count, short_coarse_int);
+	}
+
+	if (long_coarse_int < cis_data->min_coarse_integration_time) {
+		long_coarse_int = cis_data->min_coarse_integration_time;
+		dbg_sensor(2, "[MOD:D:%d] %s, vsync_cnt(%d), long coarse(%d) min\n", cis->id, __func__,
+			cis_data->sen_vsync_count, long_coarse_int);
+	}
+
+	if (short_coarse_int < cis_data->min_coarse_integration_time) {
+		short_coarse_int = cis_data->min_coarse_integration_time;
+		dbg_sensor(2, "[MOD:D:%d] %s, vsync_cnt(%d), short coarse(%d) min\n", cis->id, __func__,
+			cis_data->sen_vsync_count, short_coarse_int);
+	}
+
+	short_coarse_int = (short_coarse_int / 4)*4;
+
+	dbg_sensor(2, "[MOD:D:%d] %s, frame_length_lines(%#x), long_coarse_int %#x, short_coarse_int %#x\n",
+		cis->id, __func__, cis_data->frame_length_lines, long_coarse_int, short_coarse_int);
 
 	I2C_MUTEX_LOCK(cis->i2c_lock);
+
+	hold = sensor_gc5035_group_param_hold_func(subdev, 0x01);
+	if (hold < 0) {
+		ret = hold;
+		goto p_err;
+	}
 
 	/* Page Selection */
 	ret = is_sensor_addr8_write8(client, 0xfe, 0x00);
@@ -333,22 +435,29 @@ int sensor_gc5035_set_exposure_time(struct v4l2_subdev *subdev, u16 multiple_exp
 		 goto p_err;
 
 	/* Short exposure */
-	ret = is_sensor_addr8_write8(client, 0x03, (multiple_exp >> 8) & 0x3f);
+	ret = is_sensor_addr8_write8(client, 0x03, (short_coarse_int >> 8) & 0x3f);
 	if (ret < 0)
 		goto p_err;
-	ret = is_sensor_addr8_write8(client, 0x04, (multiple_exp & 0xfc));
+	ret = is_sensor_addr8_write8(client, 0x04, (short_coarse_int & 0xff));
 	if (ret < 0)
 		goto p_err;
 
 p_err:
+	if (hold > 0) {
+		hold = sensor_gc5035_group_param_hold_func(subdev, 0x00);
+		if (hold < 0)
+			ret = hold;
+	}
+
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
 	return ret;
 }
 
-int sensor_gc5035_set_analog_digital_gain(struct v4l2_subdev *subdev, u32 input_again)
+int sensor_gc5035_set_analog_gain(struct v4l2_subdev *subdev, struct ae_param *again)
 {
 	int ret = 0;
+	int hold = 0;
 	struct is_cis *cis;
 	struct i2c_client *client;
 	cis_shared_data *cis_data;
@@ -356,6 +465,7 @@ int sensor_gc5035_set_analog_digital_gain(struct v4l2_subdev *subdev, u32 input_
 	u32 analog_gain = 0;
 	u32 analog_permile = 0;
 	u8 digital_gain = 0;
+	u8 digital_gain_b1 = 0;
 
 #ifdef DEBUG_SENSOR_TIME
 	struct timeval st, end;
@@ -373,14 +483,12 @@ int sensor_gc5035_set_analog_digital_gain(struct v4l2_subdev *subdev, u32 input_
 		ret = -EINVAL;
 		return ret;
 	}
-	dbg_sensor(2, "[%s] input_again %d\n", __func__, input_again);
 
 	cis_data = cis->cis_data;
 
-	analog_gain = sensor_gc5035_calc_again_code(input_again);
+	analog_gain = sensor_gc5035_calc_again_code(again->val);
 	analog_permile = sensor_gc5035_calc_again_permile(analog_gain);
-	digital_gain = sensor_gc5035_calc_dgain_code(input_again, analog_permile);
-
+	digital_gain = sensor_gc5035_calc_dgain_code(again->val, analog_permile);
 	if (analog_gain < cis->cis_data->min_analog_gain[0]) {
 		analog_gain = cis->cis_data->min_analog_gain[0];
 	}
@@ -389,10 +497,18 @@ int sensor_gc5035_set_analog_digital_gain(struct v4l2_subdev *subdev, u32 input_
 		analog_gain = cis->cis_data->max_analog_gain[0];
 	}
 
-	dbg_sensor(2, "[MOD:D:%d] %s, input_again = %d us, analog_gain(%#x), digital_gain(%#x)\n",
-			cis->id, __func__, input_again, analog_gain, digital_gain);
+	dbg_sensor(2, "[MOD:D:%d] %s, input_again = %d us, analog_gain(%#x), analog_permile %d, digital_gain %d  Aminmax (%d, %d)   Dminmax (%d %d)\n",
+			cis->id, __func__, again->val, analog_gain, analog_permile, digital_gain,
+			cis->cis_data->min_analog_gain[0], analog_gain > cis->cis_data->max_analog_gain[0],
+			cis->cis_data->min_digital_gain[0], analog_gain > cis->cis_data->max_digital_gain[0]);
 
 	I2C_MUTEX_LOCK(cis->i2c_lock);
+
+	hold = sensor_gc5035_group_param_hold_func(subdev, 0x01);
+	if (hold < 0) {
+		ret = hold;
+		goto p_err;
+	}
 
 	ret = is_sensor_addr8_write8(client, 0xfe, 0x00);
 	if (ret < 0)
@@ -403,8 +519,12 @@ int sensor_gc5035_set_analog_digital_gain(struct v4l2_subdev *subdev, u32 input_
 	if (ret < 0)
 		goto p_err;
 
+	digital_gain_b1 = again->val/analog_permile;
+	if(digital_gain_b1 < 1)
+		digital_gain_b1 = 1;
+
 	/* Digital gain int*/
-	ret = is_sensor_addr8_write8(client, 0xb1, 0x01);
+	ret = is_sensor_addr8_write8(client, 0xb1, digital_gain_b1);
 	if (ret < 0)
 		goto p_err;
 
@@ -419,6 +539,12 @@ int sensor_gc5035_set_analog_digital_gain(struct v4l2_subdev *subdev, u32 input_
 #endif
 
 p_err:
+	if (hold > 0) {
+		hold = sensor_gc5035_group_param_hold_func(subdev, 0x00);
+		if (hold < 0)
+			ret = hold;
+	}
+
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
 	return ret;
@@ -434,6 +560,7 @@ int sensor_gc5035_set_digital_gain(struct v4l2_subdev *subdev, struct ae_param *
 int sensor_gc5035_set_digital_gain(struct v4l2_subdev *subdev, struct ae_param *dgain)
 {
 	int ret = 0;
+	int hold = 0;
 	struct is_cis *cis;
 	struct i2c_client *client;
 	cis_shared_data *cis_data;
@@ -458,10 +585,10 @@ int sensor_gc5035_set_digital_gain(struct v4l2_subdev *subdev, struct ae_param *
 		return ret;
 	}
 
-	/* Skip to set dgain when use_dgain is false */
+	/*skip to set dgain when use_dgain is false */
 	if (cis->use_dgain == false) {
 		return 0;
-	}
+	};
 
 	cis_data = cis->cis_data;
 
@@ -487,6 +614,12 @@ int sensor_gc5035_set_digital_gain(struct v4l2_subdev *subdev, struct ae_param *
 
 	I2C_MUTEX_LOCK(cis->i2c_lock);
 
+	hold = sensor_gc5035_group_param_hold_func(subdev, 0x01);
+	if (hold < 0) {
+		ret = hold;
+		goto p_err;
+	}
+
 	dgains[0] = dgains[1] = short_gain;
 
 	ret = is_sensor_addr8_write8(client, 0xfe, 0x00);
@@ -504,9 +637,15 @@ int sensor_gc5035_set_digital_gain(struct v4l2_subdev *subdev, struct ae_param *
 			goto p_err;
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_err:
+	if (hold > 0) {
+		hold = sensor_gc5035_group_param_hold_func(subdev, 0x00);
+		if (hold < 0)
+			ret = hold;
+	}
+
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 	return ret;
 }
@@ -583,7 +722,7 @@ int sensor_gc5035_cis_init(struct v4l2_subdev *subdev)
 	dbg_sensor(2, "[%s] max dgain : %d\n", __func__, setinfo.return_value);
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_err:
 	return ret;
@@ -613,6 +752,32 @@ int sensor_gc5035_cis_log_status(struct v4l2_subdev *subdev)
 	sensor_cis_dump_registers(subdev, sensor_gc5035_setfiles[0], sensor_gc5035_setfile_sizes[0]);
 
 	pr_err("[SEN:DUMP] *******************************\n");
+	I2C_MUTEX_UNLOCK(cis->i2c_lock);
+
+	return ret;
+}
+
+/* Input
+ *	hold : true - hold, flase - no hold
+ * Output
+ *      return: 0 - no effect(already hold or no hold)
+ *		positive - setted by request
+ *		negative - ERROR value
+ */
+int sensor_gc5035_cis_group_param_hold(struct v4l2_subdev *subdev, bool hold)
+{
+	int ret = 0;
+	struct is_cis *cis = NULL;
+
+	FIMC_BUG(!subdev);
+
+	cis = (struct is_cis *)v4l2_get_subdevdata(subdev);
+
+	FIMC_BUG(!cis);
+	FIMC_BUG(!cis->cis_data);
+
+	I2C_MUTEX_LOCK(cis->i2c_lock);
+	ret = sensor_gc5035_group_param_hold_func(subdev, hold);
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
 	return ret;
@@ -796,7 +961,7 @@ int sensor_gc5035_cis_set_global_setting(struct v4l2_subdev *subdev)
 	ret = sensor_cis_set_registers_addr8(subdev, sensor_gc5035_global, sensor_gc5035_global_size);
 	if (ret < 0) {
 		err("sensor_gc5035_set_registers fail!!");
-		goto p_err_unlock;
+		goto p_i2c_err;
 	}
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
@@ -808,10 +973,11 @@ int sensor_gc5035_cis_set_global_setting(struct v4l2_subdev *subdev)
 		goto p_err;
 	}
 
-p_err_unlock:
+p_i2c_err:
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
 p_err:
+
 	return ret;
 }
 
@@ -831,19 +997,18 @@ int sensor_gc5035_cis_mode_change(struct v4l2_subdev *subdev, u32 mode)
 		ret = -EINVAL;
 		return ret;
 	}
+	dbg_sensor(2, "[%s] mode changed start(%d)\n", __func__, mode);
 
 	sensor_gc5035_data_calculation(sensor_gc5035_pllinfos[mode], cis->cis_data);
 
 	/* This delay restrains critical issues. If entry time issue comes up, this delay should be removed */
-	msleep(5);
-
-	info("[%s] sensor mode(%d)\n", __func__, mode);
+	msleep(50);
 
 	I2C_MUTEX_LOCK(cis->i2c_lock);
 	ret = sensor_cis_set_registers_addr8(subdev, sensor_gc5035_setfiles[mode], sensor_gc5035_setfile_sizes[mode]);
 	if (ret < 0) {
 		err("sensor_gc5035_set_registers fail!!");
-		goto p_i2c_err;
+		goto p_err;
 	}
 
 	cis->cis_data->frame_time = (cis->cis_data->line_readOut_time * cis->cis_data->cur_height / 1000);
@@ -851,7 +1016,9 @@ int sensor_gc5035_cis_mode_change(struct v4l2_subdev *subdev, u32 mode)
 	dbg_sensor(2, "[%s] frame_time(%d), rolling_shutter_skew(%lld)\n", __func__,
 		cis->cis_data->frame_time, cis->cis_data->rolling_shutter_skew);
 
-p_i2c_err:
+	dbg_sensor(2, "[%s] mode changed end(%d)\n", __func__, mode);
+
+p_err:
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
 	return ret;
@@ -1010,7 +1177,7 @@ int sensor_gc5035_cis_set_size(struct v4l2_subdev *subdev, cis_shared_data *cis_
 		cis->cis_data->frame_time, cis->cis_data->rolling_shutter_skew);
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_err:
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
@@ -1043,14 +1210,14 @@ int sensor_gc5035_cis_stream_on(struct v4l2_subdev *subdev)
 	if (unlikely(!client)) {
 		err("client is NULL");
 		ret = -EINVAL;
-		return ret;
+		goto p_err;
 	}
 
 	core = is_get_is_core();
 	if (!core) {
 		err("The core device is null");
 		ret = -EINVAL;
-		return ret;
+		goto p_err;
 	}
 
 	cis_data = cis->cis_data;
@@ -1060,13 +1227,27 @@ int sensor_gc5035_cis_stream_on(struct v4l2_subdev *subdev)
 		single_mode = false;
 	}
 #endif
+
+	dbg_sensor(2, "[MOD:D:%d] %s\n", cis->id, __func__);
+
+	I2C_MUTEX_LOCK(cis->i2c_lock);
+
+	ret = sensor_gc5035_group_param_hold_func(subdev, 0x00);
+	if (ret < 0) {
+		err("[%s] sensor_gc5035_group_param_hold_func fail\n", __func__);
+		goto p_i2c_err;
+	}
+
+	I2C_MUTEX_UNLOCK(cis->i2c_lock);
+
 	/* Sensor Dual sync on/off */
 	if (single_mode) {
 		/* Delay for single mode */
 		msleep(50);
-		info("%s (single mode)\n", __func__);
+
+		info("[%s] gc5035 start (single mode)\n", __func__);
 	} else {
-		info("%s (dual slave mode)\n", __func__);
+		info("[%s] gc5035 start (dual slave mode)\n", __func__);
 
 		I2C_MUTEX_LOCK(cis->i2c_lock);
 		ret = sensor_cis_set_registers_addr8(subdev, sensor_gc5035_fsync_slave, sensor_gc5035_fsync_slave_size);
@@ -1096,18 +1277,22 @@ int sensor_gc5035_cis_stream_on(struct v4l2_subdev *subdev)
 	}
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
-	/* Workaround:Delay is required to avoid mipi overflow/SNR for all scenario*/
-	msleep(50);
+	if (single_mode) {
+		/* Delay for single mode */
+		msleep(50);
+	}
 
 	cis_data->stream_on = true;
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 	return ret;
 
 p_i2c_err:
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
+
+p_err:
 
 	return ret;
 }
@@ -1131,14 +1316,20 @@ int sensor_gc5035_cis_stream_off(struct v4l2_subdev *subdev)
 	if (unlikely(!client)) {
 		err("client is NULL");
 		ret = -EINVAL;
-		return ret;
+		goto p_err;
 	}
 
 	cis_data = cis->cis_data;
 
+	dbg_sensor(2, "[MOD:D:%d] %s\n", cis->id, __func__);
+
+	info("[gc5035] stop (dev %d)\n", cis->id);
+
 	I2C_MUTEX_LOCK(cis->i2c_lock);
 
-	info("%s (dev %d)\n", __func__, cis->id);
+	ret = sensor_gc5035_group_param_hold_func(subdev, 0x00);
+	if (ret < 0)
+		err("[%s] sensor_gc5035_group_param_hold_func fail\n", __func__);
 
 	/* Page Selection */
 	ret = is_sensor_addr8_write8(client, 0xfe, 0x00);
@@ -1155,7 +1346,7 @@ int sensor_gc5035_cis_stream_off(struct v4l2_subdev *subdev)
 	cis_data->stream_on = false;
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_err:
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
@@ -1191,7 +1382,7 @@ int sensor_gc5035_cis_get_min_exposure_time(struct v4l2_subdev *subdev, u32 *min
 
 	vt_pix_clk_freq_khz = cis_data->pclk / 1000;
 	if (vt_pix_clk_freq_khz == 0) {
-		pr_err("[MOD:D:%d] %s, Invalid vt_pix_clk_freq_khz(%llu)\n", cis->id, __func__, vt_pix_clk_freq_khz);
+		pr_err("[MOD:D:%d] %s, Invalid vt_pix_clk_freq_khz(%d)\n", cis->id, __func__, vt_pix_clk_freq_khz);
 		goto p_err;
 	}
 	line_length_pck = cis_data->line_length_pck;
@@ -1243,7 +1434,7 @@ int sensor_gc5035_cis_get_max_exposure_time(struct v4l2_subdev *subdev, u32 *max
 
 	vt_pix_clk_freq_khz = cis_data->pclk / 1000;
 	if (vt_pix_clk_freq_khz == 0) {
-		pr_err("[MOD:D:%d] %s, Invalid vt_pix_clk_freq_khz(%llu)\n", cis->id, __func__, vt_pix_clk_freq_khz);
+		pr_err("[MOD:D:%d] %s, Invalid vt_pix_clk_freq_khz(%d)\n", cis->id, __func__, vt_pix_clk_freq_khz);
 		goto p_err;
 	}
 	line_length_pck = cis_data->line_length_pck;
@@ -1334,6 +1525,7 @@ int sensor_gc5035_cis_adjust_frame_duration(struct v4l2_subdev *subdev,
 int sensor_gc5035_cis_set_frame_duration(struct v4l2_subdev *subdev, u32 frame_duration)
 {
 	int ret = 0;
+	int hold = 0;
 	struct is_cis *cis;
 	struct i2c_client *client;
 	cis_shared_data *cis_data;
@@ -1393,11 +1585,17 @@ int sensor_gc5035_cis_set_frame_duration(struct v4l2_subdev *subdev, u32 frame_d
 		frame_length_lines = 0x3ffc;
 	}
 
-	dbg_sensor(2, "[MOD:D:%d] %s, vt_pix_clk_freq_khz(%#llx) frame_duration = %d us,"
+	dbg_sensor(2, "[MOD:D:%d] %s, vt_pix_clk_freq_khz(%#x) frame_duration = %d us,"
 		KERN_CONT "line_length_pck(%#x), frame_length_lines(%#x)\n",
 		cis->id, __func__, vt_pix_clk_freq_khz, frame_duration, line_length_pck, frame_length_lines);
 
 	I2C_MUTEX_LOCK(cis->i2c_lock);
+
+	hold = sensor_gc5035_group_param_hold_func(subdev, 0x01);
+	if (hold < 0) {
+		ret = hold;
+		goto p_err;
+	}
 
 	ret = is_sensor_addr8_write8(client, 0xfe, 0x00);
 	if (ret < 0)
@@ -1421,6 +1619,12 @@ int sensor_gc5035_cis_set_frame_duration(struct v4l2_subdev *subdev, u32 frame_d
 #endif
 
 p_err:
+	if (hold > 0) {
+		hold = sensor_gc5035_group_param_hold_func(subdev, 0x00);
+		if (hold < 0)
+			ret = hold;
+	}
+
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
 	return ret;
@@ -1532,6 +1736,7 @@ int sensor_gc5035_cis_adjust_analog_gain(struct v4l2_subdev *subdev, u32 input_a
 int sensor_gc5035_cis_get_analog_gain(struct v4l2_subdev *subdev, u32 *again)
 {
 	int ret = 0;
+	int hold = 0;
 	struct is_cis *cis;
 	struct i2c_client *client;
 
@@ -1558,6 +1763,12 @@ int sensor_gc5035_cis_get_analog_gain(struct v4l2_subdev *subdev, u32 *again)
 
 	I2C_MUTEX_LOCK(cis->i2c_lock);
 
+	hold = sensor_gc5035_group_param_hold_func(subdev, 0x01);
+	if (hold < 0) {
+		ret = hold;
+		goto p_err;
+	}
+
 	/*page_select */
 	ret = is_sensor_addr8_write8(client, 0xfe, 0x00);
 	if (ret < 0)
@@ -1578,6 +1789,12 @@ int sensor_gc5035_cis_get_analog_gain(struct v4l2_subdev *subdev, u32 *again)
 #endif
 
 p_err:
+	if (hold > 0) {
+		hold = sensor_gc5035_group_param_hold_func(subdev, 0x00);
+		if (hold < 0)
+			ret = hold;
+	}
+
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
 	return ret;
@@ -1688,6 +1905,7 @@ p_err:
 int sensor_gc5035_cis_get_digital_gain(struct v4l2_subdev *subdev, u32 *dgain)
 {
 	int ret = 0;
+	int hold = 0;
 	struct is_cis *cis;
 	struct i2c_client *client;
 
@@ -1715,6 +1933,12 @@ int sensor_gc5035_cis_get_digital_gain(struct v4l2_subdev *subdev, u32 *dgain)
 
 	I2C_MUTEX_LOCK(cis->i2c_lock);
 
+	hold = sensor_gc5035_group_param_hold_func(subdev, 0x01);
+	if (hold < 0) {
+		ret = hold;
+		goto p_err;
+	}
+
 	ret = is_sensor_addr8_write8(client, 0xfe, 0x00);
 	if (ret < 0)
 		 goto p_err;
@@ -1740,6 +1964,12 @@ int sensor_gc5035_cis_get_digital_gain(struct v4l2_subdev *subdev, u32 *dgain)
 #endif
 
 p_err:
+	if (hold > 0) {
+		hold = sensor_gc5035_group_param_hold_func(subdev, 0x00);
+		if (hold < 0)
+			ret = hold;
+	}
+
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
 	return ret;
@@ -1837,107 +2067,6 @@ p_err:
 	return ret;
 }
 
-int sensor_gc5035_cis_set_totalgain(struct v4l2_subdev *subdev, struct ae_param *target_exposure,
-	struct ae_param *again, struct ae_param *dgain)
-{
-	int ret = 0;
-	struct is_cis *cis;
-	cis_shared_data *cis_data;
-	struct is_core *core;
-
-	u16 origin_exp = 0;
-	u16 multiple_exp = 0;
-	u64 vt_pix_clk_freq_khz = 0;
-	u32 line_length_pck = 0;
-	u32 min_fine_int = 0;
-	u32 input_again = 0;
-
-	FIMC_BUG(!subdev);
-	FIMC_BUG(!target_exposure);
-	FIMC_BUG(!again);
-	FIMC_BUG(!dgain);
-
-	cis = (struct is_cis *)v4l2_get_subdevdata(subdev);
-
-	FIMC_BUG(!cis);
-	FIMC_BUG(!cis->cis_data);
-
-	if ((target_exposure->long_val <= 0) || (again->val <= 0)) {
-		err("[%s] invalid target exposure & again(%d, %d)\n", __func__,
-				target_exposure->long_val, again->val );
-		ret = -EINVAL;
-		return ret;
-	}
-
-	cis_data = cis->cis_data;
-
-	core = is_get_is_core();
-	if (!core) {
-		err("core device is null");
-		ret = -EINVAL;
-		return ret;
-	}
-
-	if (sensor_gc5035_check_master_stream_off(core)) {
-		dbg_sensor(2, "%s: Master cam did not enter in stream_on yet. Stop updating exposure time", __func__);
-		return ret;
-	}
-
-	dbg_sensor(2, "[MOD:D:%d] %s, vsync_cnt(%d), target long(%d), again(%d)\n", cis->id, __func__,
-			cis_data->sen_vsync_count, target_exposure->long_val, again->val);
-
-	vt_pix_clk_freq_khz = cis_data->pclk / 1000;
-	line_length_pck = cis_data->line_length_pck;
-	min_fine_int = cis_data->min_fine_integration_time;
-
-	dbg_sensor(2, "[MOD:D:%d] %s, vt_pix_clk_freq_khz (%llu), line_length_pck(%d), min_fine_int (%d)\n",
-		cis->id, __func__, vt_pix_clk_freq_khz, line_length_pck, min_fine_int);
-
-	origin_exp = (u16)(((target_exposure->long_val * vt_pix_clk_freq_khz) - min_fine_int) / (line_length_pck * 1000));
-
-	if (origin_exp > cis_data->max_coarse_integration_time) {
-		origin_exp = cis_data->max_coarse_integration_time;
-		dbg_sensor(2, "[MOD:D:%d] %s, vsync_cnt(%d), origin exp(%d) max\n", cis->id, __func__,
-			cis_data->sen_vsync_count, origin_exp);
-	}
-
-	if (origin_exp < cis_data->min_coarse_integration_time) {
-		origin_exp = cis_data->min_coarse_integration_time;
-		dbg_sensor(2, "[MOD:D:%d] %s, vsync_cnt(%d), origin exp(%d) min\n", cis->id, __func__,
-			cis_data->sen_vsync_count, origin_exp);
-	}
-
-	/* Exposure time should be a multiple of 4 */
-	multiple_exp = MULTIPLE_OF_4(origin_exp);
-	if (multiple_exp > 0x3ffc) {
-		warn("%s: long_coarse_int is above the maximum value : 0x%04x (should be lower than 0x3ffc)\n", __func__, multiple_exp);
-		multiple_exp = 0x3ffc;
-	}
-
-	/* Set Exposure Time */
-	ret = sensor_gc5035_set_exposure_time(subdev, multiple_exp);
-	if (ret < 0) {
-		err("[%s] sensor_gc5035_set_exposure_time fail\n", __func__);
-		goto p_err;
-	}
-
-	/* Set Analog & Digital gains */
-	/* Following formular was changed to correct build error (Previous one is ((float)origin_exp/(float)multiple_exp)*again->val) */
-	input_again = (origin_exp * 100000 / multiple_exp) * again->val / 100000;
-	ret = sensor_gc5035_set_analog_digital_gain(subdev, input_again);
-	if (ret < 0) {
-		err("[%s] sensor_gc5035_set_analog_digital_gain fail\n", __func__);
-		goto p_err;
-	}
-
-	dbg_sensor(2, "[MOD:D:%d] %s, frame_length_lines:%d(%#x), multiple_exp:%d(%#x), input_again:%d(%#x)\n",
-		cis->id, __func__, cis_data->frame_length_lines, cis_data->frame_length_lines,
-		multiple_exp, multiple_exp, input_again, input_again);
-
-p_err:
-	return ret;
-}
-
 int sensor_gc5035_cis_wait_streamoff(struct v4l2_subdev *subdev)
 {
 	int ret = 0;
@@ -1965,8 +2094,13 @@ int sensor_gc5035_cis_wait_streamoff(struct v4l2_subdev *subdev)
 	/* Checking stream off */
 	do {
 		u8 read_value_3E = 0;
+		u8 read_value_2A = 0;
 
 		/* Page Selection */
+		ret = is_sensor_addr8_write8(client, 0xfd, 0x00);
+		if (ret < 0)
+			 goto p_err;
+
 		ret = is_sensor_addr8_write8(client, 0xfe, 0x00);
 		if (ret < 0)
 			 goto p_err;
@@ -1978,8 +2112,31 @@ int sensor_gc5035_cis_wait_streamoff(struct v4l2_subdev *subdev)
 			goto p_err;
 		}
 
-		if (read_value_3E == 0x00)
+		ret = is_sensor_addr8_read8(client, 0x2A, &read_value_2A);
+		if (ret < 0) {
+			err("i2c transfer fail addr(%x) ret = %d\n", 0x2A, ret);
+			goto p_err;
+		}
+
+#if 1
+		if (read_value_3E == 0x00 && read_value_2A == 0x00)
 			break;
+#else
+		if (read_value_3E == 0x00) {
+			if (read_value_2A == 0x01) {
+				warn("%s: sensor is not stream off yet!  0x2A=%#x\n", __func__ , read_value_2A);
+			} else if (read_value_2A == 0x00) {
+				info("%s: sensor is stream off! 0x3E=%#x, 0x2A=%#x\n", __func__ , read_value_3E, read_value_2A);
+				break;
+			} else {
+				warn("%s: stream off check value is wrong 0x2A=0x%#x\n", __func__, read_value_2A);
+			}
+		} else if (read_value_3E == 0x91) {
+			warn("%s: sensor is not stream off yet!  0x3E=%#x\n", __func__ , read_value_3E);
+		} else {
+			warn("%s: stream off check value is wrong 0x3E=%#x\n", __func__, read_value_3E);
+		}
+#endif
 
 		usleep_range(POLL_TIME_US, POLL_TIME_US);
 		poll_time_ms += POLL_TIME_MS;
@@ -2082,23 +2239,24 @@ p_err:
 static struct is_cis_ops cis_ops = {
 	.cis_init = sensor_gc5035_cis_init,
 	.cis_log_status = sensor_gc5035_cis_log_status,
+	.cis_group_param_hold = sensor_gc5035_cis_group_param_hold,
 	.cis_set_global_setting = sensor_gc5035_cis_set_global_setting,
 	.cis_mode_change = sensor_gc5035_cis_mode_change,
 	.cis_set_size = sensor_gc5035_cis_set_size,
 	.cis_stream_on = sensor_gc5035_cis_stream_on,
 	.cis_stream_off = sensor_gc5035_cis_stream_off,
-	.cis_set_exposure_time = NULL,
+	.cis_set_exposure_time = sensor_gc5035_set_exposure_time,
 	.cis_get_min_exposure_time = sensor_gc5035_cis_get_min_exposure_time,
 	.cis_get_max_exposure_time = sensor_gc5035_cis_get_max_exposure_time,
 	.cis_adjust_frame_duration = sensor_gc5035_cis_adjust_frame_duration,
 	.cis_set_frame_duration = sensor_gc5035_cis_set_frame_duration,
 	.cis_set_frame_rate = sensor_gc5035_cis_set_frame_rate,
 	.cis_adjust_analog_gain = sensor_gc5035_cis_adjust_analog_gain,
-	.cis_set_analog_gain = NULL,
+	.cis_set_analog_gain = sensor_gc5035_set_analog_gain,
 	.cis_get_analog_gain = sensor_gc5035_cis_get_analog_gain,
 	.cis_get_min_analog_gain = sensor_gc5035_cis_get_min_analog_gain,
 	.cis_get_max_analog_gain = sensor_gc5035_cis_get_max_analog_gain,
-	.cis_set_digital_gain = NULL,
+	.cis_set_digital_gain =  sensor_gc5035_set_digital_gain,
 	.cis_get_digital_gain = sensor_gc5035_cis_get_digital_gain,
 	.cis_get_min_digital_gain = sensor_gc5035_cis_get_min_digital_gain,
 	.cis_get_max_digital_gain = sensor_gc5035_cis_get_max_digital_gain,
@@ -2106,11 +2264,11 @@ static struct is_cis_ops cis_ops = {
 	.cis_wait_streamoff = sensor_gc5035_cis_wait_streamoff,
 	.cis_wait_streamon = sensor_gc5035_cis_wait_streamon,
 	.cis_set_initial_exposure = sensor_cis_set_initial_exposure,
-	.cis_set_totalgain = sensor_gc5035_cis_set_totalgain,
-	.cis_check_rev_on_init = sensor_cis_check_rev_on_init,
+	//.cis_set_totalgain = sensor_gc5035_cis_set_totalgain,
 };
 
-int cis_gc5035_probe(struct i2c_client *client)
+int cis_gc5035_probe(struct i2c_client *client,
+	const struct i2c_device_id *id)
 {
 	int ret;
 	struct is_cis *cis;
@@ -2118,7 +2276,7 @@ int cis_gc5035_probe(struct i2c_client *client)
 	struct device_node *dnode = client->dev.of_node;
 	char const *setfile;
 
-	ret = sensor_cis_probe(client, 0, &sensor_peri);
+	ret = sensor_cis_probe(client, id, &sensor_peri);
 	if (ret) {
 		probe_info("%s: sensor_cis_probe ret(%d)\n", __func__, ret);
 		return ret;
@@ -2132,7 +2290,6 @@ int cis_gc5035_probe(struct i2c_client *client)
 	cis->bayer_order = OTF_INPUT_ORDER_BAYER_RG_GB;
 
 	cis->use_dgain = false;
-	cis->use_vendor_total_gain = true;
 	cis->hdr_ctrl_by_again = false;
 
 	cis->use_initial_ae = of_property_read_bool(dnode, "use_initial_ae");

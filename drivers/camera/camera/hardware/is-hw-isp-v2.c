@@ -99,7 +99,7 @@ static int __is_hw_isp_get_mcfp_internal_frame(struct is_hw_ip *hw_ip, u32 insta
 		return -EINVAL;
 	}
 
-	msdbg_hw(3, "[F:%d] mcfp prev %s rdma addr(%#llx), cur %s rdma addr(%#llx)\n",
+	msdbg_hw(3, "[F:%d] mcfp prev %s rdma addr(%#x), cur %s rdma addr(%#x)\n",
 		instance, hw_ip,
 		frame->fcount,
 		data_type_name, (*prev_frame)->dvaddr_buffer[0],
@@ -781,8 +781,6 @@ static int __is_hw_isp_update_internal_param(struct is_hw_ip *hw_ip, struct isp_
 	u32 cur_idx, buf_i;
 	bool stripe_enable = false;
 	u32 stripe_idx = 0;
-	u32 cmd_wgt_out, cmd_prev_wgt_in;
-	u32 cmd_yuv_out, cmd_prev_yuv_in;
 
 	device = hw_ip->group[instance]->device;
 	hw_isp = (struct is_hw_isp *)hw_ip->priv_info;
@@ -799,65 +797,49 @@ static int __is_hw_isp_update_internal_param(struct is_hw_ip *hw_ip, struct isp_
 		param_set->dma_input_drcgrid.height = iq_config->drc_dstr_grid_y;
 	}
 
-	cmd_wgt_out = param_set->dma_output_tnr_wgt.cmd;
-	cmd_prev_wgt_in = param_set->prev_wgt_dma_input.cmd;
-	cmd_yuv_out = param_set->dma_output_tnr_prev.cmd;
-	cmd_prev_yuv_in = param_set->prev_dma_input.cmd;
-
 	__is_hw_isp_set_dma_cmd(hw_ip, &hw_isp->param_set[instance], instance, iq_config);
 
 	if (iq_config->mixer_en) {
-		if (cmd_wgt_out && cmd_prev_wgt_in) {
-			msdbg_hw(1, "[MCFP] Use wgt buffer from user\n", instance, hw_ip);
-
-			for (buf_i = 0; buf_i < frame->num_buffers; buf_i++) {
-				ixgTargetAddress[buf_i] = frame->ixgTargetAddress[buf_i];
-				ixwTargetAddress[buf_i] = frame->ixwTargetAddress[buf_i];
-			}
-		} else {
-			/* Get internal buffer address for weight */
-			ret = __is_hw_isp_get_mcfp_internal_frame(hw_ip, instance, frame,
-					&device->ixw,
-					&prev_wgt_frame, &cur_wgt_frame, "wgt");
-			if (ret) {
-				mserr_hw("[MCFP] internal wgt frame is NULL", instance, hw_ip);
-				return -EINVAL;
-			}
-
-			ixgTargetAddress[0] = (u32)prev_wgt_frame->dvaddr_buffer[0];
-			ixwTargetAddress[0] = (u32)cur_wgt_frame->dvaddr_buffer[0];
-			/*
-			* Case 1 -  1/2 dma in video tnr normal mode
-			* Case 2 -  0 ~ N-2 frame in N strip procssing. (swap in last striped-frame)
-			*/
-			if ((iq_config->skip_wdma && iq_config->tnr_mode == TNR_MODE_NORMAL) ||
-			(stripe_enable && (stripe_idx < (param_set->stripe_input.total_count - 1)))) {
-				/* No swap */
-				/* for HW FRO */
-				for (buf_i = 1; buf_i < frame->num_buffers; buf_i++) {
-					ixgTargetAddress[buf_i] = (u32)prev_wgt_frame->dvaddr_buffer[0];
-					ixwTargetAddress[buf_i] = (u32)cur_wgt_frame->dvaddr_buffer[0];
-				}
-			} else {
-				/* Swap current and previous buffer address for next frame*/
-				SWAP(prev_wgt_frame->dvaddr_buffer[0], cur_wgt_frame->dvaddr_buffer[0], u32);
-
-				/* for HW FRO */
-				for (buf_i = 1; buf_i < frame->num_buffers; buf_i++) {
-					ixgTargetAddress[buf_i] = (u32)prev_wgt_frame->dvaddr_buffer[0];
-					ixwTargetAddress[buf_i] = (u32)cur_wgt_frame->dvaddr_buffer[0];
-					/* Swap current and previous buffer address for next frame*/
-					SWAP(prev_wgt_frame->dvaddr_buffer[0], cur_wgt_frame->dvaddr_buffer[0], u32);
-				}
-			}
-			param_set->prev_wgt_dma_input.plane = prev_wgt_frame->planes;
-			param_set->dma_output_tnr_wgt.plane = cur_wgt_frame->planes;
+		/* Get internal buffer address for weight */
+		ret = __is_hw_isp_get_mcfp_internal_frame(hw_ip, instance, frame,
+				&device->ixw,
+				&prev_wgt_frame, &cur_wgt_frame, "wgt");
+		if (ret) {
+			mserr_hw("[MCFP] internal wgt frame is NULL", instance, hw_ip);
+			return -EINVAL;
 		}
 
-		if (iq_config->still_en || (cmd_yuv_out && cmd_prev_yuv_in)) {
-			/* MF-Still */
-			msdbg_hw(1, "[MCFP] Use img buffer from user\n", instance, hw_ip);
+		ixgTargetAddress[0] = (u32)prev_wgt_frame->dvaddr_buffer[0];
+		ixwTargetAddress[0] = (u32)cur_wgt_frame->dvaddr_buffer[0];
+		/*
+		 * Case 1 -  1/2 dma in video tnr normal mode
+		 * Case 2 -  0 ~ N-2 frame in N strip procssing. (swap in last striped-frame)
+		 */
+		if ((iq_config->skip_wdma && iq_config->tnr_mode == TNR_MODE_NORMAL) ||
+		    (stripe_enable && (stripe_idx < (param_set->stripe_input.total_count - 1)))) {
+			/* No swap */
+			/* for HW FRO */
+			for (buf_i = 1; buf_i < frame->num_buffers; buf_i++) {
+				ixgTargetAddress[buf_i] = (u32)prev_wgt_frame->dvaddr_buffer[0];
+				ixwTargetAddress[buf_i] = (u32)cur_wgt_frame->dvaddr_buffer[0];
+			}
+		} else {
+			/* Swap current and previous buffer address for next frame*/
+			SWAP(prev_wgt_frame->dvaddr_buffer[0], cur_wgt_frame->dvaddr_buffer[0], u32);
 
+			/* for HW FRO */
+			for (buf_i = 1; buf_i < frame->num_buffers; buf_i++) {
+				ixgTargetAddress[buf_i] = (u32)prev_wgt_frame->dvaddr_buffer[0];
+				ixwTargetAddress[buf_i] = (u32)cur_wgt_frame->dvaddr_buffer[0];
+				/* Swap current and previous buffer address for next frame*/
+				SWAP(prev_wgt_frame->dvaddr_buffer[0], cur_wgt_frame->dvaddr_buffer[0], u32);
+			}
+		}
+		param_set->prev_wgt_dma_input.plane = prev_wgt_frame->planes;
+		param_set->dma_output_tnr_wgt.plane = cur_wgt_frame->planes;
+
+		if (iq_config->still_en) {
+			/* MF-Still */
 			for (buf_i = 0; buf_i < frame->num_buffers; buf_i++) {
 				ixtTargetAddress[buf_i] = frame->ixtTargetAddress[buf_i];
 				ixvTargetAddress[buf_i] = frame->ixvTargetAddress[buf_i];
@@ -1125,12 +1107,12 @@ static void is_hw_isp_handle_start_interrupt(struct is_hw_ip *hw_ip, struct is_h
 								instance, hw_fcount, EVENT_FRAME_START, 0, NULL);
 	} else {
 		atomic_add(1, &hw_ip->count.fs);
-		_is_hw_frame_dbg_trace(hw_ip, hw_fcount, DEBUG_POINT_FRAME_START);
+		CALL_HW_OPS(hw_ip, dbg_trace, hw_ip, hw_fcount, DEBUG_POINT_FRAME_START);
 
 		if (unlikely(!atomic_read(&hardware->streaming[hardware->sensor_position[instance]])))
 			msinfo_hw("[F:%d]F.S\n", instance, hw_ip, hw_fcount);
 
-		is_hardware_frame_start(hw_ip, instance);
+		CALL_HW_IPS(hw_ip, frame_start, hw_ip, instance);
 	}
 }
 
@@ -1171,10 +1153,10 @@ static void is_hw_isp_handle_end_interrupt(struct is_hw_ip *hw_ip, struct is_hw_
 		is_lib_isp_event_notifier(hw_ip, &hw_isp->lib[instance],
 									instance, hw_fcount, EVENT_FRAME_END, 0, NULL);
 	} else {
-		_is_hw_frame_dbg_trace(hw_ip, hw_fcount, DEBUG_POINT_FRAME_END);
+		CALL_HW_OPS(hw_ip, dbg_trace, hw_ip, hw_fcount, DEBUG_POINT_FRAME_END);
 		atomic_add(1, &hw_ip->count.fe);
 
-		is_hardware_frame_done(hw_ip, NULL, -1, IS_HW_CORE_END,
+		CALL_HW_OPS(hw_ip, frame_done, hw_ip, NULL, -1, IS_HW_CORE_END,
 							IS_SHOT_SUCCESS, true);
 
 		if (unlikely(!atomic_read(&hardware->streaming[hardware->sensor_position[instance]])))
@@ -1365,7 +1347,7 @@ static int __nocfi is_hw_isp_open(struct is_hw_ip *hw_ip, u32 instance, struct i
 	frame_manager_probe(hw_ip->framemgr, hw_ip->id, "HWISP");
 	frame_manager_open(hw_ip->framemgr, IS_MAX_HW_FRAME);
 
-	hw_ip->priv_info = vzalloc(sizeof(struct is_hw_isp));
+	hw_ip->priv_info = pablo_zalloc(sizeof(struct is_hw_isp), GFP_KERNEL);
 	if (!hw_ip->priv_info) {
 		mserr_hw("hw_ip->priv_info(null)", instance, hw_ip);
 		ret = -ENOMEM;
@@ -1385,7 +1367,7 @@ static int __nocfi is_hw_isp_open(struct is_hw_ip *hw_ip, u32 instance, struct i
 
 		/* init iq_set */
 		for (i = 0; i < IS_STREAM_COUNT; i++) {
-			hw_isp->iq_set[i][reg_idx].regs = vzalloc(sizeof(struct cr_set) * reg_cnt);
+			hw_isp->iq_set[i][reg_idx].regs = pablo_zalloc(sizeof(struct cr_set) * reg_cnt, GFP_KERNEL);
 			if (!hw_isp->iq_set[i][reg_idx].regs) {
 				mserr_hw("failed to alloc iq_set.regs", instance, hw_ip);
 				ret = -ENOMEM;
@@ -1399,7 +1381,7 @@ static int __nocfi is_hw_isp_open(struct is_hw_ip *hw_ip, u32 instance, struct i
 		/* init cur_hw_iq_set */
 		for (i = 0; i < COREX_MAX; i++) {
 			hw_isp->cur_hw_iq_set[i][reg_idx].regs =
-				vzalloc(sizeof(struct cr_set) * reg_cnt);
+				pablo_zalloc(sizeof(struct cr_set) * reg_cnt, GFP_KERNEL);
 			if (!hw_isp->cur_hw_iq_set[i][reg_idx].regs) {
 				mserr_hw("failed to alloc cur_hw_iq_set regs", instance, hw_ip);
 				ret = -ENOMEM;
@@ -1441,20 +1423,20 @@ err_regs_alloc:
 	for (reg_idx = ISP_REG_ITP; reg_idx < ISP_REG_MAX; reg_idx++) {
 		for (i = 0; i < IS_STREAM_COUNT; i++) {
 			if (hw_isp->iq_set[i][reg_idx].regs) {
-				vfree(hw_isp->iq_set[i][reg_idx].regs);
+				pablo_free(hw_isp->iq_set[i][reg_idx].regs);
 				hw_isp->iq_set[i][reg_idx].regs = NULL;
 			}
 		}
 		for (i = 0; i < COREX_MAX; i++) {
 			if (hw_isp->cur_hw_iq_set[i][reg_idx].regs) {
-				vfree(hw_isp->cur_hw_iq_set[i][reg_idx].regs);
+				pablo_free(hw_isp->cur_hw_iq_set[i][reg_idx].regs);
 				hw_isp->cur_hw_iq_set[i][reg_idx].regs = NULL;
 			}
 		}
 	}
 err_chain_create:
 err_lib_func:
-	vfree(hw_ip->priv_info);
+	pablo_free(hw_ip->priv_info);
 	hw_ip->priv_info = NULL;
 err_alloc:
 	frame_manager_close(hw_ip->framemgr);
@@ -1508,6 +1490,7 @@ static int is_hw_isp_init(struct is_hw_ip *hw_ip, u32 instance,
 			}
 		}
 	}
+	hw_ip->frame_type = f_type;
 
 	dns_base = __is_hw_isp_get_reg_base(ISP_REG_DNS);
 	mcfp0_base = __is_hw_isp_get_reg_base(ISP_REG_MCFP0);
@@ -1590,18 +1573,18 @@ static int is_hw_isp_close(struct is_hw_ip *hw_ip, u32 instance)
 	for (reg_idx = ISP_REG_ITP; reg_idx < ISP_REG_MAX; reg_idx++) {
 		for (i = 0; i < IS_STREAM_COUNT; i++) {
 			if (hw_isp->iq_set[i][reg_idx].regs) {
-				vfree(hw_isp->iq_set[i][reg_idx].regs);
+				pablo_free(hw_isp->iq_set[i][reg_idx].regs);
 				hw_isp->iq_set[i][reg_idx].regs = NULL;
 			}
 		}
 		for (i = 0; i < COREX_MAX; i++) {
 			if (hw_isp->cur_hw_iq_set[i][reg_idx].regs) {
-				vfree(hw_isp->cur_hw_iq_set[i][reg_idx].regs);
+				pablo_free(hw_isp->cur_hw_iq_set[i][reg_idx].regs);
 				hw_isp->cur_hw_iq_set[i][reg_idx].regs = NULL;
 			}
 		}
 	}
-	vfree(hw_isp);
+	pablo_free(hw_isp);
 	hw_ip->priv_info = NULL;
 
 	frame_manager_close(hw_ip->framemgr);
@@ -1788,8 +1771,6 @@ static int is_hw_isp_shot(struct is_hw_ip *hw_ip, struct is_frame *frame, ulong 
 	ulong debug_iq = (unsigned long)is_get_debug_param(IS_DEBUG_PARAM_IQ);
 	u32 strip_index, strip_total_count;
 	bool skip_isp_shot;
-	u32 cmd_wgt_out, cmd_prev_wgt_in;
-	u32 cmd_yuv_out, cmd_prev_yuv_in;
 
 	msdbg_hw(2, "[F%d][%s] is called\n", frame->instance, hw_ip, frame->fcount, __func__);
 
@@ -1874,11 +1855,6 @@ static int is_hw_isp_shot(struct is_hw_ip *hw_ip, struct is_frame *frame, ulong 
 #endif
 #endif
 
-	cmd_wgt_out = param_set->dma_output_tnr_wgt.cmd;
-	cmd_prev_wgt_in = param_set->prev_wgt_dma_input.cmd;
-	cmd_yuv_out = param_set->dma_output_tnr_prev.cmd;
-	cmd_prev_yuv_in = param_set->prev_dma_input.cmd;
-
 	param_set->instance_id = instance;
 	param_set->fcount = fcount;
 	/* multi-buffer */
@@ -1933,9 +1909,9 @@ static int is_hw_isp_shot(struct is_hw_ip *hw_ip, struct is_frame *frame, ulong 
 		}
 
 		if (likely(!test_bit(hw_ip->id, (unsigned long *)&debug_iq))) {
-			_is_hw_frame_dbg_trace(hw_ip, fcount, DEBUG_POINT_RTA_REGS_E);
+			CALL_HW_OPS(hw_ip, dbg_trace, hw_ip, fcount, DEBUG_POINT_RTA_REGS_E);
 			ret = __is_hw_isp_set_rta_regs(hw_ip, set_id, hw_isp, instance);
-			_is_hw_frame_dbg_trace(hw_ip, fcount, DEBUG_POINT_RTA_REGS_X);
+			CALL_HW_OPS(hw_ip, dbg_trace, hw_ip, fcount, DEBUG_POINT_RTA_REGS_X);
 			if (ret > 0) {
 				msinfo_hw("set_regs is not called from ddk\n", instance, hw_ip);
 				bypass_iq = true;
@@ -2030,11 +2006,6 @@ static int is_hw_isp_shot(struct is_hw_ip *hw_ip, struct is_frame *frame, ulong 
 		goto shot_fail_recovery;
 	}
 
-	param_set->dma_output_tnr_wgt.cmd = cmd_wgt_out;
-	param_set->prev_wgt_dma_input.cmd = cmd_prev_wgt_in;
-	param_set->dma_output_tnr_prev.cmd = cmd_yuv_out;
-	param_set->prev_dma_input.cmd = cmd_prev_yuv_in;
-
 	set_bit(HW_CONFIG, &hw_ip->state);
 
 	return 0;
@@ -2087,31 +2058,6 @@ static int is_hw_isp_get_meta(struct is_hw_ip *hw_ip, struct is_frame *frame, ul
 	return 0;
 }
 
-static int is_hw_isp_get_cap_meta(struct is_hw_ip *hw_ip, ulong hw_map,
-	u32 instance, u32 fcount, u32 size, ulong addr)
-{
-	int ret = 0;
-	struct is_hw_isp *hw_isp;
-
-	if (!test_bit_variables(hw_ip->id, &hw_map))
-		return 0;
-
-	hw_isp = (struct is_hw_isp *)hw_ip->priv_info;
-	if (unlikely(!hw_isp)) {
-		mserr_hw("priv_info is NULL", instance, hw_ip);
-		return -EINVAL;
-	}
-
-	if (IS_ENABLED(ISP_DDK_LIB_CALL)) {
-		ret = is_lib_isp_get_cap_meta(hw_ip, &hw_isp->lib[instance],
-				instance, fcount, size, addr);
-		if (ret)
-			mserr_hw("get_cap_meta fail", instance, hw_ip);
-	}
-
-	return ret;
-}
-
 static int is_hw_isp_frame_ndone(struct is_hw_ip *hw_ip, struct is_frame *frame,
 	u32 instance, enum ShotErrorType done_type)
 {
@@ -2122,7 +2068,7 @@ static int is_hw_isp_frame_ndone(struct is_hw_ip *hw_ip, struct is_frame *frame,
 	if (test_bit(hw_ip->id, &frame->core_flag))
 		output_id = IS_HW_CORE_END;
 
-	return is_hardware_frame_done(hw_ip, frame, -1,
+	return CALL_HW_OPS(hw_ip, frame_done, hw_ip, frame, -1,
 		IS_HW_CORE_END, done_type, false);
 }
 
@@ -2435,85 +2381,85 @@ int is_hw_isp_set_config(struct is_hw_ip *hw_ip, u32 chain_id, u32 instance, u32
 	hw_isp = (struct is_hw_isp *)hw_ip->priv_info;
 
 	if (hw_isp->iq_config[instance].geomatch_en != isp_config->geomatch_en)
-		msinfo_hw("[F:%d] MCFP geomatch en: %d -> %d", instance, hw_ip, fcount,
+		msinfo_hw("[F:%d] MCFP geomatch en: %d -> %d\n", instance, hw_ip, fcount,
 			hw_isp->iq_config[instance].geomatch_en,
 			isp_config->geomatch_en);
 
 	if (hw_isp->iq_config[instance].geomatch_bypass != isp_config->geomatch_bypass)
-		msinfo_hw("[F:%d] MCFP geomatch bypass: %d -> %d %s", instance, hw_ip, fcount,
+		msinfo_hw("[F:%d] MCFP geomatch bypass: %d -> %d %s\n", instance, hw_ip, fcount,
 			hw_isp->iq_config[instance].geomatch_bypass,
 			isp_config->geomatch_bypass,
 			isp_config->geomatch_en ? (isp_config->geomatch_bypass ? "GMC Mode" : "LMC Mode") : "");
 
 	if (hw_isp->iq_config[instance].bgdc_en != isp_config->bgdc_en)
-		msinfo_hw("[F:%d] MCFP bgdc_en: %d -> %d", instance, hw_ip, fcount,
+		msinfo_hw("[F:%d] MCFP bgdc_en: %d -> %d\n", instance, hw_ip, fcount,
 			hw_isp->iq_config[instance].bgdc_en,
 			isp_config->bgdc_en);
 
 	if (hw_isp->iq_config[instance].mixer_en != isp_config->mixer_en)
-		msinfo_hw("[F:%d] MCFP mixer_en: %d -> %d", instance, hw_ip, fcount,
+		msinfo_hw("[F:%d] MCFP mixer_en: %d -> %d\n", instance, hw_ip, fcount,
 			hw_isp->iq_config[instance].mixer_en,
 			isp_config->mixer_en);
 
 	if (hw_isp->iq_config[instance].still_en != isp_config->still_en)
-		msinfo_hw("[F:%d] MCFP still enable: %d -> %d", instance, hw_ip, fcount,
+		msinfo_hw("[F:%d] MCFP still enable: %d -> %d\n", instance, hw_ip, fcount,
 			hw_isp->iq_config[instance].still_en,
 			isp_config->still_en);
 
 	if (hw_isp->iq_config[instance].tnr_mode != isp_config->tnr_mode)
-		msinfo_hw("[F:%d] MCFP tnr_mode: %d -> %d", instance, hw_ip, fcount,
+		msinfo_hw("[F:%d] MCFP tnr_mode: %d -> %d\n", instance, hw_ip, fcount,
 			hw_isp->iq_config[instance].tnr_mode,
 			isp_config->tnr_mode);
 
 	if (hw_isp->iq_config[instance].img_bit != isp_config->img_bit)
-		msinfo_hw("[F:%d] MCFP img bit: %d -> %d", instance, hw_ip, fcount,
+		msinfo_hw("[F:%d] MCFP img bit: %d -> %d\n", instance, hw_ip, fcount,
 			hw_isp->iq_config[instance].img_bit,
 			isp_config->img_bit);
 
 	if (hw_isp->iq_config[instance].wgt_bit != isp_config->wgt_bit)
-		msinfo_hw("[F:%d] MCFP wgt bit: %d -> %d", instance, hw_ip, fcount,
+		msinfo_hw("[F:%d] MCFP wgt bit: %d -> %d\n", instance, hw_ip, fcount,
 			hw_isp->iq_config[instance].wgt_bit,
 			isp_config->wgt_bit);
 
 	if (hw_isp->iq_config[instance].top_nflbc_6line != isp_config->top_nflbc_6line)
-		msinfo_hw("[F:%d] MCFP top_nflbc_6line: %d -> %d", instance, hw_ip, fcount,
+		msinfo_hw("[F:%d] MCFP top_nflbc_6line: %d -> %d\n", instance, hw_ip, fcount,
 			hw_isp->iq_config[instance].top_nflbc_6line,
 			isp_config->top_nflbc_6line);
 
 	if (hw_isp->iq_config[instance].top_otfout_mask_clean != isp_config->top_otfout_mask_clean)
-		msinfo_hw("[F:%d] MCFP top_otfout_mask_clean: %d -> %d", instance, hw_ip, fcount,
+		msinfo_hw("[F:%d] MCFP top_otfout_mask_clean: %d -> %d\n", instance, hw_ip, fcount,
 			hw_isp->iq_config[instance].top_otfout_mask_clean,
 			isp_config->top_otfout_mask_clean);
 
 	if (hw_isp->iq_config[instance].top_otfout_mask_dirty != isp_config->top_otfout_mask_dirty)
-		msinfo_hw("[F:%d] MCFP top_otfout_mask_dirty: %d -> %d", instance, hw_ip, fcount,
+		msinfo_hw("[F:%d] MCFP top_otfout_mask_dirty: %d -> %d\n", instance, hw_ip, fcount,
 			hw_isp->iq_config[instance].top_otfout_mask_dirty,
 			isp_config->top_otfout_mask_dirty);
 
 	if (hw_isp->iq_config[instance].drc_dstr_bypass != isp_config->drc_dstr_bypass)
-		msinfo_hw("[F:%d] ITP/DNS drc_dstr_bypass: %d -> %d", instance, hw_ip, fcount,
+		msinfo_hw("[F:%d] ITP/DNS drc_dstr_bypass: %d -> %d\n", instance, hw_ip, fcount,
 			hw_isp->iq_config[instance].drc_dstr_bypass,
 			isp_config->drc_dstr_bypass);
 
 	if ((hw_isp->iq_config[instance].drc_dstr_grid_x != isp_config->drc_dstr_grid_x) ||
 	    (hw_isp->iq_config[instance].drc_dstr_grid_y != isp_config->drc_dstr_grid_y))
-		msinfo_hw("[F:%d] ITP/DNS drc_dstr_grid_size: %dx%d -> %dx%d",
+		msinfo_hw("[F:%d] ITP/DNS drc_dstr_grid_size: %dx%d -> %dx%d\n",
 			instance, hw_ip, fcount,
 			hw_isp->iq_config[instance].drc_dstr_grid_x, hw_isp->iq_config[instance].drc_dstr_grid_y,
 			isp_config->drc_dstr_grid_x, isp_config->drc_dstr_grid_y);
 
 	if (hw_isp->iq_config[instance].dirty_bayer_en != isp_config->dirty_bayer_en)
-		msinfo_hw("[F:%d] ITP/DNS dirty_bayer_en: %d -> %d", instance, hw_ip, fcount,
+		msinfo_hw("[F:%d] ITP/DNS dirty_bayer_en: %d -> %d\n", instance, hw_ip, fcount,
 			hw_isp->iq_config[instance].dirty_bayer_en,
 			isp_config->dirty_bayer_en);
 
 	if (hw_isp->iq_config[instance].ww_lc_en != isp_config->ww_lc_en)
-		msinfo_hw("[F:%d] ITP/DNS ww_lc_en: %d -> %d", instance, hw_ip, fcount,
+		msinfo_hw("[F:%d] ITP/DNS ww_lc_en: %d -> %d\n", instance, hw_ip, fcount,
 			hw_isp->iq_config[instance].ww_lc_en,
 			isp_config->ww_lc_en);
 
 	if (hw_isp->iq_config[instance].tnr_input_en != isp_config->tnr_input_en)
-		msinfo_hw("[F:%d] ITP/DNS tnr_input_en: %d -> %d", instance, hw_ip, fcount,
+		msinfo_hw("[F:%d] ITP/DNS tnr_input_en: %d -> %d\n", instance, hw_ip, fcount,
 			hw_isp->iq_config[instance].tnr_input_en,
 			isp_config->tnr_input_en);
 
@@ -2523,7 +2469,7 @@ int is_hw_isp_set_config(struct is_hw_ip *hw_ip, u32 chain_id, u32 instance, u32
 			isp_config->sensor_center_x);
 
 	if (hw_isp->iq_config[instance].sensor_center_y != isp_config->sensor_center_y)
-		msinfo_hw("[F:%d] ITP/DNS sensor_center_y: %d -> %d", instance, hw_ip, fcount,
+		msinfo_hw("[F:%d] ITP/DNS sensor_center_y: %d -> %d\n", instance, hw_ip, fcount,
 			hw_isp->iq_config[instance].sensor_center_y,
 			isp_config->sensor_center_y);
 
@@ -2560,7 +2506,6 @@ const struct is_hw_ip_ops is_hw_isp_ops = {
 	.shot			= is_hw_isp_shot,
 	.set_param		= is_hw_isp_set_param,
 	.get_meta		= is_hw_isp_get_meta,
-	.get_cap_meta		= is_hw_isp_get_cap_meta,
 	.frame_ndone		= is_hw_isp_frame_ndone,
 	.load_setfile		= is_hw_isp_load_setfile,
 	.apply_setfile		= is_hw_isp_apply_setfile,

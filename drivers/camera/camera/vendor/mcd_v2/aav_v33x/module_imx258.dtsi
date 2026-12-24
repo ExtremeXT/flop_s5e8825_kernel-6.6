@@ -107,20 +107,6 @@
 						vc2 = </* in */ 2 HW_FORMAT_UNKNOWN 0  0		/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
 						vc3 = </* in */ 0 HW_FORMAT_UNKNOWN 0 0		/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
 					};
-					mode5 {
-						common = <2064 1548 30 0 5 CSI_DATA_LANES_4 1092 CSI_MODE_DT_ONLY LRTE_DISABLE PD_NONE EX_NONE>;
-						vc0 = </* in */ 0 HW_FORMAT_RAW10 2064 1548	/* out */ HW_FORMAT_RAW10 VC_NOTHING 0 0>;
-						vc1 = </* in */ 1 HW_FORMAT_UNKNOWN 0 0	/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
-						vc2 = </* in */ 2 HW_FORMAT_UNKNOWN 0  0		/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
-						vc3 = </* in */ 0 HW_FORMAT_UNKNOWN 0 0		/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
-					};
-					mode6{
-						common = <2064 1160 30 0 6 CSI_DATA_LANES_4 1092 CSI_MODE_DT_ONLY LRTE_DISABLE PD_NONE EX_NONE>;
-						vc0 = </* in */ 0 HW_FORMAT_RAW10 2064 1160	/* out */ HW_FORMAT_RAW10 VC_NOTHING 0 0>;
-						vc1 = </* in */ 1 HW_FORMAT_UNKNOWN 0 0	/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
-						vc2 = </* in */ 2 HW_FORMAT_UNKNOWN 0  0		/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
-						vc3 = </* in */ 0 HW_FORMAT_UNKNOWN 0 0		/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
-					};
 				};
 
 				power_seq {
@@ -133,9 +119,9 @@
 						/* A start node number should be over the 10 for reserved number 0~9. */
 						/* pname = "name"; pin = <act value dealy voltage>; gpio = <gpx# # 0x1>; */
 						10 { pname = "sen_rst low"; pin = <PIN_OUTPUT 0 500>; gpio = <&gpm13 0 0x1>; };
-						20 { pname = "VDDA_2.8V_SUB"; pin = <PIN_REGULATOR 1 0>; };
-						30 { pname = "VDDIO_1.8V_CAM"; pin = <PIN_REGULATOR 1 100>; };
-						40 { pname = "VDDD_1.2V_SUB"; pin = <PIN_REGULATOR 1 500>; };
+						20 { pname = "VDDA_2.8V_SUB"; pin = <PIN_REGULATOR 1 500>; };
+						30 { pname = "VDDIO_1.8V_CAM"; pin = <PIN_REGULATOR 1 500>; };
+						40 { pname = "VDDD_1.2V_SUB"; pin = <PIN_REGULATOR 1 1000>; };
 						50 { pname = "on_i2c"; pin = <PIN_I2C 1 100>; };
 						60 { pname = "pin"; pin = <PIN_FUNCTION 2 0>; };
 						70 { pname = "MCLK"; pin = <PIN_MCLK 1 500>; gpio = <&gpg0 3 0x1>; };
@@ -152,10 +138,7 @@
 						10 { pname = "pin"; pin = <PIN_FUNCTION 0 500>; };
 						20 { pname = "sen_rst low"; pin = <PIN_OUTPUT 0 0>; gpio = <&gpm13 0 0x1>; };
 						30 { pname = "off_i2c"; pin = <PIN_I2C 0 0>; };
-						40 { pname = "MCLK"; pin = <PIN_MCLK 1 500>; gpio = <&gpg0 3 0x1>; };
-						41 { pname = "pin"; pin = <PIN_FUNCTION 0 0>; };
-						42 { pname = "pin"; pin = <PIN_FUNCTION 1 0>; };
-						43 { pname = "pin"; pin = <PIN_FUNCTION 0 0>; };
+						40 { pname = "MCLK"; pin = <PIN_MCLK 0 500>; gpio = <&gpg0 3 0x1>; };
 						50 { pname = "VDDD_1.2V_SUB"; pin = <PIN_REGULATOR 0 0>; };
 						60 { pname = "VDDIO_1.8V_CAM"; pin = <PIN_REGULATOR 0 0>; };
 						70 { pname = "VDDA_2.8V_SUB"; pin = <PIN_REGULATOR 0 0>; };

@@ -14,7 +14,7 @@
 #include <linux/slab.h>
 #include <linux/module.h>
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 
 #include "is-actuator-ak737x.h"
 #include "is-device-sensor.h"
@@ -214,8 +214,8 @@ static int sensor_ak737x_init_position(struct i2c_client *client,
 		sensor_ak737x_print_log(init_step);
 
 	} else {
-		/* wide, tele camera uses previous position at initial time */
-		if (actuator->device == 1 || actuator->position == 0)
+		/* use previous position at initial time */
+		if (actuator->position == 0)
 			actuator->position = actuator->vendor_first_pos;
 
 		ret = sensor_ak737x_write_position(client, actuator->position);
@@ -298,6 +298,14 @@ static int sensor_ak737x_soft_landing_on_recording(struct v4l2_subdev *subdev)
 
 		pr_info("[%s][%d] X\n", __func__, actuator->device);
 	}
+#if defined(AK737X_SOFT_LANDING_DELAY_ON_DIRECTORS_VIEW)
+	else {
+		if (actuator->sensor_peri->cis.cis_data->is_data.scene_mode == AA_SCENE_MODE_DIRECTORS_VIEW) {
+			info("[%s] delay before sleep mode\n", __func__);
+			msleep(AK737X_SOFT_LANDING_DELAY_ON_DIRECTORS_VIEW);
+		}
+	}
+#endif
 
 p_err:
 	I2C_MUTEX_UNLOCK(actuator->i2c_lock);
@@ -718,6 +726,55 @@ p_err:
 }
 #endif
 
+int sensor_ak737x_actuator_get_hall_value(struct v4l2_subdev *subdev, u16 *hall_value)
+{
+	int ret = 0;
+	struct is_actuator *actuator;
+	struct i2c_client *client;
+	u8 current_mode, hall_hbyte, hall_lbyte;
+
+	*hall_value = 0;
+
+	WARN_ON(!subdev);
+
+	actuator = (struct is_actuator *)v4l2_get_subdevdata(subdev);
+	WARN_ON(!actuator);
+
+	client = actuator->client;
+	if (unlikely(!client)) {
+		err("client is NULL");
+		ret = -EINVAL;
+		return ret;
+	}
+
+	I2C_MUTEX_LOCK(actuator->i2c_lock);
+
+	ret = is_sensor_addr8_read8(client, 0x02, &current_mode);
+	if (ret) {
+		err("actuator i2c failed");
+		ret = -EINVAL;
+		goto p_err;
+	}
+
+	current_mode = current_mode & 0x60;
+	if (current_mode != 0x00) {
+		err("actuator is not active, current_mode=%d", current_mode);
+		ret = -EINVAL;
+		goto p_err;
+	}
+
+	is_sensor_addr8_read8(client, 0x84, &hall_hbyte);
+	is_sensor_addr8_read8(client, 0x85, &hall_lbyte);
+	*hall_value = ((u16)hall_hbyte) << 4 | ((u16)hall_lbyte) >> 4;
+
+	info("[%s] 0x84=%d, 0x85=%d, hall_value=%d\n", __func__, hall_hbyte, hall_lbyte, *hall_value);
+
+p_err:
+	I2C_MUTEX_UNLOCK(actuator->i2c_lock);
+
+	return ret;
+}
+
 static const struct v4l2_subdev_core_ops core_ops = {
 	.init = sensor_ak737x_actuator_init,
 	.ioctl = sensor_ak737x_actuator_ioctl,
@@ -732,9 +789,11 @@ static struct is_actuator_ops actuator_ops = {
 	.set_active = sensor_ak737x_actuator_set_active,
 #endif
 	.soft_landing_on_recording = sensor_ak737x_soft_landing_on_recording,
+	.get_hall_value = sensor_ak737x_actuator_get_hall_value,
 };
 
-int sensor_ak737x_actuator_probe(struct i2c_client *client)
+int sensor_ak737x_actuator_probe(struct i2c_client *client,
+		const struct i2c_device_id *id)
 {
 	int ret = 0;
 	struct is_core *core;
@@ -805,7 +864,7 @@ int sensor_ak737x_actuator_probe(struct i2c_client *client)
 
 	device = &core->sensor[sensor_id];
 
-	actuator = kzalloc(sizeof(struct is_actuator), GFP_KERNEL);
+	actuator = pablo_zalloc(sizeof(struct is_actuator), GFP_KERNEL);
 	if (!actuator) {
 		err("actuator is NULL");
 		ret = -ENOMEM;
@@ -829,11 +888,11 @@ int sensor_ak737x_actuator_probe(struct i2c_client *client)
 		actuator->vendor_soft_landing_list_len = 0;
 	}
 
-	subdev_actuator = kzalloc(sizeof(struct v4l2_subdev), GFP_KERNEL);
+	subdev_actuator = pablo_zalloc(sizeof(struct v4l2_subdev), GFP_KERNEL);
 	if (!subdev_actuator) {
 		err("subdev_actuator is NULL");
 		ret = -ENOMEM;
-		kfree(actuator);
+		pablo_free(actuator);
 		goto p_err;
 	}
 

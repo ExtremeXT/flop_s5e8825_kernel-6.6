@@ -20,7 +20,7 @@
 #include <linux/clk.h>
 #include <linux/regulator/consumer.h>
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 #include <linux/module.h>
 #include <linux/moduleparam.h>
 #include <linux/platform_device.h>
@@ -46,14 +46,14 @@
 #define DRIVER_NAME_REAR4 "rear4-otprom-i2c"
 #define DRIVER_NAME_FRONT4 "front4-otprom-i2c"
 
-static int sensor_otprom_probe(struct i2c_client *client)
+static int sensor_otprom_probe(struct i2c_client *client,
+	const struct i2c_device_id *id)
 {
 	struct is_core *core;
 	static bool probe_retried = false;
 	struct is_device_eeprom *otprom;
 	struct is_vender_specific *specific;
 
-	const struct i2c_device_id *id = i2c_client_get_device_id(client);
 	core = is_get_is_core();
 	if (!core)
 		goto probe_defer;
@@ -87,11 +87,7 @@ static int sensor_otprom_probe(struct i2c_client *client)
 	if (client->dev.of_node) {
 #if defined(CAMERA_UWIDE_DUALIZED)
 		if(otprom->driver_data == ROM_ID_REAR3)
-			is_sec_set_rear3_dualized_rom_probe();
-#endif
-#if defined(FRONT_OTPROM_EEPROM)
-		if(otprom->driver_data == ROM_ID_FRONT)
-			is_sec_set_front_dualized_rom_probe();
+                	is_sec_set_rear3_dualized_rom_probe();
 #endif
 		if(is_vendor_rom_parse_dt(client->dev.of_node, otprom->driver_data)) {
 			probe_err("parsing device tree is fail");
@@ -116,9 +112,11 @@ probe_defer:
 
 }
 
-static void sensor_otprom_remove(struct i2c_client *client)
+static int sensor_otprom_remove(struct i2c_client *client)
 {
-	return;
+	int ret = 0;
+
+	return ret;
 }
 
 #ifdef CONFIG_OF

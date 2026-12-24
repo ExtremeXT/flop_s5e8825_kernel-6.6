@@ -109,13 +109,13 @@ static int is_hw_mcfp_handle_interrupt(u32 id, void *context)
 					strip_index, NULL);
 		} else {
 			atomic_add((hw_ip->num_buffers & 0xffff), &hw_ip->count.fs);
-			_is_hw_frame_dbg_trace(hw_ip, hw_fcount,
+			CALL_HW_OPS(hw_ip, dbg_trace, hw_ip, hw_fcount,
 					DEBUG_POINT_FRAME_START);
 			if (!atomic_read(&hardware->streaming[hardware->sensor_position[instance]]))
 				msinfo_hw("[F:%d]F.S\n", instance, hw_ip,
 						hw_fcount);
 
-			is_hardware_frame_start(hw_ip, instance);
+			CALL_HW_OPS(hw_ip, frame_start, hw_ip, instance);
 		}
 	}
 
@@ -125,11 +125,11 @@ static int is_hw_mcfp_handle_interrupt(u32 id, void *context)
 					instance, hw_fcount, EVENT_FRAME_END,
 					strip_index, NULL);
 		} else {
-			_is_hw_frame_dbg_trace(hw_ip, hw_fcount,
+			CALL_HW_OPS(hw_ip, dbg_trace, hw_ip, hw_fcount,
 					DEBUG_POINT_FRAME_END);
 			atomic_add((hw_ip->num_buffers & 0xffff), &hw_ip->count.fe);
 
-			is_hardware_frame_done(hw_ip, NULL, -1, IS_HW_CORE_END,
+			CALL_HW_OPS(hw_ip, frame_done, hw_ip, NULL, -1, IS_HW_CORE_END,
 					IS_SHOT_SUCCESS, true);
 
 			if (!atomic_read(&hardware->streaming[hardware->sensor_position[instance]]))
@@ -385,14 +385,14 @@ static void __is_hw_mcfp_free_iqset(struct is_hw_ip *hw_ip)
 
 	for (set_i = 0; set_i < COREX_MAX; set_i++) {
 		if (hw->cur_hw_iq_set[set_i].regs) {
-			vfree(hw->cur_hw_iq_set[set_i].regs);
+			pablo_free(hw->cur_hw_iq_set[set_i].regs);
 			hw->cur_hw_iq_set[set_i].regs = NULL;
 		}
 	}
 
 	for (set_i = 0; set_i < IS_STREAM_COUNT; set_i++) {
 		if (hw->iq_set[set_i].regs) {
-			vfree(hw->iq_set[set_i].regs);
+			pablo_free(hw->iq_set[set_i].regs);
 			hw->iq_set[set_i].regs = NULL;
 		}
 	}
@@ -407,7 +407,7 @@ static int __is_hw_mcfp_alloc_iqset(struct is_hw_ip *hw_ip)
 	u32 set_i;
 
 	for (set_i = 0; set_i < IS_STREAM_COUNT; set_i++) {
-		hw->iq_set[set_i].regs = vzalloc(sizeof(struct cr_set) * reg_cnt);
+		hw->iq_set[set_i].regs = pablo_zalloc(sizeof(struct cr_set) * reg_cnt, GFP_KERNEL);
 		if (!hw->iq_set[set_i].regs) {
 			mserr_hw("failed to alloc iq_set[%d].regs", instance, hw_ip, set_i);
 			ret = -ENOMEM;
@@ -416,7 +416,7 @@ static int __is_hw_mcfp_alloc_iqset(struct is_hw_ip *hw_ip)
 	}
 
 	for (set_i = 0; set_i < COREX_MAX; set_i++) {
-		hw->cur_hw_iq_set[set_i].regs = vzalloc(sizeof(struct cr_set) * reg_cnt);
+		hw->cur_hw_iq_set[set_i].regs = pablo_zalloc(sizeof(struct cr_set) * reg_cnt, GFP_KERNEL);
 		if (!hw->cur_hw_iq_set[set_i].regs) {
 			mserr_hw("failed to alloc cur_hw_iq_set[%d].regs", instance, hw_ip, set_i);
 			ret = -ENOMEM;
@@ -444,7 +444,7 @@ static int __nocfi is_hw_mcfp_open(struct is_hw_ip *hw_ip, u32 instance,
 	frame_manager_probe(hw_ip->framemgr, hw_ip->id, "HWMCFP");
 	frame_manager_open(hw_ip->framemgr, IS_MAX_HW_FRAME);
 
-	hw_ip->priv_info = vzalloc(sizeof(struct is_hw_mcfp));
+	hw_ip->priv_info = pablo_zalloc(sizeof(struct is_hw_mcfp), GFP_KERNEL);
 	if (!hw_ip->priv_info) {
 		mserr_hw("hw_ip->priv_info(null)", instance, hw_ip);
 		ret = -ENOMEM;
@@ -507,7 +507,7 @@ err_iqset_alloc:
 
 err_chain_create:
 err_lib_func:
-	vfree(hw_ip->priv_info);
+	pablo_free(hw_ip->priv_info);
 	hw_ip->priv_info = NULL;
 err_alloc:
 	frame_manager_close(hw_ip->framemgr);
@@ -558,6 +558,7 @@ static int is_hw_mcfp_init(struct is_hw_ip *hw_ip, u32 instance,
 			}
 		}
 	}
+	hw_ip->frame_type = f_type;
 
 	for (input_id = MCFP_RDMA_CUR_IN_Y; input_id < MCFP_RDMA_MAX; input_id++) {
 		ret = mcfp_hw_rdma_create(&hw_mcfp->rdma[input_id], hw_ip->regs[REG_SETA], input_id);
@@ -619,7 +620,7 @@ static int is_hw_mcfp_close(struct is_hw_ip *hw_ip, u32 instance)
 
 	__is_hw_mcfp_free_iqset(hw_ip);
 
-	vfree(hw_ip->priv_info);
+	pablo_free(hw_ip->priv_info);
 	hw_ip->priv_info = NULL;
 
 	frame_manager_close(hw_ip->framemgr);
@@ -1334,9 +1335,9 @@ static int is_hw_mcfp_shot(struct is_hw_ip *hw_ip, struct is_frame *frame,
 				return ret;
 
 			if (likely(!test_bit(hw_ip->id, &debug_iq))) {
-				_is_hw_frame_dbg_trace(hw_ip, fcount, DEBUG_POINT_RTA_REGS_E);
+				CALL_HW_OPS(hw_ip, dbg_trace, hw_ip, fcount, DEBUG_POINT_RTA_REGS_E);
 				ret = __is_hw_mcfp_set_rta_regs(hw_ip, set_id, instance);
-				_is_hw_frame_dbg_trace(hw_ip, fcount, DEBUG_POINT_RTA_REGS_X);
+				CALL_HW_OPS(hw_ip, dbg_trace, hw_ip, fcount, DEBUG_POINT_RTA_REGS_X);
 				if (ret)
 					msinfo_hw("set_regs is not called from ddk\n", instance, hw_ip);
 				else
@@ -1604,7 +1605,7 @@ static int is_hw_mcfp_frame_ndone(struct is_hw_ip *hw_ip, struct is_frame *frame
 
 	output_id = IS_HW_CORE_END;
 	if (test_bit(hw_ip->id, &frame->core_flag)) {
-		ret = is_hardware_frame_done(hw_ip, frame, -1,
+		ret = CALL_HW_OPS(hw_ip, frame_done, hw_ip, frame, -1,
 			output_id, done_type, false);
 	}
 
@@ -1851,33 +1852,33 @@ static int is_hw_mcfp_set_config(struct is_hw_ip *hw_ip, u32 chain_id, u32 insta
 	hw_mcfp = (struct is_hw_mcfp *)hw_ip->priv_info;
 
 	if (hw_mcfp->config[instance].geomatch_en != mcfp_config->geomatch_en)
-		msinfo_hw("[F:%d] MCFP geomatch enable: %d -> %d", instance, hw_ip, fcount,
+		msinfo_hw("[F:%d] MCFP geomatch enable: %d -> %d\n", instance, hw_ip, fcount,
 			hw_mcfp->config[instance].geomatch_en,
 			mcfp_config->geomatch_en);
 
 	if (hw_mcfp->config[instance].mixer_enable != mcfp_config->mixer_enable)
-		msinfo_hw("[F:%d] MCFP mixer enable: %d -> %d", instance, hw_ip, fcount,
+		msinfo_hw("[F:%d] MCFP mixer enable: %d -> %d\n", instance, hw_ip, fcount,
 			hw_mcfp->config[instance].mixer_enable,
 			mcfp_config->mixer_enable);
 
 	if (hw_mcfp->config[instance].still_en != mcfp_config->still_en)
-		msinfo_hw("[F:%d] MCFP still enable: %d -> %d", instance, hw_ip, fcount,
+		msinfo_hw("[F:%d] MCFP still enable: %d -> %d\n", instance, hw_ip, fcount,
 			hw_mcfp->config[instance].still_en,
 			mcfp_config->still_en);
 
 	if (hw_mcfp->config[instance].mixer_mode != mcfp_config->mixer_mode)
-		msinfo_hw("[F:%d] MCFP mode changed: %d -> %d", instance, hw_ip, fcount,
+		msinfo_hw("[F:%d] MCFP mode changed: %d -> %d\n", instance, hw_ip, fcount,
 			hw_mcfp->config[instance].mixer_mode,
 			mcfp_config->mixer_mode);
 
 	if (hw_mcfp->config[instance].geomatch_bypass != mcfp_config->geomatch_bypass)
-		msinfo_hw("[F:%d] MCFP geomatch bypass: %d -> %d", instance, hw_ip, fcount,
+		msinfo_hw("[F:%d] MCFP geomatch bypass: %d -> %d\n", instance, hw_ip, fcount,
 			hw_mcfp->config[instance].geomatch_bypass,
 			mcfp_config->geomatch_bypass);
 
 	if (!mcfp_config->still_en) {
 		if (hw_mcfp->config[instance].img_bit != mcfp_config->img_bit)
-			msinfo_hw("[F:%d] MCFP img bit: %d -> %d", instance, hw_ip, fcount,
+			msinfo_hw("[F:%d] MCFP img bit: %d -> %d\n", instance, hw_ip, fcount,
 				hw_mcfp->config[instance].img_bit,
 				mcfp_config->img_bit);
 	} else {
@@ -1892,7 +1893,7 @@ static int is_hw_mcfp_set_config(struct is_hw_ip *hw_ip, u32 chain_id, u32 insta
 
 	if (!mcfp_config->still_en) {
 		if (hw_mcfp->config[instance].wgt_bit != mcfp_config->wgt_bit)
-			msinfo_hw("[F:%d] MCFP wgt bit: %d -> %d", instance, hw_ip, fcount,
+			msinfo_hw("[F:%d] MCFP wgt bit: %d -> %d\n", instance, hw_ip, fcount,
 				hw_mcfp->config[instance].wgt_bit,
 				mcfp_config->wgt_bit);
 	} else {
@@ -1908,7 +1909,7 @@ static int is_hw_mcfp_set_config(struct is_hw_ip *hw_ip, u32 chain_id, u32 insta
 #if (DDK_INTERFACE_VER == 0x1010)
 	if (hw_mcfp->config[instance].motion_scale_x != mcfp_config->motion_scale_x ||
 	    hw_mcfp->config[instance].motion_scale_y != mcfp_config->motion_scale_y)
-		msinfo_hw("[F:%d] MCFP motion_scale: (%d x %d) -> (%d x %d)",
+		msinfo_hw("[F:%d] MCFP motion_scale: (%d x %d) -> (%d x %d)\n",
 			instance, hw_ip, fcount,
 			hw_mcfp->config[instance].motion_scale_x,
 			hw_mcfp->config[instance].motion_scale_y,

@@ -48,6 +48,7 @@ struct rational {
 #define CAMERA2_MAX_STRIPE_REGION_NUM		5
 
 #define EV_LIST_SIZE						24
+#define MANUAL_LIST_SIZE                                        5
 
 #define CAMERA2_MAX_MF_STILL_FRAME_NUM		10
 
@@ -55,7 +56,8 @@ struct rational {
 #define SHOT_MAGIC_NUMBER			0x56789234
 
 #define CHK_UPDATE_EXP_BY_RTA_CAPTURE_SCN(captureIntent) 0
-
+#define CHK_PIP_SAT_SCN(setfile)   \
+       ((setfile == ISS_SUB_SCENARIO_MULTIVIEW_RECORDING) ? 1 : 0)
 struct is_cap_meta_info {
 	u32 frame_count;
 	u32 dma_buf_fd;
@@ -81,7 +83,7 @@ enum is_subscenario_id {
 	ISS_SUB_SCENARIO_STILL_CAPTURE_ZOOM = 19,                                   /* 19: SR Zoom capture ( HDR Auto/Off ) */
 	ISS_SUB_SCENARIO_FULL_RESOLUTION_LOW_LIGHT_CAPTURE = 20,                    /* 20: Full resolution Low Light Capture  (HDR Auto/Off) */
 	ISS_SUB_SCENARIO_CROPPED_REMOSAIC_CAPTURE = 21,                             /* 21: Cropped remosaic capture (HDR Auto/Off) */
-	ISS_SUB_SCENARIO_MERGED_STILL_CAPTURE_SHORT_REF_LLHDR = 22,                 /* 22: Short Ref LLHDR capture (HDR Auto/Off) */
+	ISS_SUB_SCENARIO_STILL_CAPTURE_HYBRID_HDR = 22,                             /* 22: Hybrid HDR AIDenoiser Capture (HDR Auto/Off) */
 	ISS_SUB_SCENARIO_MERGED_STILL_REMOSAIC_CAPTURE_MFNR = 23,                   /* 23: Remosaic TNR capture (HDR Auto/Off) */
 	ISS_SUB_SCENARIO_MERGED_STILL_FUSION_CAPTURE = 24,                          /* 24: fusion capture (HDR Auto/Off) */
 	ISS_SUB_SCENARIO_MERGED_STILL_CAPTURE_GFHDR_SHORT = 25,                     /* 25: GFHDR Short capture (HDR Auto/Off) */
@@ -129,6 +131,13 @@ enum is_subscenario_id {
 	ISS_SUB_SCENARIO_FRONT_SMART_STAY = 70,                                     /* 70: Smart Stay */
 	ISS_SUB_SCENARIO_FRONT_3RD_PARY_VT = 71,                                    /* 3rd Party VT call (HDR Auto) */
 	ISS_SUB_SCENARIO_VIDEO_PRO_HIGH_SPEED = 72,                                 /* 72 : Pro video 120fps */
+	ISS_SUB_SCENARIO_3RD_PARTY_VIDEO_BINNING = 73,                              /* 73 : 3rd Party rear video binning (HDR Auto) */
+
+	ISS_SUB_SCENARIO_LIVE_OUTFOCUS_PREVIEW_IN_RCP = 81,                         /* 81: Bokeh RCP Preview  */
+	ISS_SUB_SCENARIO_LIVE_OUTFOCUS_CAPTURE_TNR_IN_RCP = 82,                     /* 82: Bokeh RCP TNR capture (HDR Auto) */
+	ISS_SUB_SCENARIO_LIVE_OUTFOCUS_CAPTURE_TNR_LLHDR_IN_RCP = 83,               /* 83: Bokeh RCP TNR LLS capture (0 EV) */
+	ISS_SUB_SCENARIO_LIVE_OUTFOCUS_CAPTURE_NIGHT_IN_RCP = 84,                   /* 84: Bokeh RCP NIGHT capture (HDR Auto) */
+	ISS_SUB_SCENARIO_LIVE_OUTFOCUS_CAPTURE_SINGLE_IN_RCP = 85,                  /* 85: Bokeh RCP TNR LLS capture (- EV) */
 
 	ISS_SUB_SCENARIO_VIDEO_ISPLP_TNR = 110,                                     /* TODO: 110: ISPLT_TNR */
 	ISS_SUB_END,
@@ -177,11 +186,12 @@ enum is_dvfs_scenario_common_mode {
 };
 
 enum is_dvfs_scenario_vendor {
-	IS_DVFS_SCENARIO_VENDOR_VT = 1,
-	IS_DVFS_SCENARIO_VENDOR_SSM = 2,
-	IS_DVFS_SCENARIO_VENDOR_VIDEO_HDR = 3,
+	IS_DVFS_SCENARIO_VENDOR_NONE         = 0,
+	IS_DVFS_SCENARIO_VENDOR_VT           = 1,
+	IS_DVFS_SCENARIO_VENDOR_SSM          = 2,
+	IS_DVFS_SCENARIO_VENDOR_VIDEO_HDR    = 3,
 	IS_DVFS_SCENARIO_VENDOR_SUPER_STEADY = 4,
-	IS_DVFS_SCENARIO_VENDOR_LOW_POWER = 5,
+	IS_DVFS_SCENARIO_VENDOR_LOW_POWER    = 5,
 };
 
 #define IS_DVFS_SCENARIO_WIDTH_SHIFT        0
@@ -433,6 +443,7 @@ enum processing_mode {
 
 	/* vendor feature */
 	PROCESSING_MODE_MANUAL = 100,
+	PROCESSING_MODE_SOFT = 101,
 };
 
 struct camera2_hotpixel_ctl {
@@ -650,7 +661,7 @@ struct camera2_stats_dm {
 	uint32_t			histogram[3 * 256];
 	int32_t 			sharpnessMap[2][2][3];
 	uint8_t 			lensShadingCorrectionMap;
-	float				lensShadingMap[4][17][13];	/* 4channel x grid width x grid height */
+	float				lensShadingMap[17 * 13 * 4]; // grid width * grid height * 4 channel
 	enum stats_scene_flicker	sceneFlicker;
 	int32_t 			hotPixelMap[CAMERA2_MAX_AVAILABLE_MODE][2];
 
@@ -699,14 +710,14 @@ enum aa_capture_intent {
 	AA_CAPTURE_INTENT_STILL_CAPTURE_SUPER_NIGHT_SHOT_HANDHELD_FAST          = 120,	/* 1st frame for JPEG+Thumbnail */
 	AA_CAPTURE_INTENT_STILL_CAPTURE_SUPER_NIGHT_SHOT_TRIPOD_FAST            = 121,	/* 1st frame for JPEG+Thumbnail */
 	AA_CAPTURE_INTENT_STILL_CAPTURE_SUPER_NIGHT_SHOT_TRIPOD_LE_FAST         = 122,	/* 1st frame for JPEG+Thumbnail */
-	AA_CAPTURE_INTENT_STILL_CAPTURE_CROPPED_REMOSAIC_DYNAMIC_SHOT           = 123,  /* Not used, Will be removed */
-	AA_CAPTURE_INTENT_STILL_CAPTURE_REMOSAIC_SINGLE_FLASH                   = 124,
-	AA_CAPTURE_INTENT_STILL_CAPTURE_CROPPED_REMOSAIC_SINGLE                 = 125,  /* Not used, Will be removed */
+	AA_CAPTURE_INTENT_STILL_CAPTURE_RCC_DYNAMIC_SHOT                        = 123,  /* Not used, Will be removed */
+	AA_CAPTURE_INTENT_STILL_CAPTURE_HIGHRES_SINGLE_FLASH                    = 124,
+	AA_CAPTURE_INTENT_STILL_CAPTURE_RCC_SINGLE                              = 125,  /* Not used, Will be removed */
 	AA_CAPTURE_INTENT_STILL_CAPTURE_SHORT_REF_LLHDR_DYNAMIC_SHOT            = 126,
-	AA_CAPTURE_INTENT_STILL_CAPTURE_PROCESSED_REMOSAIC_SINGLE               = 127,  /* Not used, Will be removed */
-	AA_CAPTURE_INTENT_STILL_CAPTURE_PROCESSED_REMOSAIC_DYNAMIC_SHOT         = 128,  /* Not used, Will be removed */
-	AA_CAPTURE_INTENT_STILL_CAPTURE_PROCESSED_REMOSAIC_MFHDR_DYNAMIC_SHOT   = 129,  /* Not used, Will be removed */
-	AA_CAPTURE_INTENT_STILL_CAPTURE_PROCESSED_REMOSAIC_SINGLE_FLASH         = 130,  /* Not used, Will be removed */
+	AA_CAPTURE_INTENT_STILL_CAPTURE_PROCESSED_HIGHRES_SINGLE                = 127,  /* Not used, Will be removed */
+	AA_CAPTURE_INTENT_STILL_CAPTURE_PROCESSED_HIGHRES_DYNAMIC_SHOT          = 128,  /* Not used, Will be removed */
+	AA_CAPTURE_INTENT_STILL_CAPTURE_PROCESSED_HIGHRES_MFHDR_DYNAMIC_SHOT    = 129,  /* Not used, Will be removed */
+	AA_CAPTURE_INTENT_STILL_CAPTURE_PROCESSED_HIGHRES_SINGLE_FLASH          = 130,  /* Not used, Will be removed */
 	AA_CAPTURE_INTENT_STILL_CAPTURE_AIF_DYNAMIC_SHOT                        = 131,
 	AA_CAPTURE_INTENT_STILL_CAPTURE_GFHDR_DYNAMIC_SHOT                      = 132,
 	AA_CAPTURE_INTENT_STILL_CAPTURE_SUPER_NIGHT_SHOT_EXTREME_DARK           = 133,
@@ -717,10 +728,27 @@ enum aa_capture_intent {
 	AA_CAPTURE_INTENT_STILL_CAPTURE_GALAXY_RAW_DYNAMIC_SHOT                 = 138,
 	AA_CAPTURE_INTENT_STILL_CAPTURE_REMOSAIC_LLHDR_DYNAMIC_SHOT             = 139,
 	AA_CAPTURE_INTENT_STILL_CAPTURE_AEB_HDR_LIKE                            = 140,
+	AA_CAPTURE_INTENT_STILL_CAPTURE_FUSION_HIGHRES_DYNAMIC_SHOT             = 141,
+	AA_CAPTURE_INTENT_STILL_CAPTURE_FUSION_HIGHRES_LLHDR_DYNAMIC_SHOT       = 142,
 	AA_CAPTURE_INTENT_STILL_CAPTURE_AI_HIGHRES_SINGLE                       = 150,
 	AA_CAPTURE_INTENT_STILL_CAPTURE_AI_HIGHRES_HDR                          = 151,
 	AA_CAPTURE_INTENT_STILL_CAPTURE_HYBRID_MFHDR_DYNAMIC_SHOT               = 160,
 	AA_CAPTURE_INTENT_STILL_CAPTURE_HYBRID_LLHDR_DYNAMIC_SHOT               = 161,
+	AA_CAPTURE_INTENT_STILL_CAPTURE_EXECUTOR_NIGHT_SHOT                     = 162,
+	AA_CAPTURE_INTENT_STILL_CAPTURE_LIGHT_TRAIL_SHOT                        = 163,
+	AA_CAPTURE_INTENT_STILL_CAPTURE_SUPER_NIGHT_SHOT_HANDHELD_POST_LIB      = 164,
+	AA_CAPTURE_INTENT_STILL_CAPTURE_SUPER_NIGHT_SHOT_TRIPOD_POST_LIB        = 165,
+	AA_CAPTURE_INTENT_STILL_CAPTURE_ASTRO_SHOT                              = 166,
+	AA_CAPTURE_INTENT_STILL_CAPTURE_REPEATED_MULTI_FRAME_LIST               = 167,  /* multiFrameEv, Iso, Exposure List */
+	AA_CAPTURE_INTENT_STILL_CAPTURE_HIGHRES_TNR                             = 168,
+	AA_CAPTURE_INTENT_STILL_CAPTURE_HYBRID_NNHDR_DYNAMIC_SHOT               = 169,
+	AA_CAPTURE_INTENT_STILL_CAPTURE_AI_ZOOM_NORMAL                          = 170,
+	AA_CAPTURE_INTENT_STILL_CAPTURE_AI_ZOOM_NEON                            = 171,
+	AA_CAPTURE_INTENT_STILL_CAPTURE_AI_ZOOM_NEON_AEB                        = 172,
+	AA_CAPTURE_INTENT_STILL_CAPTURE_AI_ZOOM_SR_NEON                         = 173,
+	AA_CAPTURE_INTENT_STILL_CAPTURE_AI_ZOOM_SR_BRIGHT_MOON                  = 174,
+	AA_CAPTURE_INTENT_STILL_CAPTURE_HIGHRES_EXPOSURE_DYNAMIC_SHOT           = 175,
+	AA_CAPTURE_INTENT_STILL_CAPTURE_HIGHRES_EXPERT_RAW_DYNAMIC_SHOT         = 176,
 
 	AA_CAPTURE_INTENT_VIDEO_RECORD_CHANGE_FPS                               = 500,
 
@@ -728,12 +756,13 @@ enum aa_capture_intent {
 	AA_CAPTURE_INTENT_STILL_CAPTURE_SPORT_MOTIONLEVEL1 = 90001,
 	AA_CAPTURE_INTENT_STILL_CAPTURE_SPORT_MOTIONLEVEL2 = 90002,
 	AA_CAPTURE_INTENT_STILL_CAPTURE_SUPER_MOON,
-	AA_CAPTURE_INTENT_STILL_CAPTURE_REMOSAIC_EXPOSURE_DYNAMIC_SHOT,
 };
 
 enum aa_captureExtraInfo_mask {
-	AA_CAPTURE_EXTRA_INFO_REMOSAIC_PROCESSED_BAYER = 1 << 0,   /* bit 0       */ 
+	AA_CAPTURE_EXTRA_INFO_REMOSAIC_PROCESSED_BAYER = 1 << 0,   /* bit 0       */
 	AA_CAPTURE_EXTRA_INFO_CROPPED_REMOSAIC_SEAMLESS = 1 << 1,   /* bit 1       */
+	AA_CAPTURE_EXTRA_INFO_PREVIEW_CROPPED_REMOSAIC_SEAMLESS = 1 << 2,   /* bit 2       */
+	AA_CAPTURE_EXTRA_INFO_SUB_CAM_CAPTURE = 1 << 3,            /* bit 3       */
 	AA_CAPTURE_EXTRA_INFO_CROPPED_REMOSAIC_ZOOM = 0xFF << 24,  /* bit 24 ~ 31 */
 };
 
@@ -742,13 +771,14 @@ static inline int CHK_MODECHANGE_SCN(int captureIntent) {
 
 	switch (captureIntent) {
 		case AA_CAPTURE_INTENT_STILL_CAPTURE_REMOSAIC_SINGLE:
-		case AA_CAPTURE_INTENT_STILL_CAPTURE_REMOSAIC_SINGLE_FLASH:
+		case AA_CAPTURE_INTENT_STILL_CAPTURE_HIGHRES_SINGLE_FLASH:
 		case AA_CAPTURE_INTENT_STILL_CAPTURE_REMOSAIC_DYNAMIC_SHOT:
 		case AA_CAPTURE_INTENT_STILL_CAPTURE_REMOSAIC_MFHDR_DYNAMIC_SHOT:
 		case AA_CAPTURE_INTENT_STILL_CAPTURE_REMOSAIC_LLHDR_DYNAMIC_SHOT:
-		case AA_CAPTURE_INTENT_STILL_CAPTURE_REMOSAIC_EXPOSURE_DYNAMIC_SHOT:
+		case AA_CAPTURE_INTENT_STILL_CAPTURE_HIGHRES_EXPOSURE_DYNAMIC_SHOT:
 		case AA_CAPTURE_INTENT_STILL_CAPTURE_AI_HIGHRES_SINGLE:
 		case AA_CAPTURE_INTENT_STILL_CAPTURE_AI_HIGHRES_HDR:
+		case AA_CAPTURE_INTENT_STILL_CAPTURE_HIGHRES_TNR:
 			ret = 1;
 			break;
 		default:
@@ -837,6 +867,10 @@ enum aa_scene_mode {
 	AA_SCENE_MODE_FHD_AUTO         = 144,
 	AA_SCENE_MODE_GALAXY_RAW       = 145,
 	AA_SCENE_MODE_AI_HIGHRES       = 146,
+	AA_SCENE_MODE_EXECUTOR_TOOL    = 147,
+	AA_SCENE_MODE_LIGHT_TRAIL      = 148,
+	AA_SCENE_MODE_ASTRO            = 149,
+	AA_SCENE_MODE_SW_ND_FILTER     = 150,
 };
 
 enum aa_effect_mode {
@@ -961,6 +995,7 @@ enum aa_afmode_option_bit {
 	AA_AFMODE_OPTION_BIT_OBJECT_TRACKING = 5,
 	AA_AFMODE_OPTION_BIT_AF_ROI_NO_CONV = 6,
 	AA_AFMODE_OPTION_BIT_MULTI_AF = 7,
+	AA_AFMODE_OPTION_BIT_AUTO_FRAMING = 8,
 };
 
 enum aa_afmode_ext {
@@ -1122,6 +1157,7 @@ enum aa_night_timelaps_mode {
 	AA_NIGHT_TIMELAPS_MODE_OFF = 0,
 	AA_NIGHT_TIMELAPS_MODE_ON_45X,
 	AA_NIGHT_TIMELAPS_MODE_ON_15X,
+	AA_NIGHT_TIMELAPS_MODE_ON_300X,
 };
 
 enum aa_capture_hint {
@@ -1151,9 +1187,21 @@ enum aa_ae_extra_mode {
 	AA_AE_EXTRA_MODE_ISO_PRIORITY     = 2,
 };
 
+enum aa_transient_action {
+	AA_TRANSIENT_ACTION_INVALID = -1,
+	AA_TRANSIENT_ACTION_NONE = 0,
+	AA_TRANSIENT_ACTION_ZOOMING,
+	AA_TRANSIENT_ACTION_MANUAL_FOCUSING,
+};
+
 enum aa_transient_capture_action {
 	AA_TRANSIENT_CAPTURE_ACTION_OFF = 0,
 	AA_TRANSIENT_CAPTURE_ACTION_FAST_CAPTURE = 1,
+};
+
+enum aa_remosaic_crop_zoom_ratio {
+	AA_REMOSAIC_CROP_ZOOM_RATIO_INVALID = -1,
+	AA_REMOSAIC_CROP_ZOOM_RATIO_NONE = 0,
 };
 
 enum aa_aeb_state {
@@ -1169,6 +1217,22 @@ enum aa_moire_trigger {
 enum aa_moire_result {
 	AA_MOIRE_NOT_DETECTED = 0,
 	AA_MOIRE_DETECTED,
+};
+
+enum aa_sensor_state {
+	AA_SENSOR_STATE_NORMAL           = 0,
+	AA_SENSOR_STATE_CROPPED_REMOSAIC = 1,
+};
+
+enum aa_night_indicator {
+	AA_NIGHT_INDICATOR_NONE = 0,
+	AA_NIGHT_INDICATOR_ON,
+	AA_NIGHT_INDICATOR_OFF,
+};
+
+enum aa_adaptive_pixel_mode {
+	AA_ADAPTIVE_PIXEL_MODE_ON = 0,
+	AA_ADAPTIVE_PIXEL_MODE_OFF,
 };
 
 struct camera2_video_output_size {
@@ -1242,10 +1306,22 @@ struct camera2_aa_ctl {
 	int32_t				vendor_fpsHintResult;
 	uint32_t			vendor_currentHyperlapseMode;   // 0 : auto, value : speed
 	char				vendor_multiFrameEvList[EV_LIST_SIZE];
+	uint32_t			vendor_multiFrameIsoList[MANUAL_LIST_SIZE];
+	uint32_t			vendor_multiFrameExposureList[MANUAL_LIST_SIZE];
 	uint32_t			vendor_captureExtraInfo;
 	uint32_t			vendor_zoomLockState;
-	enum aa_moire_result	vendor_moireResult;
-	uint32_t			vendor_reserved[14];
+	enum aa_moire_result		vendor_moireResult;
+	uint32_t			vendor_displayP3Enabled;
+	uint32_t			vendor_packageHint;
+	uint64_t            vendor_specialImageQualityPolicy;
+	uint32_t			vendor_exposureTableType;
+	uint32_t			vendor_fastCaptureOption;
+
+	// static info for remosaic preview crop zoom ratio (0:invalid)
+	uint32_t			vendor_remosaicCropZoomRatio;
+	enum aa_transient_action	vendor_transientAction;
+	enum aa_adaptive_pixel_mode	vendor_adaptivePixelMode;
+	uint32_t			vendor_reserved[24];
 };
 
 struct aa_apexInfo {
@@ -1278,10 +1354,13 @@ struct osdInfo {
 
 struct oisHallInfo {
 	uint64_t readTimeStamp;
-	uint32_t counter;
+	uint32_t defaultAngle;
 	int16_t X_AngVel[4];
 	int16_t Y_AngVel[4];
 	int16_t Z_AngVel[4];
+	int16_t X_Angle[4];
+	int16_t Y_Angle[4];
+	uint32_t index;
 };
 
 struct camera2_aa_dm {
@@ -1302,7 +1381,9 @@ struct camera2_aa_dm {
 	uint32_t			vendor_touchBvChange;
 	float				vendor_objectDistanceCm;
 	int32_t				vendor_colorTempKelvin;
-	int32_t				vendor_dynamicShotValue[3];
+	int32_t				vendor_dynamicShotValue;        // DS Value
+	int32_t				vendor_dynamicShotDeviceLSB;    // DS Device Info LSB 32bit
+	int32_t				vendor_dynamicShotDeviceMSB;    // DS Device Info MSB 32bit
 	int32_t				vendor_lightConditionValue;
 	int32_t				vendor_dynamicShotExtraInfo;
 	struct aa_apexInfo		vendor_apexInfo;
@@ -1330,7 +1411,12 @@ struct camera2_aa_dm {
 	uint32_t			vendor_aeDarkBoostGain;
 	enum aa_aeb_state		vendor_aebState;
 	enum aa_moire_trigger	vendor_moireTrigger;
-	uint32_t			vendor_reserved[30];
+	enum aa_sensor_state	vendor_sensorResultState;
+	enum aa_sensor_state	vendor_sensorAvailableState;
+	uint32_t 			vendor_skipAFStateCapture;       // Skip checking af state before capturing. (0 / 1)
+	uint32_t			vendor_nightModeSuggest; // 0(off), 1(on)
+	enum aa_night_indicator	vendor_nightIndicator;
+	uint32_t vendor_reserved[20];
 
 	// For dual
 	uint32_t			vendor_wideTeleConvEv;
@@ -1550,6 +1636,7 @@ struct camera2_lens_uctl {
 	uint32_t	direction;
 	uint32_t	slewRate;
 	uint32_t	oisCoefVal;
+	int32_t		ndFilter;
 };
 
 struct camera2_lens_udm {
@@ -1591,10 +1678,10 @@ struct camera2_af_udm {
  */
 struct camera2_rta_udm {
 	uint32_t vsLength;
-	uint32_t vendorSpecific[65];
+	uint32_t vendorSpecific[53];
 
 	uint32_t vs2Length;
-	uint32_t vendorSpecific2[73];
+	uint32_t vendorSpecific2[85];
 };
 
 struct camera2_drc_udm {
@@ -1737,10 +1824,12 @@ enum camera_op_mode {
 	CAMERA_OP_MODE_HAL3_TW,
 	CAMERA_OP_MODE_FAC,
 	CAMERA_OP_MODE_HAL3_FAC,
-	CAMERA_OP_MODE_HAL3_SDK,
+	CAMERA_OP_MODE_HAL3_SDK,  // UNIHAL default
 	CAMERA_OP_MODE_HAL3_CAMERAX,
-	CAMERA_OP_MODE_HAL3_AVSP,
+	CAMERA_OP_MODE_HAL3_UNIHAL_VIP,
 	CAMERA_OP_MODE_HAL3_SDK_VIP,
+	CAMERA_OP_MODE_HAL3_ATTACH,
+	CAMERA_OP_MODE_HAL3_UNIHAL_VIDEO,
 };
 
 enum camera2_sensor_hdr_mode {
@@ -2050,8 +2139,14 @@ enum remosaic_oper_mode {
 	REMOSAIC_OPER_MODE_NONE = 0,
 	REMOSAIC_OPER_MODE_SINGLE = 1,
 	REMOSAIC_OPER_MODE_MFHDR = 2,
-	REMOSAIC_OPER_MODE_SINGLE_4_3H = 3,
 };
+
+enum highresolution_mode {
+	HIGHRESOLUTION_MODE_NONE       = 0,
+	HIGHRESOLUTION_MODE_MID        = 1,
+	HIGHRESOLUTION_MODE_HIGH       = 2,
+};
+
 enum camera_adaptive_lens_condition {
 	CAMERA_ADAPTIVE_LENS_UNAVAILABLE = 0,
 	CAMERA_ADAPTIVE_LENS_UW_AUTO_AVAILABLE = 1,
@@ -2062,6 +2157,19 @@ enum camera_adaptive_lens_mode_state {
 	CAMERA_ADAPTIVE_LENS_MODE_STATE_NONE = 0,
 	CAMERA_ADAPTIVE_LENS_MODE_STATE_UW_AUTO_DONE = 1,
 	CAMERA_ADAPTIVE_LENS_MODE_STATE_MAX,
+};
+
+enum camera_flip_mode {
+	CAM_FLIP_MODE_NORMAL = 0,
+	CAM_FLIP_MODE_HORIZONTAL,
+	CAM_FLIP_MODE_VERTICAL,
+	CAM_FLIP_MODE_HORIZONTAL_VERTICAL,
+	CAM_FLIP_MODE_MAX,
+};
+enum camera_external_lens_mask {
+	CAMERA_EXTERNAL_LENS_NONE           = 0,
+	CAMERA_EXTERNAL_LENS_DOF            = 1 << 0, /* bit 0 */
+	CAMERA_EXTERNAL_LENS_ANAMORPHIC     = 1 << 1, /* bit 1 */
 };
 
 struct camera2_object_detect_uctl {
@@ -2077,6 +2185,11 @@ struct camera2_segmentationInfo_uctl {
 	uint32_t	version;
 	uint32_t	resultType;
 	uint16_t	object_roi[RECT_IDX_MAX]; /* Left, Top, Right, Bottom */
+};
+
+enum camera_scene_optimizer_modes {
+	CAMERA_SCENE_OPTIMIZER_MODE_OFF     = 0,
+	CAMERA_SCENE_OPTIMIZER_MODE_ON      = 1,
 };
 
 /** \brief
@@ -2127,16 +2240,21 @@ struct camera2_uctl {
 	uint8_t				countryCode[4];
 	enum camera_motion_state	motionState;
 	enum camera_client_index	cameraClientIndex;
-	uint32_t			remosaicResolutionMode;
+	uint32_t			remosaicOperMode;
 	struct camera2_mfstill_uctl	mfInfoUd;
 	uint32_t			drcGridInfo[6];		/* Used in HAL-DDK interface */
 	uint32_t			svHistInfo[6];		/* Used in HAL-DDK interface */
 	enum camera_adaptive_lens_condition adaptiveLensCondition;
 	enum camera_adaptive_lens_mode_state adaptiveLensModeState;
-	struct camera2_object_detect_uctl   multiObjectDetectInfoUd[3];
+	struct camera2_object_detect_uctl   multiObjectDetectInfoUd[6];
 	struct camera2_segmentationInfo_uctl segmentationInfo;
 	struct camera2_object_detect_uctl sunDetectInfoUd;
-	uint32_t			reserved[50];
+	uint32_t			highResolutionMode;
+	enum camera_flip_mode sensorFlip;
+	enum camera_external_lens_mask externalLensType;
+	uint32_t			textDetectionInfo;
+	enum camera_scene_optimizer_modes sceneOptimizerMode;
+	uint32_t			reserved[45];
 };
 
 struct camera2_udm {
@@ -2168,7 +2286,8 @@ struct camera2_udm {
 	uint32_t			motionIndex;
 	uint32_t			localMotionIndex;
 	struct camera2_frame_info_udm frame_info;
-	uint32_t			reserved[50];
+	uint64_t			sensorVsyncTime;
+	uint32_t			reserved[46];
 };
 
 struct camera2_cap_meta  {
@@ -2290,14 +2409,6 @@ struct hfd_meta {
 	uint32_t		rot[CAMERA2_MAX_FACES];
 	uint32_t		mirror_x[CAMERA2_MAX_FACES];
 	uint32_t		hw_rot_mirror[CAMERA2_MAX_FACES];
-};
-
-enum camera_flip_mode {
-	CAM_FLIP_MODE_NORMAL = 0,
-	CAM_FLIP_MODE_HORIZONTAL,
-	CAM_FLIP_MODE_VERTICAL,
-	CAM_FLIP_MODE_HORIZONTAL_VERTICAL,
-	CAM_FLIP_MODE_MAX,
 };
 
 enum camera_thermal_mode {

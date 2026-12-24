@@ -19,7 +19,7 @@
 #include <linux/clk.h>
 #include <linux/regulator/consumer.h>
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 #include <linux/module.h>
 #include <linux/moduleparam.h>
 #include <linux/platform_device.h>
@@ -29,7 +29,6 @@
 #include <media/v4l2-ctrls.h>
 #include <media/v4l2-device.h>
 #include <media/v4l2-subdev.h>
-#include <linux/pinctrl/consumer.h>
 
 #include <exynos-is-sensor.h>
 #include "is-hw.h"
@@ -38,9 +37,10 @@
 #include "is-resourcemgr.h"
 #include "is-dt.h"
 #include "is-device-module-base.h"
-#include "is-vendor-config.h"
 #include "interface/is-interface-library.h"
+#ifdef CAMERA_MODULE_DUAL_CAL_AVAILABLE_VERSION
 #include "is-sec-define.h"
+#endif
 
 int sensor_module_power_reset(struct v4l2_subdev *subdev, struct is_device_sensor *device)
 {
@@ -76,7 +76,6 @@ int sensor_module_power_reset(struct v4l2_subdev *subdev, struct is_device_senso
 int sensor_module_init(struct v4l2_subdev *subdev, u32 val)
 {
 	int ret = 0;
-	bool is_act_init_require = false;
 	struct is_module_enum *module;
 	struct is_device_sensor_peri *sensor_peri = NULL;
 	struct exynos_platform_is_module *pdata = NULL;
@@ -88,6 +87,10 @@ int sensor_module_init(struct v4l2_subdev *subdev, u32 val)
 	struct is_device_sensor *device = NULL;
 #ifdef USE_CAMERA_HW_BIG_DATA
 	struct cam_hw_param *hw_param = NULL;
+#endif
+	int retry = 10;
+#if defined(CONFIG_CAMERA_USE_MCU)
+	struct is_core *core = NULL;
 #endif
 
 	FIMC_BUG(!subdev);
@@ -163,6 +166,22 @@ int sensor_module_init(struct v4l2_subdev *subdev, u32 val)
 		}
 	}
 
+#if defined(CONFIG_CAMERA_USE_MCU)
+	core = (struct is_core *)device->private_data;
+
+	if (sensor_peri->mcu && sensor_peri->mcu->ois != NULL) {
+		CALL_OISOPS(sensor_peri->mcu->ois, ois_fw_update, core);
+	}
+
+	if (sensor_peri->mcu && sensor_peri->mcu->ois != NULL) {
+		ret = CALL_OISOPS(sensor_peri->mcu->ois, ois_init, sensor_peri->subdev_mcu);
+		if (ret < 0) {
+			err("v4l2_subdev_call(ois_init) is fail(%d)", ret);
+			return ret;
+		}
+	}
+#endif
+
 	subdev_eeprom = sensor_peri->subdev_eeprom;
 	if (subdev_eeprom != NULL) {
 		ret = CALL_EEPROMOPS(sensor_peri->eeprom, eeprom_read, subdev_eeprom);
@@ -184,6 +203,7 @@ int sensor_module_init(struct v4l2_subdev *subdev, u32 val)
 	if (test_bit(IS_SENSOR_ACTUATOR_AVAILABLE, &sensor_peri->peri_state) &&
 			pdata->af_product_name != ACTUATOR_NAME_NOTHING && sensor_peri->actuator != NULL) {
 
+		sensor_peri->actuator->actuator_data.actuator_init = true;
 		sensor_peri->actuator->actuator_index = -1;
 		sensor_peri->actuator->left_x = 0;
 		sensor_peri->actuator->left_y = 0;
@@ -197,15 +217,19 @@ int sensor_module_init(struct v4l2_subdev *subdev, u32 val)
 		if (!sensor_peri->reuse_3a_value)
 			sensor_peri->actuator->position = 0;
 
-		mutex_lock(&sensor_peri->actuator->control_init_lock);
-		if (sensor_peri->actuator->actuator_init_state == ACTUATOR_NOT_INITIALIZED) {
-			sensor_peri->actuator->actuator_init_state = ACTUATOR_INIT_INPROGRESS;
-			is_act_init_require = true;
-		}
-		mutex_unlock(&sensor_peri->actuator->control_init_lock);
+		ret = v4l2_subdev_call(subdev_actuator, core, init, 0);
+		if (ret) {
+			while (--retry && ret) {
+				msleep(100);
+				err("v4l2_actuator_call(init) is fail(%d) retry again! (%d)", ret, retry);
+				ret = v4l2_subdev_call(subdev_actuator, core, init, 0);
+			}
 
-		if (is_act_init_require)
-			schedule_work(&sensor_peri->actuator->actuator_init_work);
+			if (retry == 0) {
+				err("v4l2_actuator_call(init) is fail(%d) retry(%d)", ret, retry);
+				goto p_err;
+			}
+		}
 	}
 
 	if (device->pdata->scenario == SENSOR_SCENARIO_G_ACTIVE_CAMERA) {
@@ -268,20 +292,6 @@ int sensor_module_deinit(struct v4l2_subdev *subdev)
 			}
 		}
 	}
-
-#ifdef USE_CAMERA_ACT_DRIVER_SOFT_LANDING
-	if (sensor_peri->actuator) {
-		flush_work(&sensor_peri->actuator->actuator_init_work);
-
-		ret = is_sensor_peri_actuator_softlanding(sensor_peri);
-		if (ret)
-			err("failed to soft landing control\n");
-
-		mutex_lock(&sensor_peri->actuator->control_init_lock);
-		sensor_peri->actuator->actuator_init_state = ACTUATOR_NOT_INITIALIZED;
-		mutex_unlock(&sensor_peri->actuator->control_init_lock);
-	}
-#endif
 
 	if (sensor_peri->flash != NULL) {
 		cancel_work_sync(&sensor_peri->flash->flash_data.flash_fire_work);
@@ -428,7 +438,6 @@ int sensor_module_g_ctrl(struct v4l2_subdev *subdev, struct v4l2_control *ctrl)
 		}
 		break;
 	case V4L2_CID_ACTUATOR_GET_STATUS:
-		flush_work(&sensor_peri->actuator->actuator_init_work);
 		ret = v4l2_subdev_call(sensor_peri->subdev_actuator, core, ioctl, SENSOR_IOCTL_ACT_G_CTRL, ctrl);
 		if (ret) {
 			err("[MOD:%s] v4l2_subdev_call(g_ctrl, id:%d) is fail(%d)",
@@ -507,6 +516,15 @@ int sensor_module_g_ctrl(struct v4l2_subdev *subdev, struct v4l2_control *ctrl)
 	case V4L2_CID_SENSOR_GET_CUR_HDR_MODE:
 		ctrl->value = sensor_peri->cis.cis_data->pre_hdr_mode;
 		break;
+	case V4L2_CID_SENSOR_GET_UPDATED_BINNING_RATIO:
+		ret = CALL_CISOPS(&sensor_peri->cis, cis_get_updated_binning_ratio,
+				sensor_peri->subdev_cis, &ctrl->value);
+		if (ret < 0) {
+			err("err!!! ret(%d)", ret);
+			ret = -EINVAL;
+			goto p_err;
+		}
+		break;
 	default:
 		err("err!!! Unknown CID(%#x)", ctrl->id);
 		ret = -EINVAL;
@@ -573,8 +591,8 @@ int sensor_module_s_ctrl(struct v4l2_subdev *subdev, struct v4l2_control *ctrl)
 						ctrl->value, ret);
 				goto p_err;
 			}
+			break;
 		}
-		break;
 	case V4L2_CID_SENSOR_SET_DIGITAL_GAIN:
 		/* long_digital_gain and short_digital_gain is same value */
 		ae_val.val = ae_val.short_val = ctrl->value;
@@ -594,8 +612,6 @@ int sensor_module_s_ctrl(struct v4l2_subdev *subdev, struct v4l2_control *ctrl)
 				goto p_err;
 			}
 		}
-
-		flush_work(&sensor_peri->actuator->actuator_init_work);
 
 		ret = v4l2_subdev_call(sensor_peri->subdev_actuator, core, ioctl, SENSOR_IOCTL_ACT_S_CTRL, ctrl);
 		if (ret < 0) {
@@ -749,6 +765,27 @@ int sensor_module_s_ctrl(struct v4l2_subdev *subdev, struct v4l2_control *ctrl)
 		info("%s Auto framing set. val = %d, sensor id = %d", __func__,
 			sensor_peri->check_auto_framing, sensor_peri->module->sensor_id);
 		break;
+	case V4L2_CID_SENSOR_SET_BAYER_ORDER:
+		switch (ctrl->value) {
+		case SENSOR_COLORFILTERARRANGEMENT_RGGB:
+			sensor_peri->cis.bayer_order = OTF_INPUT_ORDER_BAYER_RG_GB;
+			break;
+		case SENSOR_COLORFILTERARRANGEMENT_GRBG:
+			sensor_peri->cis.bayer_order = OTF_INPUT_ORDER_BAYER_GR_BG;
+			break;
+		case SENSOR_COLORFILTERARRANGEMENT_GBRG:
+			sensor_peri->cis.bayer_order = OTF_INPUT_ORDER_BAYER_GB_RG;
+			break;
+		case SENSOR_COLORFILTERARRANGEMENT_BGGR:
+			sensor_peri->cis.bayer_order = OTF_INPUT_ORDER_BAYER_BG_GR;
+			break;
+		default:
+			break;
+		}
+
+		info("%s bayer order = %d, sensor id = %d", __func__,
+			sensor_peri->cis.bayer_order, sensor_peri->module->sensor_id);
+		break;
 	default:
 		err("err!!! Unknown CID(%#x)", ctrl->id);
 		ret = -EINVAL;
@@ -783,6 +820,7 @@ int sensor_module_s_ext_ctrls(struct v4l2_subdev *subdev, struct v4l2_ext_contro
 	struct v4l2_control ctrl;
 	struct is_device_sensor_peri *sensor_peri = NULL;
 	struct v4l2_rect ssm_roi;
+	struct sensor_shift_info shift_offset;
 	struct is_device_sensor *device;
 	struct is_core *core;
 
@@ -910,27 +948,22 @@ int sensor_module_s_ext_ctrls(struct v4l2_subdev *subdev, struct v4l2_ext_contro
 #endif
 			break;
 		}
-		case V4L2_CID_IS_GET_REMOSAIC_CAL:
-		{
-			char *remosaic_cal = NULL;
-			int remosaic_cal_size = 0;
-			ret = is_get_remosaic_cal_buf(device->position, &remosaic_cal, &remosaic_cal_size);
 
-			if (ret == 0) {
-				info("remosaic cal[%d] : size(%d)", device->position, remosaic_cal_size);
-				ret = copy_to_user(ext_ctrl->ptr, remosaic_cal, remosaic_cal_size);
-				if (ret) {
-					err("failed copying %d bytes of data\n", ret);
-					ret = -EINVAL;
-					goto p_err;
-				}
-			} else {
-				err("failed to is_get_remosaic_cal_buf : %d\n", ret);
-				ret = -EINVAL;
+		case V4L2_CID_SENSOR_SET_REMOSAIC_CROP_SHIFT_INFO:
+			ret = copy_from_user(&shift_offset, ext_ctrl->ptr, sizeof(struct sensor_shift_info));
+			if (ret) {
+				err("fail to copy_from_user, ret(%d)\n", ret);
 				goto p_err;
 			}
+
+			info("[%s][%d][%s] remosaic_crop_shift_info offset (%d, %d)",
+				__func__, sensor_peri->cis.id, sensor_peri->module->sensor_name,
+				shift_offset.offsetX, shift_offset.offsetY);
+
+			CALL_CISOPS(&sensor_peri->cis, cis_set_remosaic_crop_shift_info,
+				sensor_peri->subdev_cis, shift_offset.offsetX, shift_offset.offsetY);
 			break;
-		}
+
 		default:
 			ctrl.id = ext_ctrl->id;
 			ctrl.value = ext_ctrl->value;
@@ -1072,10 +1105,12 @@ int sensor_module_s_stream(struct v4l2_subdev *sd, int enable)
 		 * not setting exposure so need to this check
 		 */
 		if ((sensor_peri->use_sensor_work)
-#ifndef CONFIG_CAMERA_VENDER_MCD
-			|| (sensor_peri->cis.cis_data->video_mode == true && cfg->framerate >= 60)
+#ifndef CONFIG_OIS_HALL_DATA_PROVIDER
+			|| (sensor_peri->cis.cis_data->video_mode == true
+				&& cfg->framerate >= 60
+				&& sensor->image.framerate >= 60)
 #endif
-			) {
+		) {
 			ret = is_sensor_init_sensor_thread(sensor_peri);
 			if (ret) {
 				err("is_sensor_init_sensor_thread is fail");
@@ -1083,8 +1118,10 @@ int sensor_module_s_stream(struct v4l2_subdev *sd, int enable)
 			}
 		}
 
-#ifndef CONFIG_CAMERA_VENDER_MCD
-		if (sensor_peri->cis.cis_data->video_mode == true && cfg->framerate >= 60) {
+#ifndef CONFIG_OIS_HALL_DATA_PROVIDER
+		if (sensor_peri->cis.cis_data->video_mode == true
+			&& cfg->framerate >= 60
+			&& sensor->image.framerate >= 60) {
 			sensor_peri->sensor_interface.diff_bet_sen_isp
 				= sensor_peri->sensor_interface.otf_flag_3aa ? DIFF_OTF_DELAY + 1 : DIFF_M2M_DELAY;
 		} else
@@ -1111,7 +1148,7 @@ err_peri_s_stream:
 }
 
 int sensor_module_s_format(struct v4l2_subdev *subdev,
-	struct v4l2_subdev_state *state,
+	struct v4l2_subdev_pad_config *cfg,
 	struct v4l2_subdev_format *fmt)
 {
 	int ret = 0;
@@ -1152,6 +1189,7 @@ int sensor_module_s_format(struct v4l2_subdev *subdev,
 		dbg_sensor(1, "[%s] mode changed(%d->%d)\n", __func__,
 				cis->cis_data->sens_config_index_cur, device->cfg->mode);
 
+		cis->cis_data->request_min_frame_us_time = ((1 * 1000 * 1000) / device->image.framerate);
 		cis->cis_data->sens_config_index_cur = device->cfg->mode;
 		cis->cis_data->sens_config_ex_mode_cur = device->cfg->ex_mode;
 		cis->cis_data->cur_width = fmt->format.width;
@@ -1596,7 +1634,7 @@ static int sensor_module_probe(struct platform_device *pdev)
 
 p_err:
 	probe_info("%s(%d)\n", __func__, ret);
-	kfree(pdata);
+	pablo_free(pdata);
 
 	return ret;
 }

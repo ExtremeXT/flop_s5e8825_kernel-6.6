@@ -19,7 +19,7 @@
 #include <linux/clk.h>
 #include <linux/regulator/consumer.h>
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 #include <linux/module.h>
 #include <linux/moduleparam.h>
 #include <linux/platform_device.h>
@@ -59,55 +59,50 @@ static const struct sensor_pll_info_compact **sensor_imx616_pllinfos;
 
 static bool sensor_imx616_cal_write_flag;
 
-int sensor_imx616_cis_check_rev_on_init(struct v4l2_subdev *subdev)
+int sensor_imx616_cis_check_rev(struct is_cis *cis)
 {
 	int ret = 0;
+	u8 rev = 0, status = 0;
 	struct i2c_client *client;
-	u8 status = 0;
-	struct is_cis *cis = NULL;
 
-	FIMC_BUG(!subdev);
-
-	cis = (struct is_cis *)v4l2_get_subdevdata(subdev);
 	FIMC_BUG(!cis);
 	FIMC_BUG(!cis->cis_data);
 
 	client = cis->client;
 	if (unlikely(!client)) {
 		err("client is NULL");
-		return -EINVAL;
+		ret = -EINVAL;
 	}
-
-	memset(cis->cis_data, 0, sizeof(cis_shared_data));
 
 	I2C_MUTEX_LOCK(cis->i2c_lock);
-
 	/* Specify OTP Page Address for READ - Page127(dec) */
 	ret = is_sensor_write8(client, REG(OTP_PAGE_SETUP), 0x7F);
+	if (ret < 0)
+		err("is_sensor_read8 fail (ret %d)", ret);
 
 	/* Turn ON OTP Read MODE */
-	ret |= is_sensor_write8(client, REG(OTP_READ_TRANSFER_MODE), 0x01);
-	if (ret < 0) {
+	ret = is_sensor_write8(client, REG(OTP_READ_TRANSFER_MODE), 0x01);
+	if (ret < 0)
 		err("is_sensor_write8 fail (ret %d)", ret);
-		I2C_MUTEX_UNLOCK(cis->i2c_lock);
-		return -EAGAIN;
-	}
 
 	/* Check status - 0x01 : read ready*/
 	ret = is_sensor_read8(client, REG(OTP_STATUS_REGISTER), &status);
-	if (ret < 0) {
+	if (ret < 0)
 		err("is_sensor_read8 fail (ret %d)", ret);
-		I2C_MUTEX_UNLOCK(cis->i2c_lock);
-		return -EAGAIN;
-	}
 
 	if ((status & 0x1) == false)
-		err("status fail, (%#x)", status);
+		err("status fail, (%d)", status);
+
+	/* CHIP REV 0x0018 */
+	ret = is_sensor_read8(client, REG(OTP_CHIP_REVISION), &rev);
+	if (ret < 0)
+		err("is_sensor_read8 fail (ret %d)", ret);
 
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
-	/* CHIP REV 0x0018 */
-	ret = sensor_cis_check_rev(cis);
+	cis->cis_data->cis_rev = rev;
+
+	probe_info("imx616 rev:%x", rev);
 
 	return ret;
 }
@@ -175,7 +170,7 @@ static void sensor_imx616_cis_data_calculation(const struct sensor_pll_info_comp
 
 	dbg_sensor(1, "Fps: %d, max fps(%d)\n", frame_rate, cis_data->max_fps);
 	dbg_sensor(1, "min_frame_time(%d us)\n", cis_data->min_frame_us_time);
-	dbg_sensor(1, "Pixel rate(%llu Khz)\n", cis_data->pclk / 1000);
+	dbg_sensor(1, "Pixel rate(Mbps): %d\n", cis_data->pclk / 1000000);
 
 	/* Frame period calculation */
 	cis_data->frame_time = (cis_data->line_readOut_time * cis_data->cur_height / 1000);
@@ -454,8 +449,10 @@ int sensor_imx616_cis_init(struct v4l2_subdev *subdev)
 	}
 
 	FIMC_BUG(!cis->cis_data);
+	memset(cis->cis_data, 0, sizeof(cis_shared_data));
 
 	info("[%s] init %s\n", __func__, cis->use_3hdr ? "(Use 3HDR)" : "");
+	cis->rev_flag = false;
 
 /***********************************************************************
 ***** Check that QSC and DPC Cal is written for Remosaic Capture.
@@ -464,15 +461,19 @@ int sensor_imx616_cis_init(struct v4l2_subdev *subdev)
 ***********************************************************************/
 	sensor_imx616_cal_write_flag = false;
 
-#if !defined(CONFIG_CAMERA_VENDER_MCD) && !defined(CONFIG_CAMERA_VENDER_MCD_V2)
-	memset(cis->cis_data, 0, sizeof(cis_shared_data));
-	ret = sensor_imx616_cis_check_rev_on_init(subdev);
+	ret = sensor_imx616_cis_check_rev(cis);
 	if (ret < 0) {
-		warn("Checking imx616 rev is failed during cis init, ret(%d)", ret);
-		ret = -EINVAL;
-		goto p_err;
+#ifdef USE_CAMERA_HW_BIG_DATA
+		sensor_peri = container_of(cis, struct is_device_sensor_peri, cis);
+		if (sensor_peri)
+			is_sec_get_hw_param(&hw_param, sensor_peri->module->position);
+		if (hw_param)
+			hw_param->i2c_sensor_err_cnt++;
+#endif
+		warn("sensor_imx616_check_rev is fail when cis init");
+		cis->rev_flag = true;
+		ret = 0;
 	}
-#endif	
 
 	cis->cis_data->cur_width = SENSOR_IMX616_MAX_WIDTH;
 	cis->cis_data->cur_height = SENSOR_IMX616_MAX_HEIGHT;
@@ -522,7 +523,7 @@ int sensor_imx616_cis_init(struct v4l2_subdev *subdev)
 #endif
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_err:
 	return ret;
@@ -613,16 +614,17 @@ p_err:
 #endif
 }
 
-/*
-  hold control register for updating multiple-parameters within the same frame. 
-  true : hold, flase : no hold/release
-*/
-#if USE_GROUP_PARAM_HOLD
+/* Input
+ *	hold : true - hold, flase - no hold
+ * Output
+ *      return: 0 - no effect(already hold or no hold)
+ *		positive - setted by request
+ *		negative - ERROR value
+ */
 int sensor_imx616_cis_group_param_hold(struct v4l2_subdev *subdev, bool hold)
 {
 	int ret = 0;
 	struct is_cis *cis = NULL;
-	u32 mode;
 
 	FIMC_BUG(!subdev);
 
@@ -631,32 +633,15 @@ int sensor_imx616_cis_group_param_hold(struct v4l2_subdev *subdev, bool hold)
 	FIMC_BUG(!cis);
 	FIMC_BUG(!cis->cis_data);
 
-	if (cis->cis_data->stream_on == false && hold == true) {
-		ret = 0;
-		dbg_sensor(1, "%s : sensor stream off skip group_param_hold", __func__);
-		goto p_err;
-	}
-
-	mode = cis->cis_data->sens_config_index_cur;
-
-	if (mode == IMX616_MODE_H2V2_1632x1224_120FPS) {
-		ret = 0;
-		dbg_sensor(1, "%s : fast ae skip group_param_hold", __func__);
-		goto p_err;
-	}
-
 	I2C_MUTEX_LOCK(cis->i2c_lock);
 	ret = sensor_imx616_cis_group_param_hold_func(subdev, hold);
 	if (ret < 0)
-		goto p_err_unlock;
-
-p_err_unlock:
-	I2C_MUTEX_UNLOCK(cis->i2c_lock);
+		goto p_err;
 
 p_err:
+	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 	return ret;
 }
-#endif
 
 int sensor_imx616_cis_set_global_setting(struct v4l2_subdev *subdev)
 {
@@ -741,6 +726,14 @@ int sensor_imx616_cis_mode_change(struct v4l2_subdev *subdev, u32 mode)
 		goto p_err;
 	}
 
+	/* If check_rev(Sensor ID in OTP) of IMX616 fail when cis_init, one more check_rev in mode_change */
+	if (cis->rev_flag == true) {
+		cis->rev_flag = false;
+		ret = sensor_imx616_cis_check_rev(cis);
+		CHECK_ERR_GOTO(ret < 0, p_err, "sensor_imx616_check_rev is fail");
+		info("[%s] cis_rev=%#x\n", __func__, cis->cis_data->cis_rev);
+	}
+
 	sensor_imx616_set_integration_max_margin(mode, cis->cis_data);
 	sensor_imx616_set_integration_min(mode, cis->cis_data);
 
@@ -795,9 +788,6 @@ p_err:
 }
 
 #ifdef SUPPORT_SENSOR_SEAMLESS_3HDR
-/*
-* TODO : check the gph handling.
-*/
 int sensor_imx616_cis_mode_change_seamless(struct v4l2_subdev *subdev, u32 mode)
 {
 	int ret = 0;
@@ -930,7 +920,7 @@ int sensor_imx616_cis_set_size(struct v4l2_subdev *subdev, cis_shared_data *cis_
 	}
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_err:
 
@@ -940,6 +930,7 @@ p_err:
 int sensor_imx616_cis_stream_on(struct v4l2_subdev *subdev)
 {
 	int ret = 0;
+	int hold = 0;
 	struct is_cis *cis;
 	struct i2c_client *client;
 	cis_shared_data *cis_data;
@@ -968,6 +959,9 @@ int sensor_imx616_cis_stream_on(struct v4l2_subdev *subdev)
 		info("[imx616] 3hdr mode start\n");
 
 	I2C_MUTEX_LOCK(cis->i2c_lock);
+	hold = sensor_imx616_cis_group_param_hold_func(subdev, 0x01);
+	if (hold < 0)
+		err("group_param_hold fail (hold %d)", hold);
 
 #ifdef SENSOR_IMX616_DEBUG_INFO
 	{
@@ -1013,12 +1007,16 @@ int sensor_imx616_cis_stream_on(struct v4l2_subdev *subdev)
 	/* Sensor stream on */
 	is_sensor_write8(client, 0x0100, 0x01);
 
+	hold = sensor_imx616_cis_group_param_hold_func(subdev, 0x00);
+	if (hold < 0)
+		err("group_param_hold fail (hold %d)", hold);
+
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
 	cis_data->stream_on = true;
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 	return ret;
 }
@@ -1047,8 +1045,6 @@ int sensor_imx616_cis_stream_off(struct v4l2_subdev *subdev)
 	/*dbg_sensor(1, "[MOD:D:%d] %s\n", cis->id, __func__); */
 	info("[imx616] stream off\n");
 
-	cis_data->stream_on = false;
-	
 	I2C_MUTEX_LOCK(cis->i2c_lock);
 	hold = sensor_imx616_cis_group_param_hold_func(subdev, 0x00);
 	if (hold < 0)
@@ -1070,8 +1066,10 @@ int sensor_imx616_cis_stream_off(struct v4l2_subdev *subdev)
 
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
+	cis_data->stream_on = false;
+
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 	return ret;
 }
@@ -1125,7 +1123,7 @@ int sensor_imx616_cis_adjust_frame_duration(struct v4l2_subdev *subdev,
 	dbg_sensor(1, "[%s] calcurated frame_duration(%d), adjusted frame_duration(%d)\n", __func__, frame_duration, *target_duration);
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 	return ret;
 }
@@ -1133,6 +1131,7 @@ int sensor_imx616_cis_adjust_frame_duration(struct v4l2_subdev *subdev,
 int sensor_imx616_cis_set_frame_duration(struct v4l2_subdev *subdev, u32 frame_duration)
 {
 	int ret = 0;
+	int hold = 0;
 	struct is_cis *cis;
 	struct i2c_client *client;
 	cis_shared_data *cis_data;
@@ -1164,12 +1163,17 @@ int sensor_imx616_cis_set_frame_duration(struct v4l2_subdev *subdev, u32 frame_d
 
 	frame_length_lines = (u16)((pix_rate_freq_khz * frame_duration) / (line_length_pck * 1000));
 
-	dbg_sensor(1, "[MOD:D:%d] %s, pix_rate_freq_khz(%#llx) frame_duration = %d us,"
+	dbg_sensor(1, "[MOD:D:%d] %s, pix_rate_freq_khz(%#x) frame_duration = %d us,"
 			KERN_CONT "(line_length_pck%#x), frame_length_lines(%#x)\n",
 			cis->id, __func__, pix_rate_freq_khz, frame_duration,
 			line_length_pck, frame_length_lines);
 
 	I2C_MUTEX_LOCK(cis->i2c_lock);
+	hold = sensor_imx616_cis_group_param_hold_func(subdev, 0x01);
+	if (hold < 0) {
+		ret = hold;
+		goto p_i2c_err;
+	}
 
 	ret = is_sensor_write16(client, REG(FRAME_LENGTH_LINE), frame_length_lines);
 	CHECK_GOTO(ret < 0, p_i2c_err);
@@ -1179,9 +1183,14 @@ int sensor_imx616_cis_set_frame_duration(struct v4l2_subdev *subdev, u32 frame_d
 	cis_data->max_coarse_integration_time = cis_data->frame_length_lines - cis_data->max_margin_coarse_integration_time;
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_i2c_err:
+	if (hold > 0) {
+		hold = sensor_imx616_cis_group_param_hold_func(subdev, 0x00);
+		if (hold < 0)
+			ret = hold;
+	}
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
 	return ret;
@@ -1228,7 +1237,7 @@ int sensor_imx616_cis_set_frame_rate(struct v4l2_subdev *subdev, u32 min_fps)
 	cis_data->min_frame_us_time = frame_duration;
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_err:
 
@@ -1238,6 +1247,7 @@ p_err:
 int sensor_imx616_cis_set_exposure_time(struct v4l2_subdev *subdev, struct ae_param *target_exposure)
 {
 	int ret = 0;
+	int hold = 0;
 	struct is_cis *cis;
 	struct i2c_client *client;
 	cis_shared_data *cis_data;
@@ -1323,6 +1333,11 @@ int sensor_imx616_cis_set_exposure_time(struct v4l2_subdev *subdev, struct ae_pa
 	cis_data->cur_short_exposure_coarse = short_coarse_int;
 
 	I2C_MUTEX_LOCK(cis->i2c_lock);
+	hold = sensor_imx616_cis_group_param_hold_func(subdev, 0x01);
+	if (hold < 0) {
+		ret = hold;
+		goto p_i2c_err;
+	}
 
 	ret = is_sensor_write16(client, REG(COARSE_INTEG_TIME), long_coarse_int);
 	CHECK_GOTO(ret < 0, p_i2c_err);
@@ -1338,7 +1353,7 @@ int sensor_imx616_cis_set_exposure_time(struct v4l2_subdev *subdev, struct ae_pa
 		CHECK_GOTO(ret < 0, p_i2c_err);
 	}
 
-	dbg_sensor(1, "[MOD:D:%d] %s(vsync cnt %d): pix_rate_freq_khz (%llu),"
+	dbg_sensor(1, "[MOD:D:%d] %s(vsync cnt %d): pix_rate_freq_khz (%d),"
 		KERN_CONT "line_length_pck(%d), frame_length_lines(%#x)\n", cis->id, __func__,
 		cis_data->sen_vsync_count, pix_rate_freq_khz, line_length_pck, cis_data->frame_length_lines);
 	dbg_sensor(1, "[MOD:D:%d] %s(vsync cnt %d): 3hdr(%d), coarse long(%#x), short(%#x), middle(%#x)\n",
@@ -1346,9 +1361,14 @@ int sensor_imx616_cis_set_exposure_time(struct v4l2_subdev *subdev, struct ae_pa
 		long_coarse_int, short_coarse_int, middle_coarse_int);
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_i2c_err:
+	if (hold > 0) {
+		hold = sensor_imx616_cis_group_param_hold_func(subdev, 0x00);
+		if (hold < 0)
+			ret = hold;
+	}
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
 	return ret;
@@ -1381,13 +1401,13 @@ int sensor_imx616_cis_get_min_exposure_time(struct v4l2_subdev *subdev, u32 *min
 	min_coarse = cis_data->min_coarse_integration_time;
 	min_fine = cis_data->min_fine_integration_time;
 
-	min_integration_time = (u32)((u64)((line_length_pck * min_coarse) + min_fine) * 1000 / pix_rate_freq_khz);
+	min_integration_time = (u32)(((line_length_pck * min_coarse) + min_fine) * 1000 / pix_rate_freq_khz);
 	*min_expo = min_integration_time;
 
 	dbg_sensor(1, "[%s] min integration time %d\n", __func__, min_integration_time);
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 	return ret;
 }
@@ -1423,7 +1443,7 @@ int sensor_imx616_cis_get_max_exposure_time(struct v4l2_subdev *subdev, u32 *max
 	max_coarse = frame_length_lines - max_coarse_margin;
 	max_fine = cis_data->max_fine_integration_time;
 
-	max_integration_time = (u32)((u64)((line_length_pck * max_coarse) + max_fine) * 1000 / pix_rate_freq_khz);
+	max_integration_time = (u32)(((line_length_pck * max_coarse) + max_fine) * 1000 / pix_rate_freq_khz);
 
 	*max_expo = max_integration_time;
 
@@ -1434,7 +1454,7 @@ int sensor_imx616_cis_get_max_exposure_time(struct v4l2_subdev *subdev, u32 *max
 			__func__, max_integration_time, cis_data->max_coarse_integration_time);
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 	return ret;
 }
@@ -1479,7 +1499,7 @@ int sensor_imx616_cis_adjust_analog_gain(struct v4l2_subdev *subdev, u32 input_a
 	*target_permile = again_permile;
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 	return ret;
 }
@@ -1487,6 +1507,7 @@ int sensor_imx616_cis_adjust_analog_gain(struct v4l2_subdev *subdev, u32 input_a
 int sensor_imx616_cis_set_analog_gain(struct v4l2_subdev *subdev, struct ae_param *again)
 {
 	int ret = 0;
+	int hold = 0;
 	struct is_cis *cis;
 	struct i2c_client *client;
 	cis_shared_data *cis_data;
@@ -1552,6 +1573,11 @@ int sensor_imx616_cis_set_analog_gain(struct v4l2_subdev *subdev, struct ae_para
 	middle_gain &= 0x03FF;
 
 	I2C_MUTEX_LOCK(cis->i2c_lock);
+	hold = sensor_imx616_cis_group_param_hold_func(subdev, 0x01);
+	if (hold < 0) {
+		ret = hold;
+		goto p_i2c_err;
+	}
 
 	ret = is_sensor_write16(client, SENSOR_IMX616_AGAIN_ADDR, long_gain);
 	CHECK_GOTO(ret < 0, p_i2c_err);
@@ -1568,9 +1594,14 @@ int sensor_imx616_cis_set_analog_gain(struct v4l2_subdev *subdev, struct ae_para
 	}
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_i2c_err:
+	if (hold > 0) {
+		hold = sensor_imx616_cis_group_param_hold_func(subdev, 0x00);
+		if (hold < 0)
+			ret = hold;
+	}
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
 	return ret;
@@ -1579,6 +1610,7 @@ p_i2c_err:
 int sensor_imx616_cis_get_analog_gain(struct v4l2_subdev *subdev, u32 *again)
 {
 	int ret = 0;
+	int hold = 0;
 	struct is_cis *cis;
 	struct i2c_client *client;
 
@@ -1596,6 +1628,11 @@ int sensor_imx616_cis_get_analog_gain(struct v4l2_subdev *subdev, u32 *again)
 	CHECK_ERR_RET(!client, -EINVAL, "client is NULL");
 
 	I2C_MUTEX_LOCK(cis->i2c_lock);
+	hold = sensor_imx616_cis_group_param_hold_func(subdev, 0x01);
+	if (hold < 0) {
+		ret = hold;
+		goto p_i2c_err;
+	}
 
 	ret = is_sensor_read16(client, REG(AGAIN), &analog_gain);
 	CHECK_GOTO(ret < 0, p_i2c_err);
@@ -1607,9 +1644,14 @@ int sensor_imx616_cis_get_analog_gain(struct v4l2_subdev *subdev, u32 *again)
 			cis->id, __func__, *again, analog_gain);
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_i2c_err:
+	if (hold > 0) {
+		hold = sensor_imx616_cis_group_param_hold_func(subdev, 0x00);
+		if (hold < 0)
+			ret = hold;
+	}
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
 	return ret;
@@ -1646,7 +1688,7 @@ int sensor_imx616_cis_get_min_analog_gain(struct v4l2_subdev *subdev, u32 *min_a
 		cis_data->min_analog_gain[0], cis_data->min_analog_gain[1]);
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 	return ret;
 }
@@ -1682,7 +1724,7 @@ int sensor_imx616_cis_get_max_analog_gain(struct v4l2_subdev *subdev, u32 *max_a
 		cis_data->max_analog_gain[0], cis_data->max_analog_gain[1]);
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 	return ret;
 }
@@ -1690,6 +1732,7 @@ int sensor_imx616_cis_get_max_analog_gain(struct v4l2_subdev *subdev, u32 *max_a
 int sensor_imx616_cis_set_digital_gain(struct v4l2_subdev *subdev, struct ae_param *dgain)
 {
 	int ret = 0;
+	int hold = 0;
 	struct is_cis *cis;
 	struct i2c_client *client;
 	cis_shared_data *cis_data;
@@ -1752,7 +1795,12 @@ int sensor_imx616_cis_set_digital_gain(struct v4l2_subdev *subdev, struct ae_par
 	}
 
 	I2C_MUTEX_LOCK(cis->i2c_lock);
-	
+	hold = sensor_imx616_cis_group_param_hold_func(subdev, 0x01);
+	if (hold < 0) {
+		ret = hold;
+		goto p_i2c_err;
+	}
+
 	ret = is_sensor_write16(client, REG(DGAIN), long_gain);
 	CHECK_GOTO(ret < 0, p_i2c_err);
 
@@ -1768,9 +1816,14 @@ int sensor_imx616_cis_set_digital_gain(struct v4l2_subdev *subdev, struct ae_par
 	}
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_i2c_err:
+	if (hold > 0) {
+		hold = sensor_imx616_cis_group_param_hold_func(subdev, 0x00);
+		if (hold < 0)
+			ret = hold;
+	}
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
 	return ret;
@@ -1779,6 +1832,7 @@ p_i2c_err:
 int sensor_imx616_cis_get_digital_gain(struct v4l2_subdev *subdev, u32 *dgain)
 {
 	int ret = 0;
+	int hold = 0;
 	struct is_cis *cis;
 	struct i2c_client *client;
 
@@ -1796,6 +1850,11 @@ int sensor_imx616_cis_get_digital_gain(struct v4l2_subdev *subdev, u32 *dgain)
 	CHECK_ERR_RET(!client, -EINVAL, "client is NULL");
 
 	I2C_MUTEX_LOCK(cis->i2c_lock);
+	hold = sensor_imx616_cis_group_param_hold_func(subdev, 0x01);
+	if (hold < 0) {
+		ret = hold;
+		goto p_i2c_err;
+	}
 
 	ret = is_sensor_read16(client, REG(DGAIN), &digital_gain);
 	CHECK_GOTO(ret < 0, p_i2c_err);
@@ -1806,9 +1865,14 @@ int sensor_imx616_cis_get_digital_gain(struct v4l2_subdev *subdev, u32 *dgain)
 			cis->id, __func__, *dgain, digital_gain);
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_i2c_err:
+	if (hold > 0) {
+		hold = sensor_imx616_cis_group_param_hold_func(subdev, 0x00);
+		if (hold < 0)
+			ret = hold;
+	}
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
 	return ret;
@@ -1846,7 +1910,7 @@ int sensor_imx616_cis_get_min_digital_gain(struct v4l2_subdev *subdev, u32 *min_
 		cis_data->min_digital_gain[0], cis_data->min_digital_gain[1]);
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 	return ret;
 }
@@ -1883,7 +1947,7 @@ int sensor_imx616_cis_get_max_digital_gain(struct v4l2_subdev *subdev, u32 *max_
 		cis_data->max_digital_gain[0], cis_data->max_digital_gain[1]);
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 	return ret;
 }
@@ -1891,6 +1955,7 @@ int sensor_imx616_cis_get_max_digital_gain(struct v4l2_subdev *subdev, u32 *max_
 int sensor_imx616_cis_set_wb_gain(struct v4l2_subdev *subdev, struct wb_gains wb_gains)
 {
 	int ret = 0;
+	int hold = 0;
 	struct is_cis *cis;
 	struct i2c_client *client;
 	u16 abs_gains[4] = {0, };	//[0]=gr, [1]=r, [2]=b, [3]=gb
@@ -1936,14 +2001,24 @@ int sensor_imx616_cis_set_wb_gain(struct v4l2_subdev *subdev, struct wb_gains wb
 		cis->id, __func__, abs_gains[0], abs_gains[1], abs_gains[2], abs_gains[3]);
 
 	I2C_MUTEX_LOCK(cis->i2c_lock);
+	hold = sensor_imx616_cis_group_param_hold_func(subdev, 0x01);
+	if (hold < 0) {
+		ret = hold;
+		goto p_i2c_err;
+	}
 
 	ret = is_sensor_write16_array(client, REG(ABS_GAIN_GR_SET), abs_gains, 4);
 	CHECK_ERR_GOTO(ret < 0, p_i2c_err, "failed to write abs_gain");
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_i2c_err:
+	if (hold > 0) {
+		hold = sensor_imx616_cis_group_param_hold_func(subdev, 0x00);
+		if (hold < 0)
+			ret = hold;
+	}
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
 	return ret;
@@ -1951,6 +2026,7 @@ p_i2c_err:
 
 void sensor_imx616_cis_data_calc(struct v4l2_subdev *subdev, u32 mode)
 {
+	int ret = 0;
 	struct is_cis *cis = NULL;
 
 	FIMC_BUG_VOID(!subdev);
@@ -1964,6 +2040,16 @@ void sensor_imx616_cis_data_calc(struct v4l2_subdev *subdev, u32 mode)
 		return;
 	}
 
+	/* If check_rev fail when cis_init, one more check_rev in mode_change */
+	if (cis->rev_flag == true && cis->cis_data->stream_on == false) {
+		cis->rev_flag = false;
+		ret = sensor_imx616_cis_check_rev(cis);
+		if (ret < 0) {
+			err("sensor_imx616_check_rev is fail: ret(%d)", ret);
+			return;
+		}
+	}
+
 	sensor_imx616_cis_data_calculation(sensor_imx616_pllinfos[mode], cis->cis_data);
 }
 
@@ -1971,7 +2057,6 @@ void sensor_imx616_cis_data_calc(struct v4l2_subdev *subdev, u32 mode)
 /**
  * sensor_imx616_cis_set_3hdr_flk_roi
  * : set flicker roi
- * TODO : check the gph handling.
  */
 int sensor_imx616_cis_set_3hdr_flk_roi(struct v4l2_subdev *subdev)
 {
@@ -2012,7 +2097,7 @@ int sensor_imx616_cis_set_3hdr_flk_roi(struct v4l2_subdev *subdev)
 	CHECK_ERR_GOTO(ret < 0, p_err_i2c, "failed to set flk_roi reg");
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_err_i2c:
 	if (hold > 0) {
@@ -2086,7 +2171,7 @@ int sensor_imx616_cis_set_3hdr_roi(struct v4l2_subdev *subdev, struct roi_settin
 	}
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_err:
 	if (hold > 0) {
@@ -2146,7 +2231,7 @@ int sensor_imx616_cis_set_3hdr_stat(struct v4l2_subdev *subdev, bool streaming, 
 	}
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 	/*
 p_err:
@@ -2254,7 +2339,7 @@ int sensor_imx616_cis_init_3hdr_lsc_table(struct v4l2_subdev *subdev, void *data
 	}
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_i2c_err:
 	if (hold > 0) {
@@ -2387,7 +2472,7 @@ int sensor_imx616_cis_set_3hdr_tone(struct v4l2_subdev *subdev, struct sensor_im
 		hdrtc_ratio[3], hdrtc_ratio[4]);
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_i2c_err:
 	if (hold > 0) {
@@ -2453,7 +2538,7 @@ int sensor_imx616_cis_set_3hdr_ev(struct v4l2_subdev *subdev, struct sensor_imx_
 	}
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_i2c_err:
 	if (hold > 0) {
@@ -2469,9 +2554,7 @@ p_i2c_err:
 static struct is_cis_ops cis_ops_imx616 = {
 	.cis_init = sensor_imx616_cis_init,
 	.cis_log_status = sensor_imx616_cis_log_status,
-#if USE_GROUP_PARAM_HOLD
 	.cis_group_param_hold = sensor_imx616_cis_group_param_hold,
-#endif	
 	.cis_set_global_setting = sensor_imx616_cis_set_global_setting,
 	.cis_set_size = sensor_imx616_cis_set_size,
 #ifdef SUPPORT_SENSOR_SEAMLESS_3HDR
@@ -2509,10 +2592,11 @@ static struct is_cis_ops cis_ops_imx616 = {
 	.cis_init_3hdr_lsc_table = sensor_imx616_cis_init_3hdr_lsc_table,
 	.cis_set_tone_stat = sensor_imx616_cis_set_3hdr_tone,
 	.cis_set_ev_stat = sensor_imx616_cis_set_3hdr_ev,
-	.cis_check_rev_on_init = sensor_imx616_cis_check_rev_on_init,
+	.cis_check_rev_on_init = sensor_cis_check_rev_on_init,
 };
 
-int cis_imx616_probe(struct i2c_client *client)
+int cis_imx616_probe(struct i2c_client *client,
+	const struct i2c_device_id *id)
 {
 	int ret;
 	struct is_cis *cis;
@@ -2520,7 +2604,7 @@ int cis_imx616_probe(struct i2c_client *client)
 	char const *setfile;
 	struct device_node *dnode = client->dev.of_node;
 
-	ret = sensor_cis_probe(client, 0, &sensor_peri);
+	ret = sensor_cis_probe(client, id, &sensor_peri);
 	if (ret) {
 		probe_info("%s: sensor_cis_probe ret(%d)\n", __func__, ret);
 		return ret;

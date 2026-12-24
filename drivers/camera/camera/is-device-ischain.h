@@ -115,6 +115,8 @@ struct is_device_ischain {
 
 	struct is_hardware			*hardware;
 
+	struct is_mem				*mem;
+
 	struct is_minfo				*minfo;
 	struct is_path_info			path;
 
@@ -227,6 +229,7 @@ int is_ischain_probe(struct is_device_ischain *device,
 	struct is_resourcemgr *resourcemgr,
 	struct is_groupmgr *groupmgr,
 	struct is_devicemgr *devicemgr,
+	struct is_mem *mem,
 	struct platform_device *pdev,
 	u32 instance);
 int is_ischain_g_ddk_capture_meta_update(struct is_group *group, struct is_device_ischain *device,

@@ -38,6 +38,12 @@
 #define IS_DVFS_RESOL_UHD_TH (3*3840*2160)
 #define IS_DVFS_RESOL_8K_TH (3*7680*4320)
 
+#define IS_DVFS_STATIC		0
+#define IS_DVFS_DYNAMIC		1
+#define IS_DVFS_EXTERNAL	2
+
+#define IS_DVFS_STR_LEN 100
+
 /* enum type for each hierarchical level of DVFS scenario */
 enum IS_DVFS_FACE {
 	IS_DVFS_FACE_REAR,
@@ -81,7 +87,6 @@ enum IS_DVFS_MODE {
 	IS_DVFS_MODE_PHOTO,
 	IS_DVFS_MODE_CAPTURE,
 	IS_DVFS_MODE_VIDEO,
-	IS_DVFS_MODE_SENSOR_ONLY,
 	IS_DVFS_MODE_END,
 };
 
@@ -114,8 +119,10 @@ struct is_dvfs_scenario_param {
 	int ultrawide_mask;
 	int macro_mask;
 	int front_sensor_mask;
+	unsigned long sensor_map;
 	unsigned long sensor_active_map;
 	u32 sensor_mode;
+	int dual_mode;
 	int sensor_fps;
 	int setfile;
 	int scen;
@@ -128,7 +135,6 @@ struct is_dvfs_scenario_param {
 	int resol;
 	int fps;
 	int hf; /* HF IP on/off */
-	bool sensor_only;
 };
 
 /* for assign staic / dynamic scenario check logic data */
@@ -139,6 +145,7 @@ int is_hw_dvfs_get_mode(struct is_device_ischain *device, int flag_capture, stru
 int is_hw_dvfs_get_resol(struct is_device_ischain *device, struct is_dvfs_scenario_param *param);
 int is_hw_dvfs_get_fps(struct is_device_ischain *device, struct is_dvfs_scenario_param *param);
 int is_hw_dvfs_get_scenario(struct is_device_ischain *device, int flag_capture);
+int is_hw_dvfs_get_ext_scenario(struct is_device_ischain *device, int flag_capture);
 int is_hw_dvfs_get_rear_single_wide_scenario(struct is_device_ischain *device, struct is_dvfs_scenario_param *param);
 int is_hw_dvfs_get_rear_single_wide_remosaic_scenario(struct is_device_ischain *device, struct is_dvfs_scenario_param *param);
 int is_hw_dvfs_get_rear_single_tele_scenario(struct is_device_ischain *device, struct is_dvfs_scenario_param *param);

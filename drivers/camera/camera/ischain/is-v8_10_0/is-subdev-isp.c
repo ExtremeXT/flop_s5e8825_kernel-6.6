@@ -11,7 +11,7 @@
  */
 
 #include <linux/kernel.h>
-#include <soc/samsung/exynos/exynos-soc.h>
+#include <linux/soc/samsung/exynos-soc.h>
 
 #include "is-device-ischain.h"
 #include "is-device-sensor.h"

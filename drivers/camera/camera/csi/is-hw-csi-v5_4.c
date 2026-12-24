@@ -578,11 +578,6 @@ void csi_hw_s_multibuf_dma_addr(u32 __iomem *ctl_reg, u32 __iomem *vc_reg,
 	csi_hw_s_dma_addr(ctl_reg, vc_reg, vc, number, addr);
 }
 
-void csi_hw_s_multibuf_dma_fcntseq(u32 __iomem *vc_reg, u32 buffer_num, dma_addr_t addr, bool clear)
-{
-	/* Not supported */
-}
-
 void csi_hw_s_dma_dbg_cnt(u32 __iomem *vc_reg, struct csis_irq_src *src, u32 vc)
 {
 	/* Not supported */
@@ -844,7 +839,7 @@ int csi_hw_g_dma_common_frame_id(u32 __iomem *base_reg, u32 batch_num, u32 *fram
 	frame_id[1] = merge_f_id >> 32;
 
 	dbg_common(is_get_debug_param(IS_DEBUG_PARAM_CSI),
-		"[CSI]", " f_id_dec: cnt(%d), prev(%x, %x), cur(%x, %x), merge(%llx)\n",
+		"[CSI]", " f_id_dec: cnt(%d), prev(%x, %x), cur(%x, %x), merge(%lx)\n",
 		cnt, prev_f_id_0, prev_f_id_1, cur_f_id_0, cur_f_id_1, merge_f_id);
 
 	return 0;
@@ -1020,11 +1015,6 @@ int csi_hw_phy_dump(u32 __iomem *base_reg, u32 instance)
 	info("CSI PHY SFR DUMP\n");
 	is_hw_dump_regs(base_reg, phy_regs[instance], PHY_REG_CNT);
 
-#if defined(CONFIG_SOC_S5E8825)
-	if (instance > 3)
-		is_hw_dump_regs(base_reg, phy_regs[3], PHY_REG_CNT);
-#endif
-
 	return 0;
 }
 
@@ -1058,7 +1048,7 @@ int csi_hw_cdump(u32 __iomem *base_reg)
 {
 	u32 csis_ver = csi_hw_get_version(base_reg);
 
-	info("CSI Core SFR DUMP (v%d.%d[.%d[.%d]])\n",
+	cinfo("CSI Core SFR DUMP (v%d.%d[.%d[.%d]])\n",
 			(csis_ver >> 24) & 0xFF,
 			(csis_ver >> 16) & 0xFF,
 			(csis_ver >> 8) & 0xFF,
@@ -1073,7 +1063,7 @@ int csi_hw_vcdma_cdump(u32 __iomem *base_reg)
 {
 	u32 csis_ver = csi_hw_get_version(base_reg);
 
-	info("CSI VC/DMA SFR DUMP (v%d.%d[.%d[.%d]])\n",
+	cinfo("CSI VC/DMA SFR DUMP (v%d.%d[.%d[.%d]])\n",
 			(csis_ver >> 24) & 0xFF,
 			(csis_ver >> 16) & 0xFF,
 			(csis_ver >> 8) & 0xFF,
@@ -1088,7 +1078,7 @@ int csi_hw_vcdma_cmn_cdump(u32 __iomem *base_reg)
 {
 	u32 csis_ver = csi_hw_get_version(base_reg);
 
-	info("CSI VC/DMA Common SFR DUMP (v%d.%d[.%d[.%d]])\n",
+	cinfo("CSI VC/DMA Common SFR DUMP (v%d.%d[.%d[.%d]])\n",
 			(csis_ver >> 24) & 0xFF,
 			(csis_ver >> 16) & 0xFF,
 			(csis_ver >> 8) & 0xFF,
@@ -1105,7 +1095,7 @@ int csi_hw_phy_cdump(u32 __iomem *base_reg, u32 instance)
 
 	csis_ver = csi_hw_get_version(base_reg);
 
-	info("CSI PHY SFR DUMP (v%d.%d[.%d[.%d]])\n",
+	cinfo("CSI PHY SFR DUMP (v%d.%d[.%d[.%d]])\n",
 			(csis_ver >> 24) & 0xFF,
 			(csis_ver >> 16) & 0xFF,
 			(csis_ver >> 8) & 0xFF,
@@ -1120,7 +1110,7 @@ int csi_hw_common_dma_cdump(u32 __iomem *base_reg)
 {
 	u32 csis_ver = csi_hw_get_version(base_reg);
 
-	info("CSI COMMON DMA SFR DUMP (v%d.%d[.%d[.%d]])\n",
+	cinfo("CSI COMMON DMA SFR DUMP (v%d.%d[.%d[.%d]])\n",
 			(csis_ver >> 24) & 0xFF,
 			(csis_ver >> 16) & 0xFF,
 			(csis_ver >> 8) & 0xFF,
@@ -1301,7 +1291,7 @@ void csi_hw_s_cfg_mcb(u32 __iomem *base_reg, u32 mcb_ch, u32 vc, u32 width,
 }
 
 void csi_hw_s_ebuf_enable(u32 __iomem *base_reg, bool on, u32 ebuf_ch, int mode,
-			u32 num_of_ebuf)
+			u32 num_of_ebuf, u32 offset_fake_frame_done)
 {
 	int ebuf_bypass;
 	u32 mask;
@@ -1342,11 +1332,11 @@ void csi_hw_s_ebuf_enable(u32 __iomem *base_reg, bool on, u32 ebuf_ch, int mode,
 			&csi_ebuf_regs[CSIS_EBUF_R_EBUF0_CTRL_EN + (6 * ebuf_ch)],
 			&csi_ebuf_fields[CSIS_EBUF_F_EBUFX_ABORT_AUTO_GEN_FAKE], mode);
 
-		mask |= (BIT(ebuf_ch) | BIT(ebuf_ch + num_of_ebuf));
+		mask |= (BIT(ebuf_ch) | BIT(ebuf_ch + offset_fake_frame_done));
 		is_hw_set_field(base_reg, &csi_ebuf_regs[CSIS_EBUF_R_EBUF_INTR_ENABLE],
 				&csi_ebuf_fields[CSIS_EBUF_F_EBUF_INTR_ENABLE], mask);
 	} else {
-		mask &= ~(BIT(ebuf_ch) | BIT(ebuf_ch + num_of_ebuf));
+		mask &= ~(BIT(ebuf_ch) | BIT(ebuf_ch + offset_fake_frame_done));
 		is_hw_set_field(base_reg, &csi_ebuf_regs[CSIS_EBUF_R_EBUF_INTR_ENABLE],
 				&csi_ebuf_fields[CSIS_EBUF_F_EBUF_INTR_ENABLE], mask);
 
@@ -1381,14 +1371,14 @@ void csi_hw_s_cfg_ebuf(u32 __iomem *base_reg, u32 ebuf_ch, u32 vc, u32 width,
 }
 
 void csi_hw_g_ebuf_irq_src(u32 __iomem *base_reg, struct csis_irq_src *src, int ebuf_ch,
-			unsigned int num_of_ebuf)
+			unsigned int offset_fake_frame_done)
 {
 	u32 status;
 
 	status = is_hw_get_field(base_reg,
 				&csi_ebuf_regs[CSIS_EBUF_R_EBUF_INTR_STATUS],
 				&csi_ebuf_fields[CSIS_EBUF_F_EBUF_INTR_STATUS]);
-	status = status & (BIT(ebuf_ch) | BIT(ebuf_ch + num_of_ebuf));
+	status = status & (BIT(ebuf_ch) | BIT(ebuf_ch + offset_fake_frame_done));
 
 	if (status) {
 		is_hw_set_field(base_reg,

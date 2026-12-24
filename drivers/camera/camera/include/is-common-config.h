@@ -21,7 +21,8 @@
 
 #define IS_MAX_PRIO	(MAX_RT_PRIO)
 #define NI_BACKUP_MAX		32
-#define INTENT_RETRY_CNT	1
+#define INTENT_RETRY_CNT	3
+#define CAPTURE_INTENT_RETRY_CNT	1
 
 #define IS_EXP_BACKUP_COUNT	2
 /*
@@ -35,6 +36,7 @@
 #define ENABLE_REBOOT_HANDLER
 /* #define ENABLE_PANIC_SFR_PRINT */
 /* #define ENABLE_MIF_400 */
+#define ENABLE_DTP
 #define ENABLE_DBG_FS
 #define ENABLE_DBG_STATE
 #define ENABLE_DYNAMIC_MEM
@@ -46,7 +48,6 @@
 #define ENABLE_DVFS		1
 #define START_DVFS_LEVEL IS_SN_MAX
 #endif /* CONFIG_PM_DEVFREQ */
-#define START_DVFS_LEVEL IS_SN_MAX
 
 /* Config related to control HW directly */
 #define ENABLE_CSIISR /* this feature is only available at csi v1 */
@@ -62,9 +63,7 @@
 /* BUG_ON | FIMC_BUG Macro control */
 #define USE_FIMC_BUG
 
-#if IS_ENABLED(CONFIG_ARCH_VELOCE_HYCON)
-#define USE_KERNEL_VFS_READ_WRITE
-#endif
+/* #define USE_KERNEL_VFS_READ_WRITE */
 
 #if IS_ENABLED(CONFIG_DMA_BUF_CONTAINER) || IS_ENABLED(CONFIG_DMABUF_CONTAINER)
 #define DMABUF_CONTAINER	1
@@ -81,11 +80,13 @@
 #define FW_PANIC_ENABLE
 /* #define SENSOR_PANIC_ENABLE */
 #define OVERFLOW_PANIC_ENABLE_ISCHAIN
+#ifndef CONFIG_USE_SIGNED_BINARY
 #define OVERFLOW_PANIC_ENABLE_CSIS
+#endif
 #define ENABLE_KERNEL_LOG_DUMP
 #define FIXED_FPS_DEBUG	0
 /* #define FIXED_TDNR_NOISE_INDEX */
-#define ENABLE_CAMERA_BCM	1
+#define ENABLE_CAMERA_BCM	0
 
 /* 30fps */
 #define FIXED_MAX_FPS_VALUE (30)
@@ -564,9 +565,10 @@ int is_get_debug_sensor(void);
 
 #define mdbg_common(level, prefix, fmt, instance, args...)			\
 	do {									\
-		if (unlikely(level))						\
+		if (unlikely(level)) {						\
 			is_dbg("[@][DBG]" prefix fmt, instance, ##args);	\
-		is_memlog_dbg(prefix fmt, instance, ##args);	\
+			is_memlog_dbg(prefix fmt, instance, ##args);	\
+		}								\
 	} while (0)
 
 #define err_common(prefix, fmt, args...)	\
@@ -589,9 +591,10 @@ int is_get_debug_sensor(void);
 
 #define dbg_common(level, prefix, fmt, args...)			\
 	do {							\
-		if (unlikely(level))				\
+		if (unlikely(level)) {				\
 			is_dbg("[@][DBG]" prefix fmt, ##args);	\
-		is_memlog_dbg(prefix fmt, ##args);		\
+			is_memlog_dbg(prefix fmt, ##args);		\
+		}								\
 	} while (0)
 
 /*

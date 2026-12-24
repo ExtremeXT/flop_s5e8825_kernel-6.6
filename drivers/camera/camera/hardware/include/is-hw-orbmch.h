@@ -18,7 +18,6 @@
 #include "is-param.h"
 #include "is-hw-common-dma.h"
 #include "is-interface-ddk.h"
-#include "is-dvfs.h"
 
 enum is_hw_orbmch_lib_mode {
 	ORBMCH_USE_ONLY_DDK = 0,
@@ -65,10 +64,8 @@ struct is_hw_orbmch {
 	struct orbmch_data		data;
 	u32				irq_state[ORBMCH_INTR_MAX];
 	u32				instance;
-	u32				timeout_time;	/* ORBMCH SW W/A: determine orbmch stuck if over timeout_time(ms) */
 	unsigned long			state;
 	atomic_t			strip_index;
-	bool				invalid_flag[IS_STREAM_COUNT];	/* ORBMCH SW W/A: invalid flag for previous descriptor */
 
 	struct is_hw_orbmch_iq		iq_set[IS_STREAM_COUNT];
 	struct is_hw_orbmch_iq		cur_iq_set[COREX_MAX];

@@ -482,61 +482,6 @@ u32 taa_hw_g_csis_int_status(void __iomem *base, u32 irq_id, bool clear)
 	return int_status;
 }
 
-void taa_hw_wait_isr_clear(void __iomem *base, void __iomem *zsl_base,
-		void __iomem *strp_base, bool fro_en)
-{
-	u32 status;
-	u32 try_cnt;
-
-	try_cnt = 0;
-	while (INT1_EN_MASK & (status = taa_hw_g_int_status(base, 0, true, fro_en))) {
-		mdelay(1);
-
-		if (++try_cnt >= 1000) {
-			err_hw("[3AA] Failed to wait int1 clear. 0x%x", status);
-			break;
-		}
-
-		dbg_hw(2, "[3AA]%s: int1 try_cnt %d\n", __func__, try_cnt);
-	}
-
-	try_cnt = 0;
-	while (INT2_EN_MASK & (status = taa_hw_g_int_status(base, 1, true, fro_en))) {
-		mdelay(1);
-
-		if (++try_cnt >= 1000) {
-			err_hw("[3AA] Failed to wait int2 clear. 0x%x", status);
-			break;
-		}
-
-		dbg_hw(2, "[3AA]%s: int2 try_cnt %d\n", __func__, try_cnt);
-	}
-
-	try_cnt = 0;
-	while (CSIS_3AA_DMA_IRQ_MASK & (status = taa_hw_g_csis_int_status(zsl_base, 2, true))) {
-		mdelay(1);
-
-		if (++try_cnt >= 1000) {
-			err_hw("[3AA] Failed to wait zsl clear. 0x%x", status);
-			break;
-		}
-
-		dbg_hw(2, "[3AA]%s: zsl try_cnt %d\n", __func__, try_cnt);
-	}
-
-	try_cnt = 0;
-	while (CSIS_3AA_DMA_IRQ_MASK & (status = taa_hw_g_csis_int_status(strp_base, 3, true))) {
-		mdelay(1);
-
-		if (++try_cnt >= 1000) {
-			err_hw("[3AA] Failed to wait strp clear. 0x%x", status);
-			break;
-		}
-
-		dbg_hw(2, "[3AA]%s: strp try_cnt %d\n", __func__, try_cnt);
-	}
-}
-
 u32 taa_hw_occurred(u32 status, u32 irq_id, enum taa_event_type type)
 {
 	switch (irq_id) {
@@ -562,7 +507,7 @@ void taa_hw_print_error(u32 irq_id, ulong err_state)
 		while (err_state) {
 			err_bit = find_first_bit(&err_state, INTR1_TAA_MAX);
 			if (err_bit < INTR1_TAA_MAX) {
-				err_hw("[3AA] ERR INT1(%lu):%s", err_bit, taa_int1_str[err_bit]);
+				err_hw("[3AA] ERR INT1(%d):%s", err_bit, taa_int1_str[err_bit]);
 				err_state &= ~(0x1 << err_bit);
 			}
 		}
@@ -571,7 +516,7 @@ void taa_hw_print_error(u32 irq_id, ulong err_state)
 		while (err_state) {
 			err_bit = find_first_bit(&err_state, INTR2_TAA_MAX);
 			if (err_bit < INTR2_TAA_MAX) {
-				err_hw("[3AA] ERR INT2(%lu):%s", err_bit, taa_int2_str[err_bit]);
+				err_hw("[3AA] ERR INT2(%d):%s", err_bit, taa_int2_str[err_bit]);
 				err_state &= ~(0x1 << err_bit);
 			}
 		}

@@ -50,7 +50,8 @@
 #define DURATION_US_TO_FPS(x)  ((x == 0) ? (0) : ((1000 * 1000) / x))
 
 /* static memory size for DDK/RTA backup data */
-#define STATIC_DATA_SIZE	200
+#define STATIC_DATA_SIZE_DDK 200
+#define STATIC_DATA_SIZE_RTA 216
 
 #define MAX_ACT_POSITION	4095
 
@@ -242,6 +243,7 @@ typedef struct {
 	/** Video Timing Pixel Clock, vt_pix_clk_freq. */
 	u64 pclk;
 	unsigned int min_frame_us_time;
+	unsigned int request_min_frame_us_time;
 #ifdef CAMERA_REAR2
 	unsigned int min_sync_frame_us_time;
 #endif
@@ -331,6 +333,7 @@ typedef struct {
 	bool dual_slave;
 	bool lte_multi_capture_mode;
 	bool highres_capture_mode;
+	bool is_writing_sensor_mode;
 
 	/* set hdr mode */
 	u32 cur_hdr_mode;
@@ -350,6 +353,8 @@ typedef struct {
 	/* set remosaic zoom */
 	u32 cur_remosaic_zoom_ratio;
 	u32 pre_remosaic_zoom_ratio;
+	u32 pre_remosaic_zoom_ratio_backup;
+	u32 pre_remosaic_zoom_ratio_vsync;
 
 	u32 frame_length_lines_shifter;
 
@@ -450,6 +455,9 @@ struct is_cis_ops {
 	int (*cis_wait_seamless_update_delay)(struct v4l2_subdev *subdev);
 	int (*cis_set_test_pattern)(struct v4l2_subdev *subdev, camera2_sensor_ctl_t *sensor_ctl);
 	int (*cis_update_seamless_mode)(struct v4l2_subdev *subdev);
+	int (*cis_get_updated_binning_ratio)(struct v4l2_subdev *subdev, u32 *binning_ratio);
+	int (*cis_update_latest_seamless_state)(struct v4l2_subdev *subdev);
+	void (*cis_set_remosaic_crop_shift_info)(struct v4l2_subdev *subdev, s32 offsetX, s32 offsetY);
 };
 
 struct is_sensor_ctl
@@ -618,8 +626,8 @@ enum is_sensor_hdr_mode
 	SENSOR_HDR_MODE_SINGLE,
 	SENSOR_HDR_MODE_2HDR,
 	SENSOR_HDR_MODE_3HDR,
-	SENSOR_HDR_MODE_2AEB,
-	SENSOR_HDR_MODE_2STHDR,
+	SENSOR_HDR_MODE_2AEB_1VC,
+	SENSOR_HDR_MODE_2AEB_2VC,
 };
 
 enum is_aperture_control_step {
@@ -653,6 +661,7 @@ struct is_actuator_ops {
 	int (*set_active)(struct v4l2_subdev *subdev, int enable);
 #endif
 	int (*soft_landing_on_recording)(struct v4l2_subdev *subdev);
+	int (*get_hall_value)(struct v4l2_subdev *subdev, u16 *hall_value);
 };
 
 struct is_aperture_ops {
@@ -704,9 +713,29 @@ struct is_long_term_expo_mode {
 	u32 frame_interval;
 };
 
+#if defined(CONFIG_OIS_HALL_DATA_PROVIDER)
+#define NUM_OF_HALLDATA_AT_ONCE 24
+struct is_ois_hall_data {
+	uint64_t timeStamp;
+	int16_t validData;
+	int16_t xAngVelWide[NUM_OF_HALLDATA_AT_ONCE];
+	int16_t yAngVelWide[NUM_OF_HALLDATA_AT_ONCE];
+	int16_t xAngVelTele[NUM_OF_HALLDATA_AT_ONCE];
+	int16_t yAngVelTele[NUM_OF_HALLDATA_AT_ONCE];
+	int16_t xAngVelTele2[NUM_OF_HALLDATA_AT_ONCE];
+	int16_t yAngVelTele2[NUM_OF_HALLDATA_AT_ONCE];
+	int16_t zAngVel[NUM_OF_HALLDATA_AT_ONCE];
+	int16_t xAngleWide[NUM_OF_HALLDATA_AT_ONCE];
+	int16_t yAngleWide[NUM_OF_HALLDATA_AT_ONCE];
+	int16_t xAngleTele[NUM_OF_HALLDATA_AT_ONCE];
+	int16_t yAngleTele[NUM_OF_HALLDATA_AT_ONCE];
+	int16_t xAngleTele2[NUM_OF_HALLDATA_AT_ONCE];
+	int16_t yAngleTele2[NUM_OF_HALLDATA_AT_ONCE];
+};
+#elif defined(USE_OIS_HALL_DATA_FOR_VDIS)
 struct is_ois_hall_data {
 	u64 readTimeStamp;
-#ifdef OIS_ANGLE_SUPPORT
+#ifdef CONFIG_CAMERA_USE_INTERNAL_MCU
 	u32 defaultAngle;
 #else
 	u32 counter;
@@ -714,12 +743,13 @@ struct is_ois_hall_data {
 	int16_t X_AngVel[4];
 	int16_t Y_AngVel[4];
 	int16_t Z_AngVel[4];
-#ifdef OIS_ANGLE_SUPPORT
+#ifdef CONFIG_CAMERA_USE_INTERNAL_MCU
 	int16_t X_Angle[4];
 	int16_t Y_Angle[4];
 	uint32_t index;
 #endif
 };
+#endif
 
 /* OIS */
 struct is_ois_ops {
@@ -764,11 +794,8 @@ struct is_ois_ops {
 	u8 (*ois_read_status)(struct is_core *core);
 	u8 (*ois_read_cal_checksum)(struct is_core *core);
 	int (*ois_set_coef)(struct v4l2_subdev *subdev, u8 coef);
-#ifdef USE_KERNEL_VFS_READ_WRITE
 	int (*ois_read_fw_ver)(char *name, char *ver);
-#else
-	int (*ois_read_fw_ver)(struct is_core *core, char *name, char *ver);
-#endif
+	int (*ois_center_shift)(struct v4l2_subdev *subdev);
 	int (*ois_set_center)(struct v4l2_subdev *subdev);
 	u8 (*ois_read_mode)(struct v4l2_subdev *subdev);
 #if defined (CONFIG_CAMERA_USE_MCU) || defined (CONFIG_CAMERA_USE_INTERNAL_MCU)
@@ -781,13 +808,12 @@ struct is_ois_ops {
 	int (*ois_check_cross_talk)(struct v4l2_subdev *subdev, u16 *hall_data);
 	int (*ois_check_hall_cal)(struct v4l2_subdev *subdev, u16 *hall_cal_data);
 	void (*ois_check_valid)(struct v4l2_subdev *subdev, u8 *value);
-#ifdef USE_OIS_HALL_DATA_FOR_VDIS
+#if defined(USE_OIS_HALL_DATA_FOR_VDIS) || defined(CONFIG_OIS_HALL_DATA_PROVIDER)
 	int (*ois_get_hall_data)(struct v4l2_subdev *subdev, struct is_ois_hall_data *halldata);
 #endif
 	bool(*ois_get_active)(void);
 	int(*ois_read_ext_clock)(struct v4l2_subdev *subdev, u32 *clock);
 	void(*ois_parsing_raw_data)(uint8_t *buf, long efs_size, long *raw_data_x, long *raw_data_y, long *raw_data_z);
-	void (*ois_center_shift)(struct v4l2_subdev *subdev, int16_t *value);
 };
 
 struct is_sensor_interface;
@@ -1036,7 +1062,7 @@ struct is_cis_ext2_interface_ops {
 				bool lte_multi_capture_mode);
 	int (*get_delayed_preflash_time)(struct is_sensor_interface *itf, u32 *delayedTime);
 	int (*set_hdr_mode)(struct is_sensor_interface *itf, u32 mode);
-	u32 (*set_cropped_remosaic)(struct is_sensor_interface *itf,
+	u32 (*set_remosaic_zoom_ratio)(struct is_sensor_interface *itf,
 						u32 zoom_ratio);
 	int (*get_sensor_min_frame_duration)(struct is_sensor_interface *itf,
 				u32 *min_frame_duration);
@@ -1331,5 +1357,5 @@ int set_af_window_position(struct is_sensor_interface *itf,
 int get_status(struct is_sensor_interface *itf, u32 *status,
 					u32 *temperature_valid, int *temperature,
 					u32 *voltage_valid, int *voltage);
-
+u32 get_remosaic_zoom_ratio(struct is_sensor_interface *itf, u32 *zoom_ratio);
 #endif

@@ -125,8 +125,6 @@ void taa_hw_enable_csis_int(void __iomem *base);
 void taa_hw_disable_csis_int(void __iomem *base);
 u32 taa_hw_g_int_status(void __iomem *base, u32 irq_id, bool clear, bool fro_en);
 u32 taa_hw_g_csis_int_status(void __iomem *base, u32 irq_id, bool clear);
-void taa_hw_wait_isr_clear(void __iomem *base, void __iomem *zsl_base,
-	void __iomem *strp_base, bool fro_en);
 u32 taa_hw_occurred(u32 status, u32 irq_id, enum taa_event_type type);
 void taa_hw_print_error(u32 irq_id, ulong err_state);
 

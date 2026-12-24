@@ -1,7 +1,7 @@
 /*
  * Samsung Exynos5 SoC series Flash driver
  *
- * Copyright (c) 2026 Samsung Electronics Co., Ltd
+ * Copyright (c) 2021 Samsung Electronics Co., Ltd
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 as
@@ -17,24 +17,22 @@
 #include <linux/of_gpio.h>
 
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
+
 #include "is-flash.h"
 #include "is-device-sensor.h"
 #include "is-device-sensor-peri.h"
 #include "is-core.h"
 
-#if IS_ENABLED(CONFIG_LEDS_SM5714)
+#ifdef CONFIG_LEDS_SM5714
 #include <linux/sm5714.h>
+extern int32_t sm5714_fled_mode_ctrl(int state, uint32_t brightness);
 #endif
 
 static int flash_sm5714_init(struct v4l2_subdev *subdev, u32 val)
 {
 	int ret = 0;
 	struct is_flash *flash;
-
-#if IS_ENABLED(CONFIG_LEDS_SM5714)
-	struct is_core *core = is_get_is_core();
-#endif
 
 	FIMC_BUG(!subdev);
 
@@ -52,13 +50,6 @@ static int flash_sm5714_init(struct v4l2_subdev *subdev, u32 val)
 	gpio_request_one(flash->torch_gpio, GPIOF_OUT_INIT_LOW, "CAM_TORCH_GPIO_OUTPUT");
 	gpio_free(flash->torch_gpio);
 
-#if IS_ENABLED(CONFIG_LEDS_SM5714)
-	ret = CALL_VENDOR_INTERFACE_OPS(core->vender, sm5714_fled_mode_ctrl, SM5714_FLED_MODE_OFF, 0);
-#else
-	ret = control_flash_gpio(flash->flash_gpio, 0);
-	ret = control_flash_gpio(flash->torch_gpio, 0);
-#endif
-
 	return ret;
 }
 
@@ -66,10 +57,6 @@ static int sensor_sm5714_flash_control(struct v4l2_subdev *subdev, enum flash_mo
 {
 	int ret = 0;
 	struct is_flash *flash = NULL;
-
-#if IS_ENABLED(CONFIG_LEDS_SM5714)
-	struct is_core *core = is_get_is_core();
-#endif
 
 	FIMC_BUG(!subdev);
 
@@ -81,17 +68,17 @@ static int sensor_sm5714_flash_control(struct v4l2_subdev *subdev, enum flash_mo
 		mode == CAM2_FLASH_MODE_SINGLE ? "FLASH" : "TORCH",
 		intensity);
 
-#if IS_ENABLED(CONFIG_LEDS_SM5714)
+#ifdef CONFIG_LEDS_SM5714
 	if (mode == CAM2_FLASH_MODE_OFF) {
-		ret = CALL_VENDOR_INTERFACE_OPS(core->vender, sm5714_fled_mode_ctrl, SM5714_FLED_MODE_OFF, 0);
+		ret = sm5714_fled_mode_ctrl(SM5714_FLED_MODE_OFF, 0);
 		if (ret)
 			err("%s off fail", __func__);
 	} else if (mode == CAM2_FLASH_MODE_SINGLE) {
-		ret = CALL_VENDOR_INTERFACE_OPS(core->vender, sm5714_fled_mode_ctrl, SM5714_FLED_MODE_MAIN_FLASH, 0);
+		ret = sm5714_fled_mode_ctrl(SM5714_FLED_MODE_MAIN_FLASH, 0);
 		if (ret)
 			err("%s capture flash on fail", __func__);
 	} else if (mode == CAM2_FLASH_MODE_TORCH) {
-		ret = CALL_VENDOR_INTERFACE_OPS(core->vender, sm5714_fled_mode_ctrl, SM5714_FLED_MODE_TORCH_FLASH, 0);
+		ret = sm5714_fled_mode_ctrl(SM5714_FLED_MODE_PRE_FLASH, 0);
 		if (ret)
 			err("%s torch flash on fail", __func__);
 	} else {
@@ -209,7 +196,7 @@ static const struct v4l2_subdev_ops subdev_ops = {
 	.core = &core_ops,
 };
 
-static int flash_sm5714_probe(struct device *dev, struct i2c_client *client)
+static int __init flash_sm5714_probe(struct device *dev, struct i2c_client *client)
 {
 	int ret = 0;
 	struct is_core *core;
@@ -257,18 +244,18 @@ static int flash_sm5714_probe(struct device *dev, struct i2c_client *client)
 		}
 	}
 
-	flash = kzalloc(sizeof(struct is_flash) * sensor_id_len, GFP_KERNEL);
+	flash = pablo_zalloc(sizeof(struct is_flash) * sensor_id_len, GFP_KERNEL);
 	if (!flash) {
 		err("flash is NULL");
 		ret = -ENOMEM;
 		goto p_err;
 	}
 
-	subdev_flash = kzalloc(sizeof(struct v4l2_subdev) * sensor_id_len, GFP_KERNEL);
+	subdev_flash = pablo_zalloc(sizeof(struct v4l2_subdev) * sensor_id_len, GFP_KERNEL);
 	if (!subdev_flash) {
 		err("subdev_flash is NULL");
 		ret = -ENOMEM;
-		kfree(flash);
+		pablo_free(flash);
 		goto p_err;
 	}
 
@@ -281,8 +268,8 @@ static int flash_sm5714_probe(struct device *dev, struct i2c_client *client)
 		flash[i].flash_gpio = of_get_named_gpio(dnode, "flash-gpio", 0);
 		if (!gpio_is_valid(flash[i].flash_gpio)) {
 			dev_err(dev, "failed to get FLASH_GPIO\n");
-			kfree(flash);
-			kfree(subdev_flash);
+			pablo_free(flash);
+			pablo_free(subdev_flash);
 			return -EINVAL;
 		} else {
 			gpio_request_one(flash[i].flash_gpio, GPIOF_OUT_INIT_LOW, "CAM_FLASH_OUTPUT");
@@ -292,8 +279,8 @@ static int flash_sm5714_probe(struct device *dev, struct i2c_client *client)
 		flash[i].torch_gpio = of_get_named_gpio(dnode, "torch-gpio", 0);
 		if (!gpio_is_valid(flash[i].torch_gpio)) {
 			dev_err(dev, "failed to get TORCH_GPIO\n");
-			kfree(flash);
-			kfree(subdev_flash);
+			pablo_free(flash);
+			pablo_free(subdev_flash);
 			return -EINVAL;
 		} else {
 			gpio_request_one(flash[i].torch_gpio, GPIOF_OUT_INIT_LOW, "CAM_TORCH_OUTPUT");
@@ -325,7 +312,7 @@ p_err:
 	return ret;
 }
 
-static int flash_sm5714_platform_probe(struct platform_device *pdev)
+static int __init flash_sm5714_platform_probe(struct platform_device *pdev)
 {
 	int ret = 0;
 	struct device *dev;

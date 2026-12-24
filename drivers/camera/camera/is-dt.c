@@ -14,7 +14,6 @@
 #include <linux/sched.h>
 #include <linux/of.h>
 #include <linux/of_gpio.h>
-#include <linux/pinctrl/consumer.h>
 
 #include <exynos-is.h>
 
@@ -70,7 +69,7 @@ static int parse_gate_info(struct exynos_platform_is *pdata, struct device_node 
 	struct exynos_is_clk_gate_info *gate_info;
 
 	/* get subip of is info */
-	gate_info = kzalloc(sizeof(struct exynos_is_clk_gate_info), GFP_KERNEL);
+	gate_info = pablo_zalloc(sizeof(struct exynos_is_clk_gate_info), GFP_KERNEL);
 	if (!gate_info) {
 		printk(KERN_ERR "%s: no memory for is gate_info\n", __func__);
 		return -EINVAL;
@@ -127,12 +126,12 @@ static int parse_gate_info(struct exynos_platform_is *pdata, struct device_node 
 
 	return 0;
 p_err:
-	kfree(gate_info);
+	pablo_free(gate_info);
 	return ret;
 }
 
 #if IS_ENABLED(CONFIG_PM_DEVFREQ)
-static int parse_dvfs_data(struct exynos_platform_is *pdata, struct device_node *np)
+static int parse_dvfs_data(struct exynos_platform_is *pdata, struct device_node *np, int index)
 {
 	int i, cnt;
 	u32 temp;
@@ -166,16 +165,16 @@ static int parse_dvfs_data(struct exynos_platform_is *pdata, struct device_node 
 			snprintf(pprop, PATH_MAX, "%s%s",
 				is_dvfs_dt_arr[i].parse_scenario_nm, qos_name_l[dvfs_t]);
 			DT_READ_U32_DEFAULT(np, pprop,
-				pdata->dvfs_data[is_dvfs_dt_arr[i].scenario_id][dvfs_t],
+				pdata->dvfs_data[index][is_dvfs_dt_arr[i].scenario_id][dvfs_t],
 				IS_DVFS_LV_END);
 		}
 
 		snprintf(pprop, PATH_MAX, "%s%s", is_dvfs_dt_arr[i].parse_scenario_nm, "hpg");
 		DT_READ_U32_DEFAULT(np, pprop,
-			pdata->dvfs_data[is_dvfs_dt_arr[i].scenario_id][IS_DVFS_HPG], 1);
+			pdata->dvfs_data[index][is_dvfs_dt_arr[i].scenario_id][IS_DVFS_HPG], 1);
 
 		snprintf(pprop, PATH_MAX, "%s%s", is_dvfs_dt_arr[i].parse_scenario_nm, "cpu");
-		DT_READ_STR(np, pprop, pdata->dvfs_cpu[is_dvfs_dt_arr[i].scenario_id]);
+		DT_READ_STR(np, pprop, pdata->dvfs_cpu[index][is_dvfs_dt_arr[i].scenario_id]);
 	}
 	__putname(pprop);
 
@@ -185,19 +184,19 @@ static int parse_dvfs_data(struct exynos_platform_is *pdata, struct device_node 
 
 		for (dvfs_t = 0; dvfs_t < IS_DVFS_END; dvfs_t++) {
 			if (pdata->qos_name[dvfs_t])
-				probe_info("[%d][%s] = %d\n", i,
+				probe_info("[%d][%d][%s] = %d\n", index, i,
 					pdata->qos_name[dvfs_t],
-					pdata->dvfs_data[i][dvfs_t]);
+					pdata->dvfs_data[index][i][dvfs_t]);
 		}
 
-		probe_info("[%d][HPG] = %d\n", i, pdata->dvfs_data[i][IS_DVFS_HPG]);
-		probe_info("[%d][CPU] = %s\n", i, pdata->dvfs_cpu[i]);
+		probe_info("[%d][%d][HPG] = %d\n", index, i, pdata->dvfs_data[index][i][IS_DVFS_HPG]);
+		probe_info("[%d][%d][CPU] = %s\n", index, i, pdata->dvfs_cpu[index][i]);
 	}
 #endif
 	return 0;
 }
 #else
-static int parse_dvfs_data(struct exynos_platform_is *pdata, struct device_node *np)
+static int parse_dvfs_data(struct exynos_platform_is *pdata, struct device_node *np, int index)
 {
 	return 0;
 }
@@ -223,7 +222,6 @@ static int parse_qos_table(struct exynos_platform_is *pdata, struct device_node 
 			continue;
 		}
 
-		pdata->qos_otf[dvfs_typ] = of_property_read_bool(next, "otf");
 		pdata->qos_name[dvfs_typ] = next->name;
 
 		for (lv = 0; lv < elems; lv++) {
@@ -243,19 +241,25 @@ static int parse_dvfs_table(struct is_dvfs_ctrl *dvfs,
 	struct exynos_platform_is *pdata, struct device_node *np)
 {
 	int ret = 0;
-	int table_cnt = 0;
-	struct device_node *table_np = NULL;
+	u32 table_cnt;
+	struct device_node *table_np;
 	const char *dvfs_table_desc;
 
-	while ((table_np = of_get_next_child(np, table_np))) {
+	table_np = NULL;
+
+	table_cnt = 0;
+	while ((table_np = of_get_next_child(np, table_np)) &&
+		(table_cnt < IS_DVFS_TABLE_IDX_MAX)) {
 		ret = of_property_read_string(table_np, "desc", &dvfs_table_desc);
 		if (ret)
 			dvfs_table_desc = "NOT defined";
 
 		probe_info("dvfs table[%d] is %s", table_cnt, dvfs_table_desc);
-		parse_dvfs_data(pdata, table_np);
+		parse_dvfs_data(pdata, table_np, table_cnt);
 		table_cnt++;
 	}
+
+	dvfs->dvfs_table_max = table_cnt;
 
 	return ret;
 }
@@ -274,7 +278,7 @@ static int bts_parse_data(struct device_node *np, struct is_bts_scen **data, int
 			goto err_of_property;
 		}
 
-		bts_scen = kcalloc(num_scen, sizeof(struct is_bts_scen), GFP_KERNEL);
+		bts_scen = pablo_calloc(num_scen, sizeof(struct is_bts_scen), GFP_KERNEL);
 		if (bts_scen == NULL) {
 			ret = -ENOMEM;
 			probe_err("no memory for bts_scen");
@@ -299,7 +303,7 @@ static int bts_parse_data(struct device_node *np, struct is_bts_scen **data, int
 	return 0;
 
 err_read_string:
-	kfree(bts_scen);
+	pablo_free(bts_scen);
 err_alloc:
 err_of_property:
 
@@ -390,7 +394,7 @@ static int parse_phy_ldos(struct device *dev, struct regulator ***ldos, int *num
 		return 0;
 	}
 
-	*ldos = kcalloc(*num, sizeof(struct regulator *), GFP_KERNEL);
+	*ldos = pablo_calloc(*num, sizeof(struct regulator *), GFP_KERNEL);
 	if (!(*ldos)) {
 		probe_err("failed to allocate memory for PHY regulators\n");
 		*num = 0;
@@ -406,7 +410,7 @@ static int parse_phy_ldos(struct device *dev, struct regulator ***ldos, int *num
 
 		(*ldos)[i] = regulator_get(dev, name);
 		if (IS_ERR((*ldos)[i])) {
-			probe_err("failed get regulator - %s: %d\n", name, i);
+			probe_err("failed get regulator - %s: %d\n", name, (*ldos)[i]);
 			ret = PTR_ERR((*ldos)[i]);
 			goto err_get_regulator;
 		}
@@ -420,7 +424,7 @@ err_get_regulator:
 err_read_name:
 	while (i-- > 0)
 		regulator_put((*ldos)[i]);
-	kfree(*ldos);
+	pablo_free(*ldos);
 	*num = 0;
 
 	return ret;
@@ -439,7 +443,7 @@ static int parse_itmon_port_name(struct device_node *np, struct is_resourcemgr *
 		goto err_of_property;
 	}
 
-	name = kcalloc(num, sizeof(char *), GFP_KERNEL);
+	name = pablo_calloc(num, sizeof(char *), GFP_KERNEL);
 	if (!name) {
 		ret = -ENOMEM;
 		probe_err("Out of memory for itmon_port_name");
@@ -458,7 +462,7 @@ static int parse_itmon_port_name(struct device_node *np, struct is_resourcemgr *
 	return 0;
 
 err_read_string:
-	kfree(*name);
+	pablo_free(*name);
 
 err_alloc:
 err_of_property:
@@ -514,7 +518,7 @@ int is_chain_dev_parse_dt(struct platform_device *pdev)
 		return -ENOMEM;
 	}
 
-	pdata = kzalloc(sizeof(struct exynos_platform_is), GFP_KERNEL);
+	pdata = pablo_zalloc(sizeof(struct exynos_platform_is), GFP_KERNEL);
 	if (!pdata) {
 		probe_err("no memory for platform data");
 		return -ENOMEM;
@@ -576,7 +580,7 @@ int is_chain_dev_parse_dt(struct platform_device *pdev)
 		pdata->is_memlog_size[0] = IS_MEMLOG_PRINTF_DRV_SIZE;
 		pdata->is_memlog_size[1] = IS_MEMLOG_PRINTF_DDK_SIZE;
 	}
-	probe_info("ret(%d) is_memlog_size(0x%#08x, 0x%#08x)", ret,
+	probe_info("ret(%d) is_memlog_size(0x%#08lx, 0x%#08lx)", ret,
 		pdata->is_memlog_size[0], pdata->is_memlog_size[1]);
 
 	vender_np = of_get_child_by_name(np, "vender");
@@ -632,7 +636,7 @@ int is_chain_dev_parse_dt(struct platform_device *pdev)
 	return 0;
 
 p_err:
-	kfree(pdata);
+	pablo_free(pdata);
 	return ret;
 }
 
@@ -649,7 +653,7 @@ int is_sensor_dev_parse_dt(struct platform_device *pdev)
 	dev = &pdev->dev;
 	dnode = dev->of_node;
 
-	pdata = kzalloc(sizeof(struct exynos_platform_is_sensor), GFP_KERNEL);
+	pdata = pablo_zalloc(sizeof(struct exynos_platform_is_sensor), GFP_KERNEL);
 	if (!pdata) {
 		err("%s: no memory for platform data", __func__);
 		return -ENOMEM;
@@ -711,7 +715,7 @@ int is_sensor_dev_parse_dt(struct platform_device *pdev)
 err_read_csi_ch:
 err_read_scenario:
 err_read_id:
-	kfree(pdata);
+	pablo_free(pdata);
 
 	return ret;
 }
@@ -1165,7 +1169,7 @@ static int is_cis_modes_parse_dt(struct device_node *dnode,
 	}
 
 	pdata->cfgs = of_get_child_count(modes_np);
-	pdata->cfg = kcalloc(pdata->cfgs, sizeof(struct is_sensor_cfg), GFP_KERNEL);
+	pdata->cfg = pablo_calloc(pdata->cfgs, sizeof(struct is_sensor_cfg), GFP_KERNEL);
 	if (!pdata->cfg) {
 		err("out of memory for sensor modes.");
 		ret = -ENOMEM;
@@ -1272,16 +1276,16 @@ static int parse_power_seq_data(struct exynos_platform_is_module *pdata, struct 
 		SET_PIN_INIT(pdata, sensor_scenario, gpio_scenario);
 
 		num = of_get_child_count(sn_np);
-		node_table = kcalloc(num, sizeof(*node_table), GFP_KERNEL);
+		node_table = pablo_calloc(num, sizeof(*node_table), GFP_KERNEL);
 		if (!node_table) {
 			err("out of memory for node_table[%s].", sn_np->name);
 			return -ENOMEM;
 		}
 
-		node_num = kcalloc(num, sizeof(*node_num), GFP_KERNEL);
+		node_num = pablo_calloc(num, sizeof(*node_num), GFP_KERNEL);
 		if (!node_num) {
 			err("out of memory for node_num[%s].", sn_np->name);
-			kfree(node_table);
+			pablo_free(node_table);
 			return -ENOMEM;
 		}
 
@@ -1290,8 +1294,8 @@ static int parse_power_seq_data(struct exynos_platform_is_module *pdata, struct 
 			node_table[i] = seq_np;
 			ret = kstrtol(seq_np->name, 10, &node_num[i]);
 			if (ret) {
-				kfree(node_table);
-				kfree(node_num);
+				pablo_free(node_table);
+				pablo_free(node_num);
 				err("fail to kstrtol [%d]%s:%s.", i, sn_np->name, seq_np->name);
 				return ret;
 			}
@@ -1361,7 +1365,6 @@ static int parse_power_seq_data(struct exynos_platform_is_module *pdata, struct 
 			of_property_read_u32_index(node_table[i], "pin", idx_prop++, &pin->value);
 			of_property_read_u32_index(node_table[i], "pin", idx_prop++, &pin->delay);
 			of_property_read_u32_index(node_table[i], "pin", idx_prop++, &pin->voltage);
-			of_property_read_u32_index(node_table[i], "pin", idx_prop++, &pin->voltage_max);
 
 			idx_prop = 0;
 			if (of_find_property(node_table[i], "share", NULL)) {
@@ -1395,13 +1398,15 @@ static int parse_power_seq_data(struct exynos_platform_is_module *pdata, struct 
 				}
 
 				if (reg_cap) {
-					is_module_regulator = kzalloc(sizeof(struct is_module_regulator), GFP_KERNEL);
+					is_module_regulator =
+						pablo_zalloc(sizeof(struct is_module_regulator), GFP_KERNEL);
 					if (!is_module_regulator) {
 						err("%s: failed to alloc is_regulator", __func__);
 						return -ENOMEM;
 					}
 
 					is_module_regulator->name = pin->name;
+					mutex_init(&is_module_regulator->regulator_lock);
 					list_add_tail(&is_module_regulator->list, &core->resourcemgr.regulator_list);
 					dbg("%s is registered in regulator_list", is_module_regulator->name);
 
@@ -1424,30 +1429,6 @@ static int parse_power_seq_data(struct exynos_platform_is_module *pdata, struct 
 				}
 			}
 
-			if (pin->act == PIN_REGULATOR_RANGE) {
-				bool reg_cap = true;
-				struct is_module_regulator *is_module_regulator;
-
-				list_for_each_entry(is_module_regulator, &core->resourcemgr.regulator_list, list) {
-					if (!strcmp(is_module_regulator->name, pin->name)) {
-						reg_cap = false;
-						break;
-					}
-				}
-
-				if (reg_cap) {
-					is_module_regulator = kzalloc(sizeof(struct is_module_regulator), GFP_KERNEL);
-					if (!is_module_regulator) {
-						err("%s: failed to alloc is_regulator", __func__);
-						return -ENOMEM;
-					}
-
-					is_module_regulator->name = pin->name;
-					list_add_tail(&is_module_regulator->list, &core->resourcemgr.regulator_list);
-					dbg("%s is registered in regulator_list", is_module_regulator->name);
-				}
-			}
-
 			dbg("%s: gpio=%d, name=%s, act=%d, val=%d, delay=%d, volt=%d, share=<%d %d>\n",
 				node_table[i]->name,
 				pin->pin,
@@ -1460,8 +1441,8 @@ static int parse_power_seq_data(struct exynos_platform_is_module *pdata, struct 
 				pin->shared_rsc_active);
 		}
 
-		kfree(node_table);
-		kfree(node_num);
+		pablo_free(node_table);
+		pablo_free(node_num);
 	}
 
 	return 0;
@@ -1529,7 +1510,7 @@ int is_sensor_module_parse_dt(struct device *dev,
 	FIMC_BUG(!dev->of_node);
 
 	dnode = dev->of_node;
-	pdata = kzalloc(sizeof(struct exynos_platform_is_module), GFP_KERNEL);
+	pdata = pablo_zalloc(sizeof(struct exynos_platform_is_module), GFP_KERNEL);
 	if (!pdata) {
 		probe_err("%s: no memory for platform data", __func__);
 		return -ENOMEM;
@@ -1599,7 +1580,7 @@ int is_sensor_module_parse_dt(struct device *dev,
 	return 0;
 
 p_err:
-	kfree(pdata);
+	pablo_free(pdata);
 	return ret;
 }
 

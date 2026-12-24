@@ -107,7 +107,6 @@ enum actuator_name {
 	ACTUATOR_NAME_DW9714	= 30,
 	ACTUATOR_NAME_BU64981	= 31,
 	ACTUATOR_NAME_SEM1215S	= 32,
-	ACTUATOR_NAME_DW9818	= 33,
 	ACTUATOR_NAME_END,
 	ACTUATOR_NAME_NOTHING	= 100,
 };
@@ -133,6 +132,7 @@ enum flash_drv_name {
 	FLADRV_NAME_GENERIC	= 18,
 	FLADRV_NAME_S2MF301	= 19,
 	FLADRV_NAME_SM5714	= 20,
+	FLADRV_NAME_AW36518	= 21,
 	FLADRV_NAME_END,
 	FLADRV_NAME_NOTHING	= 100,
 };
@@ -363,7 +363,6 @@ struct is_vci_config {
 	u32			type;
 	u32			width;
 	u32			height;
-	u32			buffer_num;
 };
 
 struct is_sensor_cfg {

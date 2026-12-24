@@ -218,7 +218,7 @@ enum ext_chain_id {
 
 /* Specific interrupt map belonged to each IP */
 /* ORBMCH */
-#define ORB_DESC_BUF_NUM		(2)		/* Previous, Current descriptor */
+#define ORB_DESC_BUF_NUM		(1)
 #define ORB_REGION_NUM			(9)		/* L1 Region (0...7) + L2 Region */
 #define ORB_DB_MAX_SIZE		(300)
 #define ORB_KEY_DATA_BIT		(128)
@@ -230,8 +230,6 @@ enum ext_chain_id {
 #define MCH_MAX_MATCH_NUM		(3)
 #define MCH_MAX_OUTPUT_SIZE		(4)
 #define MCH_OUT_BUF_SIZE		(ORB_DB_MAX_SIZE * MCH_MAX_MATCH_NUM * MCH_MAX_OUTPUT_SIZE * ORB_REGION_NUM)
-#define ORBMCH_DVFS_DOMAIN		(IS_DVFS_ISP)
-#define ORBMCH_PROC_SW_MARGIN		(10)	/* orbmch processing time sw margin */
 
 /* MC-Scaler */
 #define USE_DMA_BUFFER_INDEX		(0) /* 0 ~ 7 */
@@ -359,6 +357,9 @@ static ip_video_probe_t is_video_probe_fns[] = {
 	is_m3p_video_probe,
 	is_m4p_video_probe,
 	is_m5p_video_probe,
+
+	/* YUVPP */
+	is_ypp_video_probe,
 };
 
 #endif

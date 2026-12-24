@@ -20,6 +20,7 @@
 
 #include "is-config.h"
 #include "is-vender-caminfo.h"
+#include "is-vender-test-sensor.h"
 #include "is-vender-specific.h"
 #include "is-sec-define.h"
 #include "is-device-sensor-peri.h"
@@ -29,7 +30,7 @@ static int is_vender_caminfo_open(struct inode *inode, struct file *file)
 {
 	is_vender_caminfo *p_vender_caminfo;
 
-	p_vender_caminfo = vzalloc(sizeof(is_vender_caminfo));
+	p_vender_caminfo = pablo_zalloc(sizeof(is_vender_caminfo), GFP_KERNEL);
 	if(p_vender_caminfo == NULL) {
 		err("failed to allocate memory for is_vender_caminfo");
 		return -ENOMEM;
@@ -47,7 +48,7 @@ static int is_vender_caminfo_release(struct inode *inode, struct file *file)
 	is_vender_caminfo *p_vender_caminfo = (is_vender_caminfo *)file->private_data;
 
 	if (p_vender_caminfo)
-		vfree(p_vender_caminfo);
+		pablo_free(p_vender_caminfo);
 
 	return 0;
 }
@@ -154,6 +155,7 @@ static int is_vender_caminfo_set_efs_data(void __user *p_efsdata_user)
 		ret = -EFAULT;
 	}
 
+#ifdef CAMERA_3RD_OIS
 	specific->tilt_cal_tele2_efs_size = efs_data.tilt_cal_tele2_efs_size;
 	if (efs_data.tilt_cal_tele2_efs_size <= IS_TILT_CAL_TELE_EFS_MAX_SIZE && efs_data.tilt_cal_tele2_efs_size > 0) {
 		if (copy_from_user(specific->tilt_cal_tele2_efs_data, efs_data.tilt_cal_tele2_efs_buf, sizeof(uint8_t) * efs_data.tilt_cal_tele2_efs_size)) {
@@ -165,6 +167,7 @@ static int is_vender_caminfo_set_efs_data(void __user *p_efsdata_user)
 		err("wrong tilt cal tele2 data size : data size must be smaller than max size.(%d)", efs_data.tilt_cal_tele2_efs_size);
 		ret = -EFAULT;
 	}
+#endif
 
 	specific->gyro_efs_size = efs_data.gyro_efs_size;
 	if (efs_data.gyro_efs_size <= IS_GYRO_EFS_MAX_SIZE && efs_data.gyro_efs_size > 0) {
@@ -275,6 +278,32 @@ EXIT:
 	return ret;
 }
 
+static int is_vender_caminfo_cmd_perform_cal_reload(void __user *user_data)
+{
+	int ret = 0;
+
+	ret = is_sec_set_force_caldata_dump(true);
+
+	return ret;
+}
+
+static int is_vender_caminfo_cmd_get_ois_hall_data(void __user *user_data)
+{
+	struct is_core *core = NULL;
+	struct is_ois_hall_data halldata;
+
+	core = is_get_is_core();
+
+	is_ois_get_hall_data(core, &halldata);
+
+	if (copy_to_user(user_data, (void *)&halldata, sizeof(struct is_ois_hall_data))) {
+		err("%s : failed to copy data to user", __func__);
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
 static long is_vender_caminfo_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
 	int ret = 0;
@@ -309,6 +338,9 @@ static long is_vender_caminfo_ioctl(struct file *file, unsigned int cmd, unsigne
 	case CAMINFO_CMD_ID_GET_ROM_DATA_BY_POSITION:
 		ret = is_vender_caminfo_cmd_get_rom_data_by_position(ioctl_cmd.data);
 		break;
+	case CAMINFO_CMD_ID_PERFORM_CAL_RELOAD:
+		ret = is_vender_caminfo_cmd_perform_cal_reload(ioctl_cmd.data);
+		break;
 	case CAMINFO_CMD_ID_SET_EFS_DATA:
 		ret = is_vender_caminfo_set_efs_data(ioctl_cmd.data);
 		break;
@@ -318,6 +350,40 @@ static long is_vender_caminfo_ioctl(struct file *file, unsigned int cmd, unsigne
 	case CAMINFO_CMD_ID_GET_AWB_DATA_ADDR:
 		ret = is_vender_caminfo_cmd_get_awb_data_addr(ioctl_cmd.data);
 		break;
+	case CAMINFO_CMD_ID_GET_OIS_HALL_DATA:
+		ret = is_vender_caminfo_cmd_get_ois_hall_data(ioctl_cmd.data);
+		break;
+#ifdef USE_SENSOR_TEST_SETTING
+	case CAMINFO_CMD_ID_SET_SENSOR_GLOBAL_TEST:
+		ret = is_vender_test_sensor_cmd_set_sensor_global_test(ioctl_cmd.data);
+		break;
+	case CAMINFO_CMD_ID_GET_SENSOR_GLOBAL_TEST:
+		ret = is_vender_test_sensor_cmd_get_sensor_global_test(ioctl_cmd.data);
+		break;
+	case CAMINFO_CMD_ID_SET_SENSOR_SETFILE_TEST:
+		ret = is_vender_test_sensor_cmd_set_sensor_setfile_test(ioctl_cmd.data);
+		break;
+	case CAMINFO_CMD_ID_GET_SENSOR_SETFILE_TEST:
+		ret = is_vender_test_sensor_cmd_get_sensor_setfile_test(ioctl_cmd.data);
+		break;
+	case CAMINFO_CMD_ID_SET_SENSOR_PLLINFO_TEST:
+		ret = is_vender_test_sensor_cmd_set_sensor_pllinfo_test(ioctl_cmd.data);
+		break;
+	case CAMINFO_CMD_ID_GET_SENSOR_PLLINFO_TEST:
+		ret = is_vender_test_sensor_cmd_get_sensor_pllinfo_test(ioctl_cmd.data);
+		break;
+	case CAMINFO_CMD_ID_ENABLE_SENSOR_TEST:
+		ret = is_vender_test_sensor_cmd_enable_sensor_test(ioctl_cmd.data);
+		break;
+#endif
+#ifdef USE_MIPI_PHY_TUNING
+	case CAMINFO_CMD_ID_SET_MIPI_PHY:
+		ret = is_vender_caminfo_cmd_set_mipi_phy(ioctl_cmd.data);
+		break;
+	case CAMINFO_CMD_ID_GET_MIPI_PHY:
+		ret = is_vender_caminfo_cmd_get_mipi_phy(ioctl_cmd.data);
+		break;
+#endif
 	default:
 		err("%s : not support cmd number:%u, arg:%x", __func__, ioctl_cmd.cmd, arg);
 		ret = -EINVAL;

@@ -102,9 +102,6 @@ struct is_hw_3aa {
 	/* for statistics data */
 	struct taa_param_internal_set	param_internal_set[IS_STREAM_COUNT];
 	struct is_subdev		subdev[TAA_INTERNAL_BUF_MAX];
-
-	atomic_t			isr_run_count;
-	wait_queue_head_t		isr_wait_queue;
 };
 
 int is_hw_3aa_probe(struct is_hw_ip *hw_ip, struct is_interface *itf,

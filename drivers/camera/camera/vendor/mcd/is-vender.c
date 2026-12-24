@@ -87,7 +87,6 @@ extern int sensor_cis_set_registers(struct v4l2_subdev *subdev, const u32 *regs,
 #ifdef USE_CAMERA_HW_BIG_DATA
 static struct cam_hw_param_collector cam_hwparam_collector;
 static bool mipi_err_check;
-static bool need_update_to_file;
 
 void is_sec_init_err_cnt(struct cam_hw_param *hw_param)
 {
@@ -129,10 +128,9 @@ void is_sec_get_hw_param(struct cam_hw_param **hw_param, u32 position)
 		break;
 #endif
 	default:
-		need_update_to_file = false;
-		return;
+		*hw_param = NULL;
+		break;
 	}
-	need_update_to_file = true;
 }
 EXPORT_SYMBOL_GPL(is_sec_get_hw_param);
 
@@ -608,6 +606,25 @@ void is_vendor_csi_stream_on(struct is_device_csi *csi)
 
 void is_vendor_csi_stream_off(struct is_device_csi *csi)
 {
+	struct is_device_sensor *device;
+	struct is_device_ischain *ischain;
+	struct is_group *group;
+
+	device = container_of(csi->subdev, struct is_device_sensor, subdev_csi);
+	ischain = device->ischain;
+	if (!ischain) {
+		merr("ischain is NULL", device);
+		return;
+	}
+
+	group = GET_HEAD_GROUP_IN_DEVICE(IS_DEVICE_ISCHAIN, &ischain->group_3aa);
+
+	if (!group) {
+		mwarn("group is NULL", device);
+		return;
+	}
+
+	group->remainRemosaicCropIntentCount = 0;
 }
 
 void is_vender_csi_err_handler(struct is_device_csi *csi)
@@ -672,8 +689,7 @@ int is_vender_probe(struct is_vender *vender)
 	snprintf(vender->fw_path, sizeof(vender->fw_path), "%s", IS_FW_SDCARD);
 	snprintf(vender->request_fw_path, sizeof(vender->request_fw_path), "%s", IS_FW);
 
-	specific = devm_kzalloc(&core->pdev->dev,
-			sizeof(struct is_vender_specific), GFP_KERNEL);
+	specific = pablo_zalloc(sizeof(struct is_vender_specific), GFP_KERNEL);
 	if (!specific) {
 		probe_err("failed to allocate vender specific");
 		return -ENOMEM;
@@ -767,10 +783,12 @@ int is_vender_driver_init(void)
 int is_vender_driver_exit(void)
 {
 	int ret = 0;
+	struct is_vender *vender = &is_get_is_core()->vender;
 
 #ifdef CONFIG_CAMERA_USE_INTERNAL_MCU
 	platform_driver_unregister(&sensor_ois_mcu_platform_driver);
 #endif
+	pablo_free(vender->private_data);
 	misc_deregister(&is_vender_caminfo_driver);
 
 	return ret;
@@ -841,13 +859,13 @@ int is_vender_dt(struct device_node *np)
 	}
 
 	if (of_property_read_u32(np, "ois_sensor_index", &ois_sensor_index))
-		probe_info("ois_sensor_index read is fail");
+		probe_info("no ois_sensor_index\n");
 
 	if (of_property_read_u32(np, "mcu_sensor_index", &mcu_sensor_index))
-		probe_info("mcu_sensor_index read is fail");
+		probe_info("no mcu_sensor_index\n");
 
 	if (of_property_read_u32(np, "aperture_sensor_index", &aperture_sensor_index))
-		probe_info("aperture_sensor_index read is fail");
+		probe_info("no aperture_sensor_index\n");
 
 	check_sensor_vendor = of_property_read_bool(np, "check_sensor_vendor");
 	if (!check_sensor_vendor) {
@@ -910,7 +928,7 @@ int is_vender_dt(struct device_node *np)
 	}
 
 	if (of_property_read_u32(np, "is_vendor_sensor_count", &is_vendor_sensor_count)) {
-		probe_info("is_vendor_sensor_count read is fail");
+		probe_info("no is_vendor_sensor_count\n");
 		is_vendor_sensor_count = IS_SENSOR_COUNT;
 	}
 
@@ -1565,7 +1583,8 @@ int is_vender_hw_init(struct is_vender *vender)
 #ifdef CONFIG_SEC_FACTORY
 	rom_id = is_vendor_get_rom_id_from_position(SENSOR_POSITION_REAR);
 	is_sec_get_sysfs_finfo(&finfo, rom_id);
-	if (test_bit(IS_ROM_STATE_CAL_READ_DONE, &finfo->rom_state))
+	if (rom_id != ROM_ID_NOTHING
+		&& test_bit(IS_ROM_STATE_CAL_READ_DONE, &finfo->rom_state))
 #endif
 		is_vendor_prepare_retention(core, 0, SENSOR_POSITION_REAR);
 #endif
@@ -1777,6 +1796,14 @@ static int is_ischain_loadcalb(struct is_core *core,
 			memset((void *)(cal_ptr + finfo->rom_header_cal_data_start_addr),
 				0xFF,
 				cal_size - finfo->rom_header_cal_data_start_addr);
+
+#ifdef USE_CAMERA_CHECK_EEPROM_STATUS
+			if (test_bit(IS_ROM_STATE_FINAL_MODULE, &finfo->rom_state)) {
+				clear_bit(IS_ROM_STATE_CAL_READ_DONE, &finfo->rom_state);
+				err("Camera %d: CRC32 error. make camera fail for final module!!", rom_id);
+				ret = -EIO;
+			}
+#endif
 		} else {
 			err("Camera %d: CRC32 error for all section.", rom_id);
 			memset((void *)(cal_ptr), 0xFF, cal_size);
@@ -2230,14 +2257,13 @@ int is_vender_vidioc_s_ctrl(struct is_video_ctx *vctx, struct v4l2_control *ctrl
 		head->intent_ctl.captureIntent = captureIntent;
 		head->intent_ctl.vendor_captureCount = captureCount;
 
-		if (captureIntent == AA_CAPTURE_INTENT_STILL_CAPTURE_OIS_MULTI) {
-			head->remainIntentCount = 3 + INTENT_RETRY_CNT;
-		} else {
-			head->remainIntentCount = 1 + INTENT_RETRY_CNT;
-		}
+		if (captureIntent == AA_CAPTURE_INTENT_STILL_CAPTURE_OIS_MULTI)
+			head->remainCaptureIntentCount = 3 + CAPTURE_INTENT_RETRY_CNT;
+		else
+			head->remainCaptureIntentCount = 1 + CAPTURE_INTENT_RETRY_CNT;
 
-		mvinfo("[VENDER] s_ctrl intent(%d) count(%d) remainIntentCount(%d)\n",
-			device, video, captureIntent, captureCount, head->remainIntentCount);
+		mvinfo("[VENDER] s_ctrl intent(%d) count(%d) remainCaptureIntentCount(%d)\n",
+			device, video, captureIntent, captureCount, head->remainCaptureIntentCount);
 		break;
 	case V4L2_CID_IS_CAPTURE_EXPOSURETIME:
 		ctrl->id = VENDER_S_CTRL;
@@ -2246,12 +2272,20 @@ int is_vender_vidioc_s_ctrl(struct is_video_ctx *vctx, struct v4l2_control *ctrl
 		break;
 	case V4L2_CID_IS_TRANSIENT_ACTION:
 		ctrl->id = VENDER_S_CTRL;
-
+		head->intent_ctl.vendor_transientAction = ctrl->value;
+		head->remainIntentCount = INTENT_RETRY_CNT;
 		mvinfo("[VENDOR] transient action(%d)\n", device, video, ctrl->value);
-		if (ctrl->value == ACTION_ZOOMING)
+		if (ctrl->value == AA_TRANSIENT_ACTION_ZOOMING)
 			specific->zoom_running = true;
 		else
 			specific->zoom_running = false;
+		break;
+	case V4L2_CID_IS_REMOSAIC_CROP_ZOOM_RATIO:
+		ctrl->id = VENDER_S_CTRL;
+		head->intent_ctl.vendor_remosaicCropZoomRatio = ctrl->value;
+		head->remainRemosaicCropIntentCount = (INTENT_RETRY_CNT * 3) + 1;
+		mvinfo("[VENDOR] s_ctrl remosaic crop zoom ratio(%d) remainRemosaicCropIntentCount(%d)\n",
+			device, video, ctrl->value, head->remainRemosaicCropIntentCount);
 		break;
 	case V4L2_CID_IS_FORCE_FLASH_MODE:
 		if (device->sensor != NULL) {
@@ -2641,7 +2675,7 @@ EXPORT_SYMBOL_GPL(is_vender_wdr_mode_on);
 
 bool is_vender_aeb_mode_on(void *cis_data)
 {
-	return (((cis_shared_data *)cis_data)->is_data.sensor_hdr_mode == SENSOR_HDR_MODE_2AEB ? true : false);
+	return (((cis_shared_data *)cis_data)->is_data.sensor_hdr_mode == CAMERA_SENSOR_HDR_MODE_2STHDR ? true : false);
 }
 EXPORT_SYMBOL_GPL(is_vender_aeb_mode_on);
 

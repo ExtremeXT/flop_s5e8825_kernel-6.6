@@ -193,7 +193,7 @@
 						50 { pname = "on_i2c"; pin = <PIN_I2C 1 1000>; };
 						60 { pname = "sen_rst high"; pin = <PIN_OUTPUT 1 2240>; gpio = <&gpc0 1 0x1>; };
 						70 { pname = "pin"; pin = <PIN_FUNCTION 2 0>; };
-						80 { pname = "MCLK"; pin = <PIN_MCLK 1 2200>; };
+						80 { pname = "MCLK"; pin = <PIN_MCLK 1 2500>; };
 					};
 
 					scenario_normal_off {
@@ -226,7 +226,7 @@
 						50 { pname = "on_i2c"; pin = <PIN_I2C 1 1000>; };
 						60 { pname = "sen_rst high"; pin = <PIN_OUTPUT 1 2240>; gpio = <&gpc0 1 0x1>; };
 						70 { pname = "pin"; pin = <PIN_FUNCTION 2 0>; };
-						80 { pname = "MCLK"; pin = <PIN_MCLK 1 2200>; };
+						80 { pname = "MCLK"; pin = <PIN_MCLK 1 2500>; };
 					};
 
 					scenario_vision_off {

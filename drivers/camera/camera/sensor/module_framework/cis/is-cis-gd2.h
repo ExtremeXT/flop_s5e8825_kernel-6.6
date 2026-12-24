@@ -16,8 +16,8 @@
 
 #define EXT_CLK_Mhz (26)
 
-#define SENSOR_GD2_MAX_WIDTH          (6560 + 0)
-#define SENSOR_GD2_MAX_HEIGHT         (4936 + 0)
+#define SENSOR_GD2_MAX_WIDTH          (8000 + 0)
+#define SENSOR_GD2_MAX_HEIGHT         (6000 + 0)
 
 #define SENSOR_GD2_BURST_WRITE        (1)
 
@@ -25,11 +25,12 @@
 #define USE_GROUP_PARAM_HOLD                      (0)
 #define TOTAL_NUM_OF_IVTPX_CHANNEL                (1)
 
-#define SENSOR_GD2_FINE_INTEGRATION_TIME                    (0x0100)    /* FINE_INTEG_TIME is a fixed value */
-#define SENSOR_GD2_COARSE_INTEGRATION_TIME_MIN_FULL_2SUM    (10) /* FULL Mode */
-#define SENSOR_GD2_COARSE_INTEGRATION_TIME_MIN_4SUM         (12) /* 4 Binning Mode 120 fps */
-#define SENSOR_GD2_COARSE_INTEGRATION_TIME_MAX_MARGIN_FULL  (9)
-#define SENSOR_GD2_COARSE_INTEGRATION_TIME_MAX_MARGIN_4SUM  (10)
+#define SENSOR_GD2_FINE_INTEGRATION_TIME                    (0x0100)    /* FINE_INTEG_TIME is a fixed value (0x0200: 16bit - defailt value is 0x0100) */
+#define SENSOR_GD2_COARSE_INTEGRATION_TIME_MIN_FULL         (2) /* FULL Mode */
+#define SENSOR_GD2_COARSE_INTEGRATION_TIME_MIN_2SUM         (1) /* 2 Binning Mode */
+#define SENSOR_GD2_COARSE_INTEGRATION_TIME_MIN_4SUM         (2) /* 4 Binning Mode 120 fps */
+#define SENSOR_GD2_COARSE_INTEGRATION_TIME_MIN_4SUM_240     (3) /* 4 Binning Mode 240 fps */
+#define SENSOR_GD2_COARSE_INTEGRATION_TIME_MAX_MARGIN       (5)
 
 #define SENSOR_GD2_FRAME_LENGTH_LINE_ADDR      (0x0340)  
 #define SENSOR_GD2_LINE_LENGTH_PCK_ADDR        (0x0342)
@@ -62,18 +63,41 @@
 
 #define SENSOR_GD2_GGC_DUMP_NAME                "/data/vendor/camera/GD2_GGC_DUMP.bin"
 
+/*
+ * [Mode Information]
+ *
+ * Reference File : S5KGD2SP_EVT0_Setfile_Ver1.4_190729.xlsx
+ * Update Data    : 2019-07-30
+ * Author         : kmin.kim
+ *
+ * - Remosaic Full For Single Still Remosaic Capture -
+ *    [  0 ] FULL : Remosaic Full 8000x6000 10fps       : Single Still Remosaic Capture (4:3)
+ *
+ * - 2x2 BIN For Still Preview / Capture -
+ *    [  1 ] 2SUM2BIN : 2 Binning Full 4000x3000 30fps    : Single Still Preview/Capture (4:3)
+ *    [  2 ] 2SUM2BIN : 2 Binning Crop 4000X2256 30fps    : Single Still Preview/Capture (16:9)
+ *    [  3 ] 2SUM2BIN : 2 Binning Crop 4000X1844 30fps    : Single Still Preview/Capture (19.5:9)
+ *    [  4 ] 2SUM2BIN : 2 Binning Crop 3680X3000 30fps    : MMS (11:9)
+ *    [  5 ] 2SUM2BIN : 2 Binning Crop 3000X3000 30fps    : Single Still Preview/Capture (1:1)
+ *    [  6 ] 4SUM4BIN : 4 Binning Full 2000X1500 94fps    : Fast-AE (2000x1500@94fps)
+ *    [  7 ] 4SUM4BIN : 4 Binning Crop 2000X1128 120fps   : SlowMotion (1280x720@120fps)
+ *    [  8 ] 4SUM4BIN : 4 Binning Crop 1920X1080 240fps   : SlowMotion (1280x720@240fps)
+ *
+ */
+
 enum sensor_gd2_mode_enum {
-	/* 2SUM */
-	SENSOR_GD2_2SUM_FULL_3264X2448_30FPS,
-	SENSOR_GD2_2SUM_CROP_3264X1836_30FPS,
-	SENSOR_GD2_2SUM_CROP_2880X1980_30FPS,
-	SENSOR_GD2_2SUM_CROP_2640X1980_30FPS,
-	SENSOR_GD2_2SUM_CROP_1632X1224_120FPS,
-	SENSOR_GD2_2SUM_CROP_3264X1836_60FPS,
-	/* 4SUM */
-	SENSOR_GD2_4SUM_CROP_3264X1836_120FPS,
 	/* FULL Remosaic */
-	SENSOR_GD2_REMOSAIC_FULL_6528x4896_24FPS,
+	SENSOR_GD2_REMOSAIC_FULL_8000x6000_10FPS = 0,
+	/* 2SUM2BIN Binnig 30Fps */
+	SENSOR_GD2_2X2BIN_FULL_4000X3000_30FPS = 1,
+	SENSOR_GD2_2X2BIN_CROP_4000X2256_30FPS,
+	SENSOR_GD2_2X2BIN_CROP_4000X1844_30FPS,
+	SENSOR_GD2_2X2BIN_CROP_3664X3000_30FPS,
+	SENSOR_GD2_2X2BIN_CROP_3000X3000_30FPS,
+	/* 4SUM4BIN Binnig */
+	SENSOR_GD2_4X4BIN_FULL_2000X1500_94FPS,
+	SENSOR_GD2_4X4BIN_CROP_2000X1128_120FPS,
+	SENSOR_GD2_4X4BIN_CROP_1920X1080_240FPS,
 };
 
 #undef DISABLE_GD2_PDAF_TAIL_MODE

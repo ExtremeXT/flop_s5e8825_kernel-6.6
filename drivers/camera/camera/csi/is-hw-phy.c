@@ -40,7 +40,7 @@ static int get_settle_clk_sel(u32 *cfg, u32 mode)
 
 static int get_skew_delay_sel(u32 *cfg, u32 mode)
 {
-	u32 skew_delay_sel;
+	u32 skew_delay_sel = 0;
 
 	if (mode != 0x000D)
 		return 0; /* NOT USED */

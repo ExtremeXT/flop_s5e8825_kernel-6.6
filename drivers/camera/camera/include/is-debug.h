@@ -98,8 +98,8 @@ struct is_debug {
 	struct is_minfo	*minfo;
 
 	/* debug message */
-	size_t			dsentence_pos;
-	char			dsentence[DEBUG_SENTENCE_MAX];
+	size_t			dsentence_pos[IS_STREAM_COUNT];
+	char			dsentence[IS_STREAM_COUNT][DEBUG_SENTENCE_MAX];
 
 	struct memlog			*memlog_desc;
 	struct memlog_obj		*mobj_printf_drv;
@@ -172,9 +172,9 @@ struct is_sysfs_eeprom *is_get_sysfs_eeprom(void);
 
 unsigned int is_get_digit_ctrl(void);
 
-void is_dmsg_init(void);
-void is_dmsg_concate(const char *fmt, ...);
-char *is_dmsg_print(void);
+void is_dmsg_init(u32 instance);
+void is_dmsg_concate(u32 instance, const char *fmt, ...);
+char *is_dmsg_print(u32 instance);
 void is_print_buffer(char *buffer, size_t len);
 int is_dbg_dma_dump(struct is_queue *queue, u32 instance, u32 index, u32 vid, u32 type);
 int is_dbg_dma_dump_by_frame(struct is_frame *queue, u32 vid, u32 type);
@@ -243,28 +243,28 @@ void is_debug_bcm(bool en, unsigned int bcm_owner);
 		struct is_debug *idp = is_debug_get();					\
 		if (idp->mobj_printf_drv)						\
 			memlog_write_printf(idp->mobj_printf_drv, MEMLOG_LEVEL_INFO,	\
-					"[@]%s:%d " fmt, __func__, __LINE__, ##args);	\
+					"[@]" fmt, ##args);	\
 	} while(0)
 #define is_memlog_dbg(fmt, args...)	\
 	do {										\
 		struct is_debug *idp = is_debug_get();					\
 		if (idp->mobj_printf_drv)						\
 			memlog_write_printf(idp->mobj_printf_drv, MEMLOG_LEVEL_DEBUG,	\
-					"[@]%s:%d " fmt, __func__, __LINE__, ##args);	\
+					"[@]" fmt, ##args);	\
 	} while(0)
 #define is_memlog_warn(fmt, args...)	\
 	do {										\
 		struct is_debug *idp = is_debug_get();					\
 		if (idp->mobj_printf_drv)						\
 			memlog_write_printf(idp->mobj_printf_drv, MEMLOG_LEVEL_CAUTION,	\
-					"[@]%s:%d " fmt, __func__, __LINE__, ##args);	\
+					"[@]" fmt, ##args);	\
 	} while(0)
 #define is_memlog_err(fmt, args...)	\
 	do {										\
 		struct is_debug *idp = is_debug_get();					\
 		if (idp->mobj_printf_drv)						\
 			memlog_write_printf(idp->mobj_printf_drv, MEMLOG_LEVEL_ERR,	\
-					"[@]%s:%d " fmt, __func__, __LINE__, ##args);	\
+					"[@]" fmt, ##args);	\
 	} while(0)
 int is_debug_memlog_alloc_dump(phys_addr_t paddr, size_t size, const char *name);
 void is_debug_memlog_dump_cr_all(int log_level);

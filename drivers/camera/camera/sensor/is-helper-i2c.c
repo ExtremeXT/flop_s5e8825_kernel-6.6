@@ -14,7 +14,11 @@
 #include <linux/slab.h>
 
 #include "is-helper-i2c.h"
-#include "is-core.h"
+#if IS_ENABLED(CONFIG_SEC_ABC)
+#include <linux/sti/abc_common.h>
+#endif
+
+#include "pablo-mem.h"
 
 #ifdef IS_VIRTUAL_MODULE
 static u8 emul_reg[1024*20] = {0};
@@ -72,9 +76,6 @@ p_err:
 int is_i2c_transfer(struct i2c_adapter *adapter, struct i2c_msg *msg, u32 size)
 {
 	int ret = 0;
-#if IS_ENABLED(CONFIG_SEC_ABC)
-	struct is_core *core = is_get_is_core();
-#endif
 #ifdef IS_VIRTUAL_MODULE
 	ret = i2c_emulator(adapter, msg, size);
 #else
@@ -84,11 +85,9 @@ int is_i2c_transfer(struct i2c_adapter *adapter, struct i2c_msg *msg, u32 size)
 #if IS_ENABLED(CONFIG_SEC_ABC)
 	if (ret < 0)
 #if IS_ENABLED(CONFIG_SEC_FACTORY)
-		CALL_VENDOR_INTERFACE_OPS(core->vender, sec_abc_send_event,
-			"MODULE=camera@INFO=i2c_fail");
+		sec_abc_send_event("MODULE=camera@INFO=i2c_fail");
 #else
-		CALL_VENDOR_INTERFACE_OPS(core->vender, sec_abc_send_event,
-			"MODULE=camera@WARN=i2c_fail");
+		sec_abc_send_event("MODULE=camera@WARN=i2c_fail");
 #endif
 #endif
 
@@ -501,7 +500,7 @@ int is_sensor_write16_burst(struct i2c_client *client,
 		goto p_err;
 	}
 
-	wbuf = kmalloc((2 + (num * 2)), GFP_KERNEL);
+	wbuf = pablo_malloc((2 + (num * 2)), GFP_KERNEL);
 	if (!wbuf) {
 		pr_err("failed to alloc buffer for burst i2c\n");
 		ret = -ENODEV;
@@ -526,11 +525,11 @@ int is_sensor_write16_burst(struct i2c_client *client,
 	}
 
 	i2c_info("I2CW16(%d) [0x%04x] : 0x%04x\n", client->addr, addr, *val);
-	kfree(wbuf);
+	pablo_free(wbuf);
 	return 0;
 
 p_err_free:
-	kfree(wbuf);
+	pablo_free(wbuf);
 p_err:
 	return ret;
 }
@@ -556,7 +555,7 @@ int is_sensor_write8_sequential(struct i2c_client *client,
 		goto p_err;
 	}
 
-	wbuf = kzalloc((2 + (num * 2)), GFP_KERNEL);
+	wbuf = pablo_zalloc((2 + (num * 2)), GFP_KERNEL);
 	if (!wbuf) {
 		pr_err("failed to alloc buffer for burst i2c\n");
 		ret = -ENODEV;
@@ -580,11 +579,11 @@ int is_sensor_write8_sequential(struct i2c_client *client,
 	}
 
 	i2c_info("I2CW08(%d) [0x%04x] : 0x%04x\n", client->addr, addr, *val);
-	kfree(wbuf);
+	pablo_free(wbuf);
 	return 0;
 
 p_err_free:
-	kfree(wbuf);
+	pablo_free(wbuf);
 p_err:
 	return ret;
 }
@@ -610,7 +609,7 @@ int is_sensor_write8_burst(struct i2c_client *client,
 		goto p_err;
 	}
 
-	wbuf = kmalloc((2 + num), GFP_KERNEL);
+	wbuf = pablo_malloc((2 + num), GFP_KERNEL);
 	if (!wbuf) {
 		pr_err("failed to alloc buffer for burst i2c\n");
 		ret = -ENODEV;
@@ -634,10 +633,10 @@ int is_sensor_write8_burst(struct i2c_client *client,
 	}
 
 	i2c_info("I2CW8(%d) [0x%04x] : 0x%04x\n", client->addr, addr, *val);
-	kfree(wbuf);
+	pablo_free(wbuf);
 	return 0;
 p_err_free:
-	kfree(wbuf);
+	pablo_free(wbuf);
 p_err:
 	return ret;
 }

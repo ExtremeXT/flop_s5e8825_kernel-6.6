@@ -13,4 +13,4 @@ config CAMERA_PDP
 	help
 	  Use to build PDP.
 
-source "drivers/media/platform/exynos/camera/hardware/api/Kconfig"
+source "drivers/camera/camera/hardware/api/Kconfig"

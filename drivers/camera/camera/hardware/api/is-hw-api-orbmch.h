@@ -42,12 +42,6 @@ enum orbmch_event_type {
 	ORBMCH_INTR_ERR
 };
 
-struct is_orbmch_timeout_t {
-	const u32 freq;
-	const u32 process_time;
-};
-
-unsigned int orbmch_hw_g_process_time(int cur_lv);
 unsigned int orbmch_hw_is_occurred(unsigned int status, enum orbmch_event_type type);
 int orbmch_hw_s_reset(void __iomem *base);
 void orbmch_hw_s_init(void __iomem *base);
@@ -56,10 +50,10 @@ int orbmch_hw_wait_idle(void __iomem *base);
 void orbmch_hw_s_core(void __iomem *base, u32 set_id);
 int orbmch_hw_s_rdma_init(struct is_common_dma *dma, struct orbmch_param_set *param_set, u32 enable, u32 set_id);
 int orbmch_hw_rdma_create(struct is_common_dma *dma, void __iomem *base, u32 dma_id);
-int orbmch_hw_s_rdma_addr(struct is_common_dma *dma, dma_addr_t addr, u32 set_id);
+int orbmch_hw_s_rdma_addr(struct is_common_dma *dma, u32 *addr, u32 set_id);
 int orbmch_hw_s_wdma_init(struct is_common_dma *dma, struct orbmch_param_set *param_set, u32 enable, u32 set_id);
 int orbmch_hw_wdma_create(struct is_common_dma *dma, void __iomem *base, u32 dma_id);
-int orbmch_hw_s_wdma_addr(struct is_common_dma *dma, dma_addr_t addr, u32 set_id);
+int orbmch_hw_s_wdma_addr(struct is_common_dma *dma, u32 *addr, u32 set_id);
 void orbmch_hw_s_enable(void __iomem *base);
 int orbmch_hw_s_corex_update_type(void __iomem *base, u32 set_id, u32 type);
 void orbmch_hw_s_corex_init(void __iomem *base, bool enable);

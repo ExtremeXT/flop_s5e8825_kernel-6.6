@@ -115,9 +115,7 @@ int is_fpsimd_probe(void)
 	int i;
 	struct is_percpu_fpsimd_state_struct *p;
 
-#if !IS_ENABLED(CONFIG_ARCH_VELOCE_HYCON)
 	register_trace_android_vh_is_fpsimd_save(is_fpsimd_save, NULL);
-#endif
 
 	is_percpu_fpsimd_state = alloc_percpu(struct is_percpu_fpsimd_state_struct);
 	if (!is_percpu_fpsimd_state) {

@@ -1161,7 +1161,7 @@ void cstat_hw_s_fro(void __iomem *base, u32 num_buffer, unsigned long grp_mask)
 	if (prev_fro_en != fro_en) {
 		info_hw("[CSTAT] FRO: %d -> %d\n", prev_fro_en, fro_en);
 		if (fro_en)
-			info_hw("[CSTAT] FRO ON. num_buffer %d grp_mask 0x%lX\n",
+			info_hw("[CSTAT] FRO ON. num_buffer %d grp_mask 0x%X\n",
 					num_buffer, grp_mask);
 		/* fro core reset */
 		CSTAT_SET_R_DIRECT(base, CSTAT_R_FRO_SW_RESET, 1);
@@ -1428,7 +1428,7 @@ int cstat_hw_create_dma(void __iomem *base, enum cstat_dma_id dma_id,
 			byr_fmt_map, yuv_fmt_map, rgb_fmt_map,
 			/* state */0);
 
-	dbg_hw(2, "[CSTAT][%s] created. id %d BYR 0x%lX YUV 0x%lX RGB 0x%lX\n",
+	dbg_hw(2, "[CSTAT][%s] created. id %d BYR 0x%X YUV 0x%X RGB 0x%X\n",
 			cstat_dmas[dma_id].name, dma_id,
 			byr_fmt_map, yuv_fmt_map, rgb_fmt_map);
 
@@ -1464,8 +1464,6 @@ static inline bool cstat_hw_is_yuv(u32 hw_format, u32 hw_order)
 		/* 8bit RGB planar format is handled as YUV444 3p format */
 		if (hw_order == DMA_INOUT_ORDER_BGR)
 			return true;
-		else
-			return false;
 	default:
 		return false;
 	}
@@ -1478,8 +1476,7 @@ int cstat_hw_s_rdma_cfg(struct is_common_dma *dma,
 	struct param_dma_input *dma_in;
 	struct cstat_dma_cfg cfg;
 	u32 sbwc_type, lossy_byte32num;
-	u32 hw_format, bit_width, pixel_size;
-	int format;
+	u32 hw_format, bit_width, pixel_size, format;
 	u32 width, height;
 	u32 en_votf;
 	u32 comp_64b_align, stride_1p, hdr_stride_1p = 0;
@@ -1522,7 +1519,6 @@ int cstat_hw_s_rdma_cfg(struct is_common_dma *dma,
 		break;
 	case 1: /* SBWC_LOSSYLESS_32B/64B */
 		hdr_stride_1p = is_hw_dma_get_header_stride(width, CSTAT_COMP_BLOCK_WIDTH, 16);
-		break;
 	case 2: /* SBWC_LOSSY_32B/64B */
 		stride_1p = is_hw_dma_get_payload_stride(cfg.sbwc_en, pixel_size, width,
 				comp_64b_align, lossy_byte32num,
@@ -1583,7 +1579,7 @@ int cstat_hw_s_rdma_cfg(struct is_common_dma *dma,
 	dbg_hw(2, "[CSTAT][%s]sbwc_cfg: en %d 64b_align %d byte32num %d\n",
 			dma->name,
 			cfg.sbwc_en, comp_64b_align, lossy_byte32num);
-	dbg_hw(2, "[CSTAT][%s]dma_addr: img[0] 0x%x\n",
+	dbg_hw(2, "[CSTAT][%s]dma_addr: img[0] 0x%lx\n",
 			dma->name,
 			cfg.addrs[0]);
 
@@ -1628,57 +1624,78 @@ int cstat_hw_s_ds_cfg(void __iomem *base, enum cstat_dma_id dma_id,
 	struct cstat_ds_cfg cfg;
 	void (*func_ds_cfg)(void __iomem *base, bool en, struct cstat_ds_cfg *cfg);
 	u32 in_w, in_h, total_w, total_h, max_w, max_h;
+	bool ds_en;
 
 	switch (dma_id) {
 	case CSTAT_W_LMEDS0:
 		dma_out = &p_set->dma_output_lme_ds0;
 		func_ds_cfg = cstat_hw_s_ds_lme0;
+		ds_en = (dma_out->cmd || p_set->dma_output_lme_ds1.cmd) ? true : false;
 		in_w = size_cfg->bns.w;
 		in_h = size_cfg->bns.h;
 		max_w = CSTAT_LMEDS0_OUT_MAX_W;
 		max_h = CSTAT_LMEDS0_OUT_MAX_H;
-		dma_out->dma_crop_offset_x = 0;
-		dma_out->dma_crop_offset_y = 0;
-		dma_out->dma_crop_width = in_w;
-		dma_out->dma_crop_height = in_h;
 		break;
 	case CSTAT_W_LMEDS1:
 		lmeds0_out = &p_set->dma_output_lme_ds0;
 		dma_out = &p_set->dma_output_lme_ds1;
 		func_ds_cfg = cstat_hw_s_ds_lme1;
+		ds_en = dma_out->cmd ? true : false;
 		in_w = lmeds0_out->width;
 		in_h = lmeds0_out->height;
 		max_w = CSTAT_LMEDS1_OUT_MAX_W;
 		max_h = CSTAT_LMEDS1_OUT_MAX_H;
-		dma_out->dma_crop_offset_x = 0;
-		dma_out->dma_crop_offset_y = 0;
-		dma_out->dma_crop_width = in_w;
-		dma_out->dma_crop_height = in_h;
 		break;
 	case CSTAT_W_FDPIG:
 		dma_out = &p_set->dma_output_fdpig;
 		func_ds_cfg = cstat_hw_s_ds_fdpig;
+		ds_en = dma_out->cmd ? true : false;
 		in_w = size_cfg->bns.w;
 		in_h = size_cfg->bns.h;
 		max_w = CSTAT_FDPIG_OUT_MAX_W;
 		max_h = CSTAT_FDPIG_OUT_MAX_H;
-		/* User controls incrop */
 		break;
 	case CSTAT_W_CDS0:
 		dma_out = &p_set->dma_output_cds;
 		func_ds_cfg = cstat_hw_s_ds_cds;
+		ds_en = dma_out->cmd ? true : false;
 		in_w = size_cfg->bns.w;
 		in_h = size_cfg->bns.h;
 		max_w = CSTAT_CDS_OUT_MAX_W;
 		max_h = CSTAT_CDS_OUT_MAX_H;
-		/* User controls incrop */
 		break;
 	default:
 		/* Other DMA doesn't have DS or doesn't be controlled by driver. */
 		return 0;
 	}
 
-	if (!dma_out->cmd) {
+	/* Update DS input crop */
+	switch (dma_id) {
+	case CSTAT_W_LMEDS0:
+	case CSTAT_W_LMEDS1:
+		/* No crop */
+		dma_out->dma_crop_offset_x = 0;
+		dma_out->dma_crop_offset_y = 0;
+		dma_out->dma_crop_width = in_w;
+		dma_out->dma_crop_height = in_h;
+		break;
+	case CSTAT_W_FDPIG:
+	case CSTAT_W_CDS0:
+		/* User controls crop */
+		if (size_cfg->rms_crop_ratio) {
+			dma_out->dma_crop_offset_x = dma_out->dma_crop_offset_x * size_cfg->rms_crop_ratio / 10;
+			dma_out->dma_crop_offset_y = dma_out->dma_crop_offset_y * size_cfg->rms_crop_ratio / 10;
+			dma_out->dma_crop_width = dma_out->dma_crop_width * size_cfg->rms_crop_ratio / 10;
+			dma_out->dma_crop_height = dma_out->dma_crop_height * size_cfg->rms_crop_ratio / 10;
+		} else {
+			warn_hw("[CSTAT][%s] Invalid rms_crop_ratio(%d)", cstat_dmas[dma_id].name, size_cfg->rms_crop_ratio);
+		}
+		break;
+	default:
+		return 0;
+	}
+
+	if (!ds_en) {
 		func_ds_cfg(base, false, NULL);
 		return 0;
 	}
@@ -1687,13 +1704,26 @@ int cstat_hw_s_ds_cfg(void __iomem *base, enum cstat_dma_id dma_id,
 	total_w = dma_out->dma_crop_offset_x + dma_out->dma_crop_width;
 	total_h = dma_out->dma_crop_offset_y + dma_out->dma_crop_height;
 	if (total_w > in_w || total_h > in_h) {
-		err_hw("[CSTAT][%s] Invalid incrop %dx%d -> %d,%d %dx%d",
+		if (size_cfg->rms_crop_ratio > 10) {
+			warn_hw("[CSTAT][%s] Invalid incrop %dx%d -> %d,%d %dx%d",
 				cstat_dmas[dma_id].name,
 				in_w, in_h,
 				dma_out->dma_crop_offset_x, dma_out->dma_crop_offset_y,
 				dma_out->dma_crop_width, dma_out->dma_crop_height);
 
-		return -EINVAL;
+			dma_out->dma_crop_offset_x = 0;
+			dma_out->dma_crop_offset_y = 0;
+			dma_out->dma_crop_width = in_w;
+			dma_out->dma_crop_height = in_h;
+		} else {
+			err_hw("[CSTAT][%s] Invalid incrop %dx%d -> %d,%d %dx%d",
+					cstat_dmas[dma_id].name,
+					in_w, in_h,
+					dma_out->dma_crop_offset_x, dma_out->dma_crop_offset_y,
+					dma_out->dma_crop_width, dma_out->dma_crop_height);
+
+			return -EINVAL;
+		}
 	}
 
 	/* Check otcrop boundary */
@@ -1746,10 +1776,8 @@ static void cstat_hw_s_conv_cfg(void __iomem *base, u32 hw_format)
 	switch (hw_format) {
 	case DMA_INOUT_FORMAT_YUV420:
 		en_420 = true;
-		break;
 	case DMA_INOUT_FORMAT_YUV422:
 		en_422 = true;
-		break;
 	case DMA_INOUT_FORMAT_YUV444:
 		en_yuv = true;
 		break;
@@ -1769,8 +1797,7 @@ int cstat_hw_s_wdma_cfg(void __iomem *base, struct is_common_dma *dma,
 	int ret = 0;
 	struct param_dma_output *dma_out;
 	struct cstat_dma_cfg cfg;
-	u32 hw_format, hw_order, bit_width, pixel_size;
-	int format;
+	u32 hw_format, hw_order, bit_width, pixel_size, format;
 	u32 width, height;
 	u32 stride_1p, stride_2p = 0, stride_3p = 0;
 	enum format_type dma_type;
@@ -1880,7 +1907,6 @@ int cstat_hw_s_wdma_cfg(void __iomem *base, struct is_common_dma *dma,
 	cfg.num_planes = dma_out->plane;
 	cfg.num_buffers = num_buffers;
 	cfg.buf_idx = 0;
-	cfg.sbwc_en = 0;
 
 	cstat_hw_s_dma_addrs(dma, &cfg);
 
@@ -1890,7 +1916,7 @@ int cstat_hw_s_wdma_cfg(void __iomem *base, struct is_common_dma *dma,
 	dbg_hw(2, "[CSTAT][%s]stride_cfg: img %d\n",
 			dma->name,
 			stride_1p);
-	dbg_hw(2, "[CSTAT][%s]dma_addr: img[0] 0x%x\n",
+	dbg_hw(2, "[CSTAT][%s]dma_addr: img[0] 0x%lx\n",
 			dma->name,
 			cfg.addrs[0]);
 
@@ -2129,23 +2155,39 @@ static void cstat_hw_s_bns_weight(void __iomem *base, u32 fac)
 	CSTAT_SET_R(base, CSTAT_R_BYR_BNS_WEIGHT_Y_8, val);
 }
 
+static void cstat_hw_s_bns_size(struct is_crop *in, u32 *out_w, u32 *out_h,
+				enum cstat_bns_scale_ratio *ratio)
+{
+	enum cstat_bns_scale_ratio i;
+
+	for (i = CSTAT_BNS_X2P0; i >= CSTAT_BNS_X1P0; i--) {
+		*ratio = i;
+		*out_w = CSTAT_GET_BNS_OUT_SIZE(in->w, *ratio);
+		*out_h = CSTAT_GET_BNS_OUT_SIZE(in->h, *ratio);
+
+		if ((*out_w >= CSTAT_CDS_OUT_MAX_W && *out_h >= CSTAT_CDS_OUT_MAX_H) ||
+				*ratio == CSTAT_MIN_BNS_RATIO)
+			break;
+	}
+}
+
+void cstat_hw_g_bns_size(struct is_crop *in, struct is_crop *out)
+{
+	enum cstat_bns_scale_ratio ratio;
+
+	out->x = 0;
+	out->y = 0;
+	cstat_hw_s_bns_size(in, &out->w, &out->h, &ratio);
+}
+
 void cstat_hw_s_bns_cfg(void __iomem *base,
 		struct is_crop *crop,
 		struct cstat_size_cfg *size_cfg)
 {
 	u32 out_w, out_h, bypass, val;
-	int i;
 	enum cstat_bns_scale_ratio ratio;
 
-	for (i = CSTAT_BNS_X2P0; i >= CSTAT_BNS_X1P0; i--) {
-		ratio = i;
-		out_w = CSTAT_GET_BNS_OUT_SIZE(crop->w, ratio);
-		out_h = CSTAT_GET_BNS_OUT_SIZE(crop->h, ratio);
-
-		if ((out_w >= CSTAT_CDS_OUT_MAX_W && out_h >= CSTAT_CDS_OUT_MAX_H) ||
-				ratio == CSTAT_MIN_BNS_RATIO)
-			break;
-	}
+	cstat_hw_s_bns_size(crop, &out_w, &out_h, &ratio);
 
 	dbg_hw(3, "[CSTAT]bns_cfg: %dx%d -> %dx%d (%d)\n",
 			crop->w, crop->h,
@@ -2417,9 +2459,6 @@ void cstat_hw_s_dma_cfg(struct cstat_param_set *p_set, struct is_cstat_config *c
 	if (p_set->dma_output_lme_ds1.cmd && conf->lmeds_bypass) {
 		p_set->dma_output_lme_ds1.cmd = DMA_OUTPUT_COMMAND_DISABLE;
 		warn_hw("[%d][CSTAT][F%d] bypass LMEDS1", p_set->instance_id, p_set->fcount);
-	} else if (p_set->dma_output_lme_ds1.cmd && !p_set->dma_output_lme_ds0.cmd) {
-		p_set->dma_output_lme_ds1.cmd = DMA_OUTPUT_COMMAND_DISABLE;
-		warn_hw("[%d][CSTAT][F%d] Cannot enable LMEDS1", p_set->instance_id, p_set->fcount);
 	} else if (!conf->lmeds_bypass) {
 		p_set->dma_output_lme_ds1.width = conf->lmeds1_w;
 		p_set->dma_output_lme_ds1.height = conf->lmeds1_h;

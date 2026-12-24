@@ -11,7 +11,7 @@
 #include <linux/kernel.h>
 
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 
 #include "is-interface-sensor.h"
 #include "is-control-sensor.h"
@@ -133,7 +133,7 @@ int set_soft_landing_config(struct is_sensor_interface *itf,
 	for (cnt = 0; cnt < position_num; cnt++) {
 		/* Return invalid */
 		if (position_table[cnt] >= max_hw_pos) {
-			err("Invalid position(%d), max: %d\n", position_table[cnt], max_hw_pos);
+			err("Invalid position, max: %d\n", max_hw_pos);
 			ret = -EINVAL;
 			goto p_err;
 		}

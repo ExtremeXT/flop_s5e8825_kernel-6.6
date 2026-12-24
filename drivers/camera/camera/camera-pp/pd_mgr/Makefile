@@ -7,5 +7,5 @@
 
 obj-$(CONFIG_VIDEO_EXYNOS_CAMERA_POSTPROCESS_PD_MGR)	+= camerapp-pd-mgr.o
 
-ccflags-y += -I$(srctree)/drivers/media/platform/exynos/camera-pp/
-ccflags-y += -I$(srctree)/drivers/media/platform/exynos/camera/include
+ccflags-y += -I$(srctree)/drivers/camera/camera/camera-pp/
+ccflags-y += -I$(srctree)/drivers/camera/camera/include

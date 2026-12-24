@@ -17,7 +17,7 @@
 #include "is-core.h"
 #include "is-interface-library.h"
 #include "is-device-sensor-peri.h"
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 
 extern int is_create_sysfs(void);
 
@@ -95,7 +95,7 @@ int is_vender_probe(struct is_vender *vender)
 	snprintf(vender->fw_path, sizeof(vender->fw_path), "%s%s", IS_FW_DUMP_PATH, IS_FW);
 	snprintf(vender->request_fw_path, sizeof(vender->request_fw_path), "%s", IS_FW);
 
-	priv = (struct is_vender_specific *)kzalloc(
+	priv = (struct is_vender_specific *)pablo_zalloc(
 					sizeof(struct is_vender_specific), GFP_KERNEL);
 	if (!priv) {
 		probe_err("failed to allocate vender specific");
@@ -127,6 +127,8 @@ int is_vender_driver_init(void)
 
 int is_vender_driver_exit(void)
 {
+	struct is_vendor *vendor = &is_get_is_core()->vendor;
+	pablo_free(vendor->private_data);
 	return 0;
 }
 #endif
@@ -473,14 +475,14 @@ int is_vender_vidioc_s_ctrl(struct is_video_ctx *vctx, struct v4l2_control *ctrl
 		head->intent_ctl.captureIntent = captureIntent;
 		head->intent_ctl.vendor_captureCount = captureCount;
 		if (captureIntent == AA_CAPTURE_INTENT_STILL_CAPTURE_OIS_MULTI)
-			head->remainIntentCount = 2 + INTENT_RETRY_CNT;
+			head->remainCaptureIntentCount = 2 + CAPTURE_INTENT_RETRY_CNT;
 		else
-			head->remainIntentCount = 0 + INTENT_RETRY_CNT;
+			head->remainCaptureIntentCount = 0 + CAPTURE_INTENT_RETRY_CNT;
 
 		spin_unlock_irqrestore(&head->slock_s_ctrl, flags);
 
-		mvinfo("s_ctrl intent(%d) count(%d) remainIntentCount(%d)\n",
-			device, video, captureIntent, captureCount, head->remainIntentCount);
+		mvinfo("s_ctrl intent(%d) count(%d) remainCaptureIntentCount(%d)\n",
+			device, video, captureIntent, captureCount, head->remainCaptureIntentCount);
 		break;
 	default:
 		mverr("unsupported ioctl(0x%X)", vctx, video, ctrl->id);
@@ -538,6 +540,11 @@ int is_vender_s_ctrl(struct is_vender *vender)
 }
 
 int is_vender_remove_dump_fw_file(void)
+{
+	return 0;
+}
+
+bool is_vendor_check_remosaic_mode_change(struct is_frame *frame)
 {
 	return 0;
 }

@@ -24,7 +24,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/scatterlist.h>
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 #include <linux/videodev2_exynos_media.h>
 #include <linux/v4l2-mediabus.h>
 #include <linux/vmalloc.h>
@@ -262,7 +262,7 @@ skip_get_module:
 			if (!im->pinned_setfile[position])
 				refcount_set(&im->refcount_setfile[position], 1);
 
-			minfo("preloaded(%lldus) %s is ready to use, size: 0x%zx(0x%zx)\n", device,
+			minfo("preloaded(%ldus) %s is ready to use, size: 0x%zx(0x%zx)\n", device,
 							PABLO_KTIME_US_DELTA_NOW(time_to_ready),
 							module->setfile_name,
 							module->setfile_pb->size,
@@ -299,7 +299,7 @@ skip_get_module:
 			if (!im->pinned_setfile[position])
 				refcount_set(&im->refcount_setfile[position], 1);
 
-			minfo("reloaded(%lldus) %s is ready to use, size: 0x%zx(0x%zx)\n", device,
+			minfo("reloaded(%ldus) %s is ready to use, size: 0x%zx(0x%zx)\n", device,
 							PABLO_KTIME_US_DELTA_NOW(time_to_ready),
 							im->name_setfile[position],
 							im->pb_setfile[position]->size,
@@ -311,7 +311,7 @@ skip_get_module:
 		if (!im->pinned_setfile[position])
 			refcount_inc(&im->refcount_setfile[position]);
 
-		minfo("pinned(%lldus) %s is ready to use, size: 0x%zx\n", device,
+		minfo("pinned(%ldus) %s is ready to use, size: 0x%zx\n", device,
 					PABLO_KTIME_US_DELTA_NOW(time_to_ready),
 					im->name_setfile[position],
 					im->pb_setfile[position]->size);
@@ -430,14 +430,16 @@ void * is_itf_g_param(struct is_device_ischain *device,
 	return (void *)dst_param;
 }
 
-int is_itf_a_param(struct is_device_ischain *device,
-	u64 group)
+int is_itf_chg_setfile(struct is_device_ischain *device)
 {
 	int ret = 0;
+	u64 group = 0;
 
 	FIMC_BUG(!device);
 
-	ret = is_itf_a_param_wrap(device, group);
+	group = is_itf_g_logical_group_id(device);
+
+	ret = is_itf_chg_setfile_wrap(device, group);
 
 	return ret;
 }
@@ -578,6 +580,51 @@ p_err:
 	return ret;
 }
 
+static void is_set_static_dvfs(struct is_device_ischain *device, bool stream_on)
+{
+	int ret;
+	struct is_sysfs_debug *sysfs_debug;
+	struct is_resourcemgr *resourcemgr;
+	struct is_dvfs_ctrl *dvfs_ctrl;
+	int scenario_id  = 0;
+
+	resourcemgr = device->resourcemgr;
+	sysfs_debug = is_get_sysfs_debug();
+
+	if (IS_ENABLED(ENABLE_DVFS) &&
+	    !is_pm_qos_request_active(&device->user_qos) && sysfs_debug->en_dvfs) {
+		ret = is_dvfs_sel_table(resourcemgr);
+		if (ret) {
+			merr("is_dvfs_sel_table is fail(%d)", device, ret);
+			return;
+		}
+
+		dvfs_ctrl = &resourcemgr->dvfs_ctrl;
+
+		mutex_lock(&dvfs_ctrl->lock);
+
+		/* try to find static scenario to apply */
+		scenario_id = is_dvfs_sel_static(device);
+		if (scenario_id >= 0) {
+			dvfs_ctrl->dynamic_ctrl->cur_frame_tick = KEEP_FRAME_TICK_FAST_LAUNCH;
+			if (stream_on) {
+				minfo("[ISC:D] tbl[%d] static scenario(%d)-[%s%s]\n", device,
+					dvfs_ctrl->dvfs_table_idx, scenario_id,
+					dvfs_ctrl->static_ctrl->scenario_nm, "FAST_LAUNCH");
+
+				is_set_dvfs((struct is_core *)device->interface->core, device,
+						IS_DVFS_SN_DEFAULT);
+			}
+		}
+
+		mutex_unlock(&dvfs_ctrl->lock);
+	}
+
+	/* set bts_scen by scenario */
+	if (stream_on)
+		is_hw_configure_bts_scen(resourcemgr, scenario_id);
+}
+
 int is_itf_stream_on(struct is_device_ischain *device)
 {
 	int ret = 0;
@@ -657,6 +704,7 @@ int is_itf_stream_on(struct is_device_ischain *device)
 		device, retry ? "OK" : "NOT", scount, qcount, init_shots,
 		group_leader->asyn_shots, group_leader->skip_shots);
 
+	is_set_static_dvfs(device, true);
 	is_resource_set_global_param(resourcemgr, device);
 	is_resource_update_lic_sram(resourcemgr, device, true);
 
@@ -1111,7 +1159,7 @@ p_err:
 	return ret;
 }
 
-int is_ischain_s_sensor_size(struct is_device_ischain *device,
+static int is_ischain_s_sensor_size(struct is_device_ischain *device,
 	struct is_frame *frame, IS_DECLARE_PMAP(pmap))
 {
 	int ret = 0;
@@ -1168,6 +1216,7 @@ p_sensor_config:
 		return -EINVAL;
 	}
 
+	binning = is_sensor_g_bratio(sensor);
 	sensor_width = is_sensor_g_width(sensor);
 	sensor_height = is_sensor_g_height(sensor);
 	bns_width = is_sensor_g_bns_width(sensor);
@@ -1175,21 +1224,12 @@ p_sensor_config:
 	framerate = is_sensor_g_framerate(sensor);
 	ex_mode = is_sensor_g_ex_mode(sensor);
 
-	if (ex_mode == EX_LOW_RES_TETRA)
-		binning = is_sensor_g_sensorcrop_bratio(sensor);
-	else
-		binning = is_sensor_g_bratio(sensor);
-
-	minfo("[ISC:D] binning(%d)\n", device, binning);
+	minfo("[ISC:D] binning(%d):%d\n", device, binning);
 
 	if (test_bit(IS_ISCHAIN_REPROCESSING, &device->state))
 		bns_binning = 1000;
 	else
 		bns_binning = is_sensor_g_bns_ratio(sensor);
-
-	minfo("[ISC:D] window_width(%d), window_height(%d), otf_width(%d), otf_height(%d)\n", device,
-		device->sensor->image.window.width, device->sensor->image.window.height,
-		device->sensor->image.window.otf_width, device->sensor->image.window.otf_height);
 
 	sensor_config = is_itf_g_param(device, frame, PARAM_SENSOR_CONFIG);
 	sensor_config->width = sensor_width;
@@ -1532,41 +1572,6 @@ int is_ischain_buf_tag_64bit(struct is_device_ischain *device,
 	return ret;
 }
 
-static int is_ischain_chg_setfile(struct is_device_ischain *device)
-{
-	int ret = 0;
-	u64 group = 0;
-
-	FIMC_BUG(!device);
-
-	group = is_itf_g_logical_group_id(device);
-
-	ret = is_itf_process_stop(device, group);
-	if (ret) {
-		merr("is_itf_process_stop fail", device);
-		goto p_err;
-	}
-
-	ret = is_itf_a_param(device, group);
-	if (ret) {
-		merr("is_itf_a_param is fail", device);
-		ret = -EINVAL;
-		goto p_err;
-	}
-
-	ret = is_itf_process_start(device, group);
-	if (ret) {
-		merr("is_itf_process_start fail", device);
-		ret = -EINVAL;
-		goto p_err;
-	}
-
-p_err:
-	minfo("[ISC:D] %s(%d):%d\n", device, __func__,
-		device->setfile & IS_SETFILE_MASK, ret);
-	return ret;
-}
-
 #ifdef ENABLE_VRA
 static int is_ischain_vra_bypass(struct is_device_ischain *device,
 	struct is_frame *frame,
@@ -1637,7 +1642,7 @@ int is_ischain_g_ddk_setfile_version(struct is_device_ischain *device,
 	int position;
 	struct ddk_setfile_ver *version_info;
 
-	version_info = vzalloc(sizeof(struct ddk_setfile_ver));
+	version_info = pablo_zalloc(sizeof(struct ddk_setfile_ver), GFP_KERNEL);
 	if (!version_info) {
 		merr("version_info is NULL", device);
 		ret = -ENOMEM;
@@ -1652,7 +1657,7 @@ int is_ischain_g_ddk_setfile_version(struct is_device_ischain *device,
 
 	ret = copy_to_user(user_ptr, version_info, sizeof(struct ddk_setfile_ver));
 
-	vfree(version_info);
+	pablo_free(version_info);
 p_err:
 	return ret;
 }
@@ -1664,7 +1669,7 @@ int is_ischain_g_capability(struct is_device_ischain *device,
 #ifdef PRINT_CAPABILITY
 	struct camera2_sm *capability;
 
-	capability = vzalloc(sizeof(struct camera2_sm));
+	capability = pablo_zalloc(sizeof(struct camera2_sm), GFP_KERNEL);
 	if (!capability) {
 		merr("capability is NULL", device);
 		ret = -ENOMEM;
@@ -1681,7 +1686,7 @@ int is_ischain_g_capability(struct is_device_ischain *device,
 	ret = copy_to_user((void *)user_ptr, capability, sizeof(struct camera2_sm));
 
 p_err:
-	vfree(capability);
+	pablo_free(capability);
 #endif
 
 	return ret;
@@ -1692,6 +1697,7 @@ int is_ischain_probe(struct is_device_ischain *device,
 	struct is_resourcemgr *resourcemgr,
 	struct is_groupmgr *groupmgr,
 	struct is_devicemgr *devicemgr,
+	struct is_mem *mem,
 	struct platform_device *pdev,
 	u32 instance)
 {
@@ -1701,21 +1707,21 @@ int is_ischain_probe(struct is_device_ischain *device,
 #endif
 
 	FIMC_BUG(!interface);
+	FIMC_BUG(!mem);
 	FIMC_BUG(!pdev);
 	FIMC_BUG(!device);
 
 	device->interface	= interface;
+	device->mem		= mem;
 	device->pdev		= pdev;
 	device->pdata		= pdev->dev.platform_data;
 	device->instance	= instance;
 	device->groupmgr	= groupmgr;
 	device->resourcemgr	= resourcemgr;
-	device->minfo		= &resourcemgr->minfo;
-	device->is_region	= (struct is_region *)(resourcemgr->minfo.kvaddr_region
-					+ (device->instance * PARAM_REGION_SIZE));
 	device->devicemgr	= devicemgr;
 	device->sensor		= NULL;
 	device->setfile		= 0;
+	device->is_region	= NULL;
 	device->apply_setfile_fcount = 0;
 
 	atomic_set(&device->group_open_cnt, 0);
@@ -1884,10 +1890,19 @@ int is_ischain_probe(struct is_device_ischain *device,
 
 static int is_ischain_open(struct is_device_ischain *device)
 {
+	struct is_minfo *minfo = NULL;
+	u32 offset_region = 0;
 	int ret = 0;
 #if IS_ENABLED(SOC_VRA)
 	bool has_vra_ch1_only = false;
 #endif
+
+	FIMC_BUG(!device);
+	FIMC_BUG(!device->groupmgr);
+	FIMC_BUG(!device->resourcemgr);
+
+	device->minfo = &device->resourcemgr->minfo;
+	minfo = device->minfo;
 
 	clear_bit(IS_ISCHAIN_INITING, &device->state);
 	clear_bit(IS_ISCHAIN_INIT, &device->state);
@@ -1911,6 +1926,9 @@ static int is_ischain_open(struct is_device_ischain *device)
 	device->llc_mode = false;
 	device->yuv_max_width = 0;
 	device->yuv_max_height = 0;
+
+	offset_region = device->instance * PARAM_REGION_SIZE;
+	device->is_region	= (struct is_region *)(minfo->kvaddr_region + offset_region);
 
 	spin_lock_init(&device->is_region->fd_info_slock);
 
@@ -2305,7 +2323,7 @@ static int is_ischain_init_wrap(struct is_device_ischain *device,
 					core->ischain[ginstance].sensor = sensor;
 				}
 
-				minfo("%s: pos(%d)", device, __func__, position);
+				minfo("%s: pos(%d)\n", device, __func__, position);
 				break;
 			}
 		}
@@ -2599,7 +2617,7 @@ static int change_vctx_group(struct is_device_ischain *device,
 	ivc->group = (struct is_group *)((char *)ischain + ivc->video->group_ofs);
 	set_bit(IS_GROUP_USE_MULTI_CH, &ivc->group->state);
 	set_bit(IS_ISCHAIN_MULTI_CH, &ischain->state);
-	minfo("use ischain(%d) group for V%02d",
+	minfo("use ischain(%d) group for V%02d\n",
 			device, ischain->instance, ivc->video->id);
 
 	return 0;
@@ -3409,14 +3427,14 @@ static void is_ischain_update_setfile(struct is_device_ischain *device,
 
 	/* setfile update will do at below conditions.
 	 * 1. Preview & leader group shot.
-	 * 2. Reprocessing & First group that attempt to shot.
+	 * 2. Reprocessing & any first group that attempts to shot
+	 *    with changed setfile even though the frame has same fcount.
 	 */
 	if (!test_bit(IS_ISCHAIN_REPROCESSING, &device->state)) {
 		if (group->id == get_ischain_leader_group(device)->id)
 			update_condition = true;
 	} else {
-		if (frame->fcount != device->apply_setfile_fcount)
-			update_condition = true;
+		update_condition = true;
 	}
 
 	if ((frame->shot_ext->setfile != device->setfile) && update_condition) {
@@ -3428,9 +3446,9 @@ static void is_ischain_update_setfile(struct is_device_ischain *device,
 			setfile_save, device->setfile & IS_SETFILE_MASK);
 
 		if (test_bit(IS_ISCHAIN_REPROCESSING, &device->state)) {
-			ret = is_ischain_chg_setfile(device);
+			ret = is_itf_chg_setfile(device);
 			if (ret) {
-				merr("is_ischain_chg_setfile is fail", device);
+				merr("is_itf_chg_setfile is fail", device);
 				device->setfile = setfile_save;
 			}
 		}
@@ -3697,35 +3715,88 @@ static void is_ischain_update_otf_data(struct is_device_ischain *device,
 	spin_lock_irqsave(&group->slock_s_ctrl, flags);
 
 	captureIntent = group->intent_ctl.captureIntent;
-	if (captureIntent != AA_CAPTURE_INTENT_CUSTOM) {
 #if defined(CONFIG_CAMERA_VENDER_MCD) || defined(CONFIG_CAMERA_VENDER_MCD_V2)
-		if (group->remainIntentCount > 0) {
+	/* Capture scenario */
+	if (captureIntent != AA_CAPTURE_INTENT_CUSTOM) {
+		if (group->remainCaptureIntentCount > 0) {
 			frame->shot->ctl.aa.captureIntent = captureIntent;
 			frame->shot->ctl.aa.vendor_captureCount = group->intent_ctl.vendor_captureCount;
 			frame->shot->ctl.aa.vendor_captureExposureTime = group->intent_ctl.vendor_captureExposureTime;
 			frame->shot->ctl.aa.vendor_captureEV = group->intent_ctl.vendor_captureEV;
 			frame->shot->ctl.aa.vendor_captureExtraInfo = group->intent_ctl.vendor_captureExtraInfo;
+			if (group->intent_ctl.vendor_isoValue) {
+				frame->shot->ctl.aa.vendor_isoMode = AA_ISOMODE_MANUAL;
+				frame->shot->ctl.aa.vendor_isoValue = group->intent_ctl.vendor_isoValue;
+				frame->shot->ctl.sensor.sensitivity = frame->shot->ctl.aa.vendor_isoValue;
+			}
+			if (group->intent_ctl.vendor_aeExtraMode) {
+				frame->shot->ctl.aa.vendor_aeExtraMode = group->intent_ctl.vendor_aeExtraMode;
+			}
+			if (group->intent_ctl.aeMode) {
+				frame->shot->ctl.aa.aeMode = group->intent_ctl.aeMode;
+			}
 
 			if (group->slot == GROUP_SLOT_PAF || group->slot == GROUP_SLOT_3AA) {
-				memcpy(&(frame->shot->ctl.aa.vendor_multiFrameEvList), 
-					&(group->intent_ctl.vendor_multiFrameEvList), EV_LIST_SIZE);
+				memcpy(&(frame->shot->ctl.aa.vendor_multiFrameEvList),
+					&(group->intent_ctl.vendor_multiFrameEvList),
+					sizeof(group->intent_ctl.vendor_multiFrameEvList));
+				memcpy(&(frame->shot->ctl.aa.vendor_multiFrameIsoList),
+					&(group->intent_ctl.vendor_multiFrameIsoList),
+					sizeof(group->intent_ctl.vendor_multiFrameIsoList));
+				memcpy(&(frame->shot->ctl.aa.vendor_multiFrameExposureList),
+					&(group->intent_ctl.vendor_multiFrameExposureList),
+					sizeof(group->intent_ctl.vendor_multiFrameExposureList));
 			}
-			group->remainIntentCount--;
+			group->remainCaptureIntentCount--;
 		} else {
 			group->intent_ctl.captureIntent = AA_CAPTURE_INTENT_CUSTOM;
 			group->intent_ctl.vendor_captureCount = 0;
 			group->intent_ctl.vendor_captureExposureTime = 0;
 			group->intent_ctl.vendor_captureEV = 0;
 			group->intent_ctl.vendor_captureExtraInfo = 0;
-			memset(&(group->intent_ctl.vendor_multiFrameEvList), 0, EV_LIST_SIZE);
+			memset(&(group->intent_ctl.vendor_multiFrameEvList), 0,
+				sizeof(group->intent_ctl.vendor_multiFrameEvList));
+			memset(&(group->intent_ctl.vendor_multiFrameIsoList), 0,
+				sizeof(group->intent_ctl.vendor_multiFrameIsoList));
+			memset(&(group->intent_ctl.vendor_multiFrameExposureList), 0,
+				sizeof(group->intent_ctl.vendor_multiFrameExposureList));
+			group->intent_ctl.vendor_isoValue = 0;
+			group->intent_ctl.vendor_aeExtraMode = AA_AE_EXTRA_MODE_AUTO;
+			group->intent_ctl.aeMode = 0;
 		}
 
-		minfo("frame count(%d), intent(%d), count(%d) captureExposureTime(%d) remainIntentCount(%d)\n", 
-		    device, frame->fcount,
+		minfo("frame count(%d), intent(%d), count(%d) captureExposureTime(%d) remainCaptureIntentCount(%d)\n",
+			device, frame->fcount,
 			frame->shot->ctl.aa.captureIntent, frame->shot->ctl.aa.vendor_captureCount,
-			frame->shot->ctl.aa.vendor_captureExposureTime, group->remainIntentCount);
-#endif
+			frame->shot->ctl.aa.vendor_captureExposureTime, group->remainCaptureIntentCount);
 	}
+
+	/* General scenario except for capture */
+	if (group->remainIntentCount > 0) {
+		if (group->intent_ctl.vendor_transientAction != AA_TRANSIENT_ACTION_INVALID) {
+			frame->shot->ctl.aa.vendor_transientAction = group->intent_ctl.vendor_transientAction;
+			info("frame count(%d), vendor_transientAction(%d), remainIntentCount(%d)\n",
+				frame->fcount, frame->shot->ctl.aa.vendor_transientAction,  group->remainIntentCount);
+		}
+
+		group->remainIntentCount--;
+	} else {
+		group->intent_ctl.vendor_transientAction = AA_TRANSIENT_ACTION_INVALID;
+	}
+
+	if (group->remainRemosaicCropIntentCount > 0) {
+		if (group->intent_ctl.vendor_remosaicCropZoomRatio != AA_REMOSAIC_CROP_ZOOM_RATIO_INVALID) {
+			frame->shot->ctl.aa.vendor_remosaicCropZoomRatio = group->intent_ctl.vendor_remosaicCropZoomRatio;
+			info("frame count(%d), vendor_remosaicCropZoomRatio(%d), remainRemosaicCropIntentCount(%d)\n",
+				frame->fcount, frame->shot->ctl.aa.vendor_remosaicCropZoomRatio,
+				group->remainRemosaicCropIntentCount);
+		}
+
+		group->remainRemosaicCropIntentCount--;
+	} else {
+		group->intent_ctl.vendor_remosaicCropZoomRatio = AA_REMOSAIC_CROP_ZOOM_RATIO_INVALID;
+	}
+#endif
 
 	if (group->remainFlashCtlCount) {
 		frame->shot->uctl.flashMode = group->flash_ctl;
@@ -3737,7 +3808,16 @@ static void is_ischain_update_otf_data(struct is_device_ischain *device,
 
 	spin_unlock_irqrestore(&group->slock_s_ctrl, flags);
 
-	if (CHK_UPDATE_EXP_BY_RTA_CAPTURE_SCN(frame->shot->ctl.aa.captureIntent)) {
+	if (frame->shot->ctl.aa.sceneMode == AA_SCENE_MODE_EXECUTOR_TOOL
+		|| frame->shot->ctl.aa.sceneMode == AA_SCENE_MODE_ASTRO) {
+		resourcemgr->shot_timeout = SHOT_TIMEOUT * 10; // 30s timeout
+	} else if (frame->shot->ctl.aa.sceneMode == AA_SCENE_MODE_SUPER_NIGHT
+		&& sensor->frame_duration >= ((SHOT_TIMEOUT * 1000) - 1000000)) {
+		resourcemgr->shot_timeout = (sensor->frame_duration / 1000) + SHOT_TIMEOUT;
+	} else if (frame->shot->ctl.aa.sceneMode == AA_SCENE_MODE_HYPERLAPSE
+		&& frame->shot->ctl.aa.vendor_currentHyperlapseMode == 300) {
+		resourcemgr->shot_timeout = SHOT_TIMEOUT * 5; // 15s timeout
+	} else if (CHK_UPDATE_EXP_BY_RTA_CAPTURE_SCN(frame->shot->ctl.aa.captureIntent)) {
 		/*
 		 * Set shot_timeout value depend on captureintent
 		 * CHK_UPDATE_EXP_BY_RTA_CAPTURE_SCN is defined by each metadata header
@@ -3840,7 +3920,7 @@ static int is_ischain_group_shot(struct is_device_ischain *device,
 	struct is_frame *frame;
 	enum is_frame_state next_state = FS_PROCESS;
 
-	mgrdbgs(4, " %u\n", group, group, check_frame, check_frame->index);
+	mgrdbgs(4, " %s\n", group, group, check_frame, check_frame->index, __func__);
 
 	frame = is_ischain_check_frame(group, check_frame);
 	if (IS_ERR_OR_NULL(frame)) {

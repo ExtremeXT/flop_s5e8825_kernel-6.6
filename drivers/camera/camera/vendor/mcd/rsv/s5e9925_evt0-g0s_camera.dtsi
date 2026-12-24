@@ -55,7 +55,7 @@
 					<0x0 0x10960000 0x10000>,	/* SPI: USI10_USI */
 					<0x0 0x10730000 0x1000>;	/* PERI setting */
 				reg-names = "core", "i2c", "spi", "peri";
-				interrupts = <0 INTREQ__OIS_MCU_CSIS IRQ_TYPE_LEVEL_HIGH>;
+				interrupts = <0 INTREQ__OIS_MCU_CSIS IRQ_TYPE_LEVEL_HIGH 0>;
 				id = <0 2>;
 				mcu_ctrl_actuator = <0 1>;
 				mcu_support_photo_fastae;
@@ -77,7 +77,7 @@
 				status = "okay";
 				use_cphy = <1>;
 
-				interrupts = <0 INTREQ__CSIS2 IRQ_TYPE_LEVEL_HIGH>;
+				interrupts = <0 INTREQ__CSIS2 IRQ_TYPE_LEVEL_HIGH 0>;
 				phys = <&mipi_phy_csis2_m0s4s4s4s4s4s4_s22 0>;
 				phy_setfile = <&cphy_setfile>;
 			};
@@ -94,7 +94,7 @@
 				status = "okay";
 				use_cphy = <0>;
 
-				interrupts = <0 INTREQ__CSIS0 IRQ_TYPE_LEVEL_HIGH>;
+				interrupts = <0 INTREQ__CSIS0 IRQ_TYPE_LEVEL_HIGH 0>;
 				phys = <&mipi_phy_csis0_m0s4s4s4s4s4s4_s22 0>;
 			};
 
@@ -110,7 +110,7 @@
 				status = "okay";
 				use_cphy = <0>;
 
-				interrupts = <0 INTREQ__CSIS3 IRQ_TYPE_LEVEL_HIGH>;
+				interrupts = <0 INTREQ__CSIS3 IRQ_TYPE_LEVEL_HIGH 0>;
 				phys = <&mipi_phy_csis3_m0s4s4s4s4s4s4_s22 0>;
 			};
 
@@ -135,7 +135,7 @@
 				status = "okay";
 				use_cphy = <1>;
 
-				interrupts = <0 INTREQ__CSIS1 IRQ_TYPE_LEVEL_HIGH>;
+				interrupts = <0 INTREQ__CSIS1 IRQ_TYPE_LEVEL_HIGH 0>;
 				phys = <&mipi_phy_csis1_m0s4s4s4s4s4s4_s22 0>;
 				phy_setfile = <&cphy_2la_setfile>;
 			};

@@ -104,7 +104,7 @@
  */
 #define CHAIN_STRIPE_PROCESSING	1
 #define STRIPE_MARGIN_WIDTH		512	/* filter margin (459) aligned by 64 */
-#define STRIPE_MCSC_MARGIN_WIDTH	60
+#define STRIPE_MCSC_MARGIN_WIDTH	30
 #define STRIPE_WIDTH_ALIGN		64	/* 32x4 sbwc (4bit header) */
 #define STRIPE_RATIO_PRECISION		1000
 #define ENABLE_TNR
@@ -147,7 +147,7 @@
 /* For ME group, use ORBMCH IP instead of LME IP. */
 #define USE_ORBMCH_FOR_ME
 
-#define USE_ORBMCH_WA	1
+#define USE_ORBMCH_WA
 
 /*
  * PDP0: RDMA
@@ -212,16 +212,12 @@
 #define DISABLE_CHECK_PERFRAME_FMT_SIZE
 #define IS_MAX_TASK		(40)
 
-/* #define ENABLE_DEBUG_S2D */
 #define HW_TIMEOUT_PANIC_ENABLE
 #ifdef HW_TIMEOUT_PANIC_ENABLE
-#ifdef ENABLE_DEBUG_S2D
-#define CHECK_TIMEOUT_PANIC_GROUP(gid)	((gid == GROUP_ID_ISP0) || \
-				(gid == GROUP_ID_ORB0) || (gid == GROUP_ID_SS0) || (gid == GROUP_ID_PAF0))
-#else
-#define CHECK_TIMEOUT_PANIC_GROUP(gid)	((gid == GROUP_ID_ISP0) || \
-				(gid == GROUP_ID_ORB0))
-#endif
+
+#define CHECK_TIMEOUT_PANIC_HW(id)	((id == DEV_HW_ISP0) || \
+				(id == DEV_HW_ORB0))
+
 #endif
 #if defined(CONFIG_ARM_EXYNOS_DEVFREQ)
 #define CONFIG_IS_BUS_DEVFREQ
@@ -250,9 +246,15 @@
 #define SENSOR_REQUEST_DELAY		2
 
 #ifdef ENABLE_IRQ_MULTI_TARGET
-#define IRQ_MULTI_TARGET_CL0 1
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 20, 0))
+#define IS_HW_IRQ_FLAG     IRQF_GIC_MULTI_TARGET
+#else
+#define IS_HW_IRQ_FLAG     IRQF_GIC_MULTI_TARGET
 #endif
+#define IRQ_MULTI_TARGET_CL0 1
+#else
 #define IS_HW_IRQ_FLAG     0
+#endif
 
 /* #define MULTI_SHOT_KTHREAD */
 #define MULTI_SHOT_TASKLET
@@ -274,7 +276,7 @@
 #define I2C_MUTEX_UNLOCK(lock)
 #endif
 
-/* #define ENABLE_DBG_EVENT_PRINT */
+#define ENABLE_DBG_EVENT_PRINT
 /* #define ENABLE_DBG_CLK_PRINT */
 
 #ifdef SECURE_CAMERA_IRIS
@@ -322,8 +324,6 @@
 #define VOTF_BACK_FIRST_OFF	0	/* This is only for v8.1. next AP don't have to use thie. */
 #define USE_VOTF_AXI_APB
 
-/* #define SDC_HEADER_GEN */
-
 /* BTS */
 /* #define DISABLE_BTS_CALC	*/ /* This is only for v8.1. next AP don't have to use this */
 
@@ -352,6 +352,7 @@
 #define HW_RUNNING_FPS		1
 
 #define CLOGGING		1
+
 /*
  * ======================================================
  * CONFIG - Interface version configs
@@ -368,7 +369,4 @@
 
 #define USE_FLIP_WIDE_SENSOR	/* for 2L4 sensor */
 
-#define USE_DDK_INTF_CAP_META		1
-#define USE_MERTA_GYRO_INFO		1
-#define DISABLE_FAST_LAUNCH		1
-#endif /* #ifndef?? IS_CONFIG_H */
+#endif /* #ifndef IS_CONFIG_H */

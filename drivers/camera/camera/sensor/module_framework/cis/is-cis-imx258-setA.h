@@ -9,7 +9,7 @@
  * published by the Free Software Foundation.
  */
 
-/* IMX258ES1_SEC-DPHY_26M(0ATH5)_RegisterSetting_ver3.10-0.23_211027.xlsx */
+/* IMX258ES1_SEC-DPHY_26M(0ATH5)_RegisterSetting_ver3.00-0.23_210504.xlsx */
 
 #ifndef IS_CIS_IMX258_SET_A_H
 #define IS_CIS_IMX258_SET_A_H
@@ -59,10 +59,6 @@ const u32 sensor_imx258_setfile_A_Global[] = {
 	0x6707, 0x0E, 0x01,
 	0x5F04, 0x00, 0x01,
 	0x5F05, 0xED, 0x01,
-	0x7937, 0x01, 0x01,
-	0x793C, 0x01, 0x01,
-	0x792F, 0x01, 0x01,
-	0x7930, 0x01, 0x01,	
 	0x94C7, 0xFF, 0x01,
 	0x94C8, 0xFF, 0x01,
 	0x94C9, 0xFF, 0x01,
@@ -253,7 +249,7 @@ const u32 sensor_imx258_setfile_A_Global[] = {
 	0x9252, 0x14, 0x01,
 };
 
-/* A-1 */
+/* 4:3, 16x10 margin */
 const u32 sensor_imx258_setfile_A_4000x3000_30fps[] = {
 	0x0112, 0x0A, 0x01,
 	0x0113, 0x0A, 0x01,
@@ -279,7 +275,7 @@ const u32 sensor_imx258_setfile_A_4000x3000_30fps[] = {
 	0x0342, 0x14, 0x01,
 	0x0343, 0xE8, 0x01,
 	0x0340, 0x0C, 0x01,
-	0x0341, 0xA8, 0x01,
+	0x0341, 0xA4, 0x01,
 	0x0344, 0x00, 0x01,
 	0x0345, 0x00, 0x01,
 	0x0346, 0x00, 0x01,
@@ -314,7 +310,7 @@ const u32 sensor_imx258_setfile_A_4000x3000_30fps[] = {
 	0x034E, 0x0B, 0x01,
 	0x034F, 0xB8, 0x01,
 	0x0202, 0x0C, 0x01,
-	0x0203, 0x9E, 0x01,
+	0x0203, 0x9A, 0x01,
 	0x0204, 0x00, 0x01,
 	0x0205, 0x00, 0x01,
 	0x020E, 0x01, 0x01,
@@ -344,7 +340,6 @@ const u32 sensor_imx258_setfile_A_4000x3000_30fps[] = {
 	0x0B06, 0x00, 0x01,
 };
 
-/* J-1 */
 const u32 sensor_imx258_setfile_A_2000x1500_60fps[] = {
 //Output format Setting
 	0x0112, 0x0A, 0x01,
@@ -449,7 +444,6 @@ const u32 sensor_imx258_setfile_A_2000x1500_60fps[] = {
 	0x0B06, 0x00, 0x01,
 };
 
-/* K-1 */
 const u32 sensor_imx258_setfile_A_2000x1128_60fps[] = {
 //Output format Setting
 	0x0112, 0x0A, 0x01,
@@ -554,7 +548,6 @@ const u32 sensor_imx258_setfile_A_2000x1128_60fps[] = {
 	0x0B06, 0x00, 0x01,
 };
 
-/* M-1 */
 const u32 sensor_imx258_setfile_A_1000x750_120fps[] = {
 //Output format Setting
 	0x0112, 0x0A, 0x01,
@@ -659,7 +652,6 @@ const u32 sensor_imx258_setfile_A_1000x750_120fps[] = {
 	0x0B06, 0x00, 0x01,
 };
 
-/* B-1 */
 const u32 sensor_imx258_setfile_A_4000x2256_30fps[] = {
 	0x0112, 0x0A, 0x01,
 	0x0113, 0x0A, 0x01,
@@ -750,7 +742,6 @@ const u32 sensor_imx258_setfile_A_4000x2256_30fps[] = {
 	0x0B06, 0x00, 0x01,
 };
 
-/* P-1 */
 const u32 sensor_imx258_setfile_A_2800x2100_30fps[] = {
 	0x0112, 0x0A, 0x01,
 	0x0113, 0x0A, 0x01,
@@ -845,7 +836,7 @@ const struct sensor_pll_info_compact sensor_imx258_pllinfo_A_4000x3000_30fps = {
 	EXT_CLK_Mhz * 1000 * 1000,	/* ext_clk */
 	1109300000ULL,			/* mipi_datarate = OPSYCK */
 	520000000ULL,			/* pclk = VTPXCK*/
-	3240,				/* frame_length_lines */
+	3236,				/* frame_length_lines */
 	5352,				/* line_length_pck */
 };
 

@@ -83,29 +83,36 @@
 #define SENSOR_IMX682_DEBUG_INFO                  (0)
 
 /*
- * Sensor Modes
+ * [Mode Information]
+ *
+ * Reference File : IMX682_SEC-DPHY-26MHz_RegisterSetting_ver4.00-4.00_b4_MP_200706.xlsx
+ * Update Data    : 2020-07-07
+ * Author         : abhishek.77
+ *
+ * - Global Setting -
  *
  * - 2x2 BIN For Still Preview / Capture -
- *    [ 0 ] 2x2 Binning mode A 4624x3468 30fps       : Single Still Preview/Capture (4:3)
- *    [ 1 ] 2x2 Binning mode B 4624x2604 30fps       : Single Still Preview/Capture (16:9)
- *    [ 2 ] 2x2 Binning mode D 4000x3000 30fps       : Single Still Preview/Capture (4:3)
+ *    [ 0 ] 2Bin_A         : 2x2 Binning mode A 4624x3468 30fps       : Single Still Preview/Capture (4:3)    ,  MIPI lane: 4, MIPI data rate(Mbps/lane): 2262
+ *    [ 1 ] 2Bin_B         : 2x2 Binning mode B 4624x2604 30fps       : Single Still Preview/Capture (16:9)   ,  MIPI lane: 4, MIPI data rate(Mbps/lane): 2262
+ *    [ 2 ] 2Bin_D         : 2x2 Binning mode D 4000x3000 30fps       : Single Still Preview/Capture (4:3)    ,  MIPI lane: 4, MIPI data rate(Mbps/lane): 2262
  *
  * - 2x2 BIN V2H2 For HighSpeed Recording/FastAE-
- *    [ 3 ] 2x2 Binning mode V2H2 2304X1728 120fps   : FAST AE (4:3)
+ *    [ 3 ] V2H2_FAE       : 2x2 Binning mode V2H2 2304X1728 120fps   : FAST AE (4:3)                         ,  MIPI lane: 4, MIPI data rate(Mbps/lane): 2262
  *
  * - 2x2 BIN V2H2 For HighSpeed Recording -
- *    [ 4 ] 2x2 Binning mode V2H2 2000X1128 240fps   : High Speed Recording (16:9)
+ *    [ 4 ] V2H2_SSL_3      : 2x2 Binning mode V2H2 2000X1128 240fps   : High Speed Recording (16:9)           ,  MIPI lane: 4, MIPI data rate(Mbps/lane): 2262
  *
  * - 2x2 BIN FHD Recording
- *    [ 5 ] 2x2 Binning V2H2 4624x2604  60fps        : FHD Recording (16:9)
+ *    [ 5 ] 2Bin_C          : 2x2 Binning V2H2 4624x2604  60fps        : FHD Recording (16:9)                  ,  MIPI lane: 4, MIPI data rate(Mbps/lane): 2262
  *
  * - Remosaic For Single Still Remosaic Capture -
- *    [ 6 ] Remosaic Full 9248x6936 12fps            : Single Still Remosaic Capture (4:3)
- *    [ 7 ] Remosaic Crop 4624x3468 30fps            : Single Still Remosaic Capture (4:3)
- *    [ 8 ] Remosaic Crop 4624x2604 30fps            : Single Still Remosaic Capture (16:9)
+ *    [ 6 ] FULL            : Remosaic Full 9248x6936 12fps            : Single Still Remosaic Capture (4:3)   ,  MIPI lane: 4, MIPI data rate(Mbps/lane): 2262
+ *    [ 7 ] FULL            : Remosaic Crop 4624x3468 30fps            : Single Still Remosaic Capture (4:3)   ,  MIPI lane: 4, MIPI data rate(Mbps/lane): 2262
+ *    [ 8 ] FULL            : Remosaic Crop 4624x2604 30fps            : Single Still Remosaic Capture (16:9)  ,  MIPI lane: 4, MIPI data rate(Mbps/lane): 2262
  */
 
 enum sensor_imx682_mode_enum {
+
 	/* 2x2 Binning 30Fps */
 	SENSOR_IMX682_2X2BIN_FULL_4264X3468_30FPS,
 	SENSOR_IMX682_2X2BIN_FULL_4264X2604_30FPS,
@@ -116,7 +123,6 @@ enum sensor_imx682_mode_enum {
 
 	/* 2X2 Binning V2H2 240FPS */
 	SENSOR_IMX682_2X2BIN_V2H2_2304X1296_240FPS,
-	SENSOR_IMX682_2X2BIN_V2H2_2000X1128_240FPS,
 	
 	/* Remosaic */
 	IMX682_MODE_REMOSAIC_START,

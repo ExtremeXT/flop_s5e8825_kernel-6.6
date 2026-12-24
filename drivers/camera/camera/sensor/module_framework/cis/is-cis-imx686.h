@@ -19,6 +19,7 @@
 #define SENSOR_IMX686_MAX_WIDTH	            (9248)
 #define SENSOR_IMX686_MAX_HEIGHT            (6936)
 
+
 /* Related Sensor Parameter */
 #define USE_GROUP_PARAM_HOLD                      (1)
 #define TOTAL_NUM_OF_IVTPX_CHANNEL                (16)
@@ -78,28 +79,38 @@
 #define SENSOR_IMX686_DEBUG_INFO                  (0)
 #define SENSOR_IMX686_EBD_LINE_DISABLE            (0)
 
+
 /*
- * Sensor Modes
+ * [Mode Information]
+ *
+ * Reference File : IMX686-FAKH5-SEC-CPHY-26M_RegisterSetting_ver3.00-4.00_b5_191219.xlsx
+ * Update Data    : 2019-1220
+ * Author         : takkyoum.kim
+ *
+ * - Global Setting with ImageQuality setting -
+ *
  * - 2x2 BIN For Still Preview / Capture / Recording -
- *    [  0 ] 2x2 Binning 4624X3468 30fps      : Single Still Preview/Capture (4:3)
- *    [  1 ] 2x2 Binning 4624X2604 30fps      : Single Still Preview/Capture (16:9)
- *    [  2 ] 2x2 Binning 4624X2604 60fps      : Single Still Preview/Capture (16:9)
+ *    [  0 ] 2Bin_A     : 2x2 Binning 4624X3468 30fps      : Single Still Preview/Capture (4:3)   ,  MIPI lane: 3, MIPI data rate(Mbps/lane): 2483
+ *    [  1 ] 2Bin_B     : 2x2 Binning 4624X2604 30fps      : Single Still Preview/Capture (16:9)  ,  MIPI lane: 3, MIPI data rate(Mbps/lane): 2483
+ *    [  2 ] 2Bin_C     : 2x2 Binning 4624X2604 60fps      : Single Still Preview/Capture (16:9)  ,  MIPI lane: 3, MIPI data rate(Mbps/lane): 2483
  *
  * - Remosaic Full For Still Remosaic Capture -
- *    [  3 ] Remosaic Full 9248x6936 20fps   : Single Still Remosaic Capture (4:3)
+ *    [  3 ] Full          : Remosaic Full 9248x6936 20fps   : Single Still Remosaic Capture (4:3)  ,  MIPI lane: 3, MIPI data rate(Mbps/lane): 2483
  *
  * - Remosaic Crop For RemosaicCropZoom Mode -
- *    [  4 ] Remosaic Crop 4624x3468 30fps : Single Still Preview (4:3)
- *    [  5 ] Remosaic Crop 4624x2604 30fps : Single Still Preview (16:9)
- *    [  6 ] Remosaic Crop 4624x2604 60fps : Single Still Preview (16:9)
+ *    [  4 ] Full_CropA : Remosaic Crop 4624x3468 30fps : Single Still Preview (4:3)               ,  MIPI lane: 3, MIPI data rate(Mbps/lane): 2483
+ *    [  5 ] Full_CropB : Remosaic Crop 4624x2604 30fps : Single Still Preview (16:9)              ,  MIPI lane: 3, MIPI data rate(Mbps/lane): 2483
+ *    [  6 ] Full_CropC : Remosaic Crop 4624x2604 60fps : Single Still Preview (16:9)              ,  MIPI lane: 3, MIPI data rate(Mbps/lane): 2483
  *
  * - V2H2 For HighSpeed Recording/FastAE -
- *    [  7 ] V2H2 SlowMotion 2304x1296 240fps : Single Still Preview/Capture (16:9)
- *    [  8 ] V2H2 FastAE 2304x1728 120fps : Single Still Preview/Capture (4;3)
+ *    [  7 ] V2H2_SSL : V2H2 SlowMotion 2304x1296 240fps : Single Still Preview/Capture (16:9)  ,  MIPI lane: 3, MIPI data rate(Mbps/lane): 2483
+ *    [  8 ] V2H2_FAE : V2H2 FastAE       2304x1728 120fps : Single Still Preview/Capture (4;3)    ,  MIPI lane: 3, MIPI data rate(Mbps/lane): 2483
  *
  * - SuperNightMode (none USED) -
- *    [  9 ] SuperNightMode  4624x3468 24fps   : Single Still Preview/Capture (4:3)
+ *    [  9 ] SNM         : SuperNightMode  4624x3468 24fps   : Single Still Preview/Capture (4:3)    ,  MIPI lane: 3, MIPI data rate(Mbps/lane): 2483
+ *
  */
+
 
 enum sensor_imx686_mode_enum {
 	SENSOR_IMX686_2X2BIN_4624X3468_30FPS,
@@ -113,6 +124,7 @@ enum sensor_imx686_mode_enum {
 	SENSOR_IMX686_REMOSAIC_END = SENSOR_IMX686_REMOSAIC_CROP_4624X2604_60FPS,
 	SENSOR_IMX686_V2H2_2304X1269_240FPS,
 	SENSOR_IMX686_V2H2_2304X1728_120FPS,
+
 //	SENSOR_IMX686_SNM_4624X3468_24FPS,		//This setting is not used.
 };
 

@@ -14,21 +14,21 @@
 #include "is-dvfs.h"
 #include "is-hw-dvfs.h"
 
-static const char *str_face[IS_DVFS_FACE_END + 1] = {
+static char str_face[IS_DVFS_FACE_END + 1][IS_DVFS_STR_LEN] = {
 	"REAR",
 	"FRONT",
 	"PIP",
 	"INVALID",
 };
 
-static const char *str_num[IS_DVFS_NUM_END + 1] = {
+static char str_num[IS_DVFS_NUM_END + 1][IS_DVFS_STR_LEN] = {
 	"SINGLE",
 	"DUAL",
 	"TRIPLE",
 	"INVALID",
 };
 
-static const char *str_sensor[IS_DVFS_SENSOR_END + 1] = {
+static char str_sensor[IS_DVFS_SENSOR_END + 1][IS_DVFS_STR_LEN] = {
 	"NORMAL",
 	"FASTAE",
 	"REMOSAIC",
@@ -39,15 +39,14 @@ static const char *str_sensor[IS_DVFS_SENSOR_END + 1] = {
 	"INVALID",
 };
 
-static const char *str_mode[IS_DVFS_MODE_END + 1] = {
+static char str_mode[IS_DVFS_MODE_END + 1][IS_DVFS_STR_LEN] = {
 	"PHOTO",
 	"CAPTURE",
 	"VIDEO",
-	"SENSOR_ONLY",
 	"INVALID",
 };
 
-static const char *str_resol[IS_DVFS_RESOL_END + 1] = {
+static char str_resol[IS_DVFS_RESOL_END + 1][IS_DVFS_STR_LEN] = {
 	"HD",
 	"FHD",
 	"UHD",
@@ -56,7 +55,7 @@ static const char *str_resol[IS_DVFS_RESOL_END + 1] = {
 	"INVALID",
 };
 
-static const char *str_fps[IS_DVFS_FPS_END + 1] = {
+static char str_fps[IS_DVFS_FPS_END + 1][IS_DVFS_STR_LEN] = {
 	"24",
 	"30",
 	"60",
@@ -65,6 +64,18 @@ static const char *str_fps[IS_DVFS_FPS_END + 1] = {
 	"480",
 	"INVALID",
 };
+
+unsigned int is_hw_dvfs_get_bit_count(unsigned long bits)
+{
+	unsigned int count = 0;
+
+	while (bits) {
+		bits &= (bits - 1);
+		count++;
+	}
+
+	return count;
+}
 
 int is_hw_dvfs_get_face(struct is_device_ischain *device,
 	struct is_dvfs_scenario_param *param)
@@ -82,7 +93,7 @@ int is_hw_dvfs_get_face(struct is_device_ischain *device,
 int is_hw_dvfs_get_num(struct is_device_ischain *device,
 	struct is_dvfs_scenario_param *param)
 {
-	unsigned int num = is_get_bit_count(param->sensor_active_map);
+	unsigned int num = is_hw_dvfs_get_bit_count(param->sensor_active_map);
 
 	if (num == 1)
 		return IS_DVFS_NUM_SINGLE;
@@ -94,30 +105,7 @@ int is_hw_dvfs_get_num(struct is_device_ischain *device,
 		return -EINVAL;
 }
 
-static u32 _check_remosaic_size(struct is_device_ischain *device)
-{
-	struct is_group *child;
-	struct is_subdev *ldr;
-	u32 w = 0, h = 0;
-
-	child = &device->group_paf;
-	if (child) {
-		ldr = &child->leader;
-		w = MAX(w, ldr->input.width);
-		h = MAX(h, ldr->input.height);
-
-		child = child->child;
-	}
-
-	dbg_dvfs(1, "[DVFS] check remosaic size (%d * %d vs %d)\n", device, w, h, MIN_REMOSAIC_SIZE);
-
-	if (w * h >= MIN_REMOSAIC_SIZE)
-		return true;
-
-	return false;
-}
-
-int is_hw_dvfs_get_sensor(struct is_device_ischain *device, int flag_capture,
+int is_hw_dvfs_get_sensor(struct is_device_ischain *device,
 	struct is_dvfs_scenario_param *param)
 {
 	int vendor = (param->dvfs_scenario >> IS_DVFS_SCENARIO_VENDOR_SHIFT)
@@ -139,9 +127,6 @@ int is_hw_dvfs_get_sensor(struct is_device_ischain *device, int flag_capture,
 	if (param->secure)
 		return IS_DVFS_SENSOR_SECURE;
 
-	if (flag_capture && _check_remosaic_size(device))
-		return IS_DVFS_SENSOR_REMOSAIC;
-
 	return IS_DVFS_SENSOR_NORMAL;
 }
 
@@ -150,12 +135,8 @@ int is_hw_dvfs_get_mode(struct is_device_ischain *device, int flag_capture,
 {
 	int common = param->dvfs_scenario & IS_DVFS_SCENARIO_COMMON_MODE_MASK;
 
-	if (param->sensor_only)
-		return IS_DVFS_MODE_SENSOR_ONLY;
-
 	if (flag_capture)
 		return IS_DVFS_MODE_CAPTURE;
-
 	if (common == IS_DVFS_SCENARIO_COMMON_MODE_PHOTO)
 		return IS_DVFS_MODE_PHOTO;
 	else if (common == IS_DVFS_SCENARIO_COMMON_MODE_VIDEO)
@@ -242,6 +223,19 @@ void is_hw_dvfs_init_face_mask(struct is_device_ischain *device,
 		__func__, param->rear_mask, param->front_mask);
 }
 
+void is_hw_check_sensor_map(struct is_core *core)
+{
+	struct is_dual_info *dual_info = &core->dual_info;
+
+	if (!(test_bit(SENSOR_POSITION_REAR, &core->sensor_map) &&
+		(test_bit(SENSOR_POSITION_REAR2, &core->sensor_map) ||
+		 test_bit(SENSOR_POSITION_REAR3, &core->sensor_map) ||
+		 test_bit(SENSOR_POSITION_REAR4, &core->sensor_map)))) {
+		dual_info->mode = IS_DUAL_MODE_NOTHING;
+		return;
+	}
+}
+
 #if defined(USE_OFFLINE_PROCESSING)
 void is_hw_offline_save_restore_dvfs_param(struct is_device_ischain *device,
 	struct is_dvfs_scenario_param *param, u32 path)
@@ -277,41 +271,59 @@ int is_hw_dvfs_get_scenario_param(struct is_device_ischain *device,
 	struct is_device_sensor *sensor_device;
 	struct is_resourcemgr *resourcemgr;
 	struct is_dvfs_ctrl *dvfs_ctrl;
-	struct is_device_sensor *ids;
-	u32 device_id;
+	int pos, i, fps_th;
 
 	core = (struct is_core *)device->interface->core;
+	is_hw_check_sensor_map(core);
+	param->sensor_map = core->sensor_map;
+	param->dual_mode = core->dual_info.mode;
+	param->sensor_active_map = param->sensor_map;
+
+	for (i = 0; i < SENSOR_POSITION_REAR_TOF; i++) {
+		dbg_dvfs(1, "[DVFS] %s() pos(%d) = max_fps(%d), mask(%d, %d, %d, %d, %d)\n", device, __func__,
+			i, core->dual_info.max_fps[i],
+			param->wide_mask, param->tele_mask, param->ultrawide_mask, param->macro_mask, param->ultratele_mask);
+	}
 
 	sensor_device = device->sensor;
 	resourcemgr = sensor_device->resourcemgr;
 	dvfs_ctrl = &resourcemgr->dvfs_ctrl;
+	fps_th = (resourcemgr->limited_fps) ? 0 : 5;
 
 	is_hw_dvfs_init_face_mask(device, param);
 
-	param->sensor_active_map = 0;
-	for (device_id = 0; device_id < IS_SENSOR_COUNT; device_id++) {
-		ids = is_get_sensor_device(device_id);
-		if (!ids || !test_bit(IS_SENSOR_START, &ids->state))
-			continue;
-
-		if (ids->position > SENSOR_POSITION_MAX) {
-			minfo("[DVFS]Invalid sensor position(%d)\n", ids, ids->position);
-			continue;
+	if (param->dual_mode) {
+		if (param->wide_mask) {
+			pos = IS_DVFS_SENSOR_POSITION_WIDE;
+			if (pos >= 0 && core->dual_info.max_fps[pos] <= fps_th)
+				param->sensor_active_map &= ~(1 << pos);
 		}
-
-		param->sensor_active_map |= BIT(ids->position);
-		param->sensor_only = test_bit(IS_SENSOR_ONLY, &ids->state);
+		if (param->tele_mask) {
+			pos = IS_DVFS_SENSOR_POSITION_TELE;
+			if (pos >= 0 && core->dual_info.max_fps[pos] <= fps_th)
+				param->sensor_active_map &= ~(1 << pos);
+		}
+		if (param->ultrawide_mask) {
+			pos = IS_DVFS_SENSOR_POSITION_ULTRAWIDE;
+			if (pos >= 0 && core->dual_info.max_fps[pos] <= fps_th)
+				param->sensor_active_map &= ~(1 << pos);
+		}
+		if (param->macro_mask) {
+			pos = IS_DVFS_SENSOR_POSITION_MACRO;
+			if (pos >= 0 && core->dual_info.max_fps[pos] <= fps_th)
+				param->sensor_active_map &= ~(1 << pos);
+		}
+		if (param->ultratele_mask) {
+			pos = IS_DVFS_SENSOR_POSITION_ULTRATELE;
+			if (pos >= 0 && core->dual_info.max_fps[pos] <= fps_th)
+				param->sensor_active_map &= ~(1 << pos);
+		}
 	}
-
-	/* All sensor stop at close sqeunce */
-	if (!param->sensor_active_map)
-		return -EINVAL;
-
 	param->rear_face = param->sensor_active_map & param->rear_mask;
 	param->front_face = param->sensor_active_map & param->front_mask;
-	dbg_dvfs(1, "[DVFS] %s() sensor_active_map: 0x%lx, rear: 0x%x, front: 0x%x\n",
-		device, __func__, param->sensor_active_map,
-		param->rear_face, param->front_face);
+	dbg_dvfs(1, "[DVFS] %s() sensor_map: 0x%x, sensor_active_map: 0x%x, rear: 0x%x, front: 0x%x, dual_mode: %d, fps_th: %d\n",
+		device, __func__, param->sensor_map, param->sensor_active_map,
+		param->rear_face, param->front_face, param->dual_mode, fps_th);
 
 	param->sensor_mode = sensor_device->cfg->special_mode;
 	param->sensor_fps = is_sensor_g_framerate(sensor_device);
@@ -325,7 +337,7 @@ int is_hw_dvfs_get_scenario_param(struct is_device_ischain *device,
 
 	param->face = is_hw_dvfs_get_face(device, param);
 	param->num = is_hw_dvfs_get_num(device, param);
-	param->sensor = is_hw_dvfs_get_sensor(device, flag_capture, param);
+	param->sensor = is_hw_dvfs_get_sensor(device, param);
 
 	dbg_dvfs(1, "[DVFS] %s() param_face(%d), num(%d), sensor(%d)\n",
 		device, __func__, param->face, param->num, param->sensor);
@@ -374,8 +386,6 @@ int is_hw_dvfs_get_rear_single_scenario(struct is_device_ischain *device,
 			switch (param->fps) {
 			case IS_DVFS_FPS_30:
 				return IS_DVFS_SN_REAR_SINGLE_VIDEO_HD30;
-			case IS_DVFS_FPS_120:
-				return IS_DVFS_SN_REAR_SINGLE_VIDEO_HD120;
 			case IS_DVFS_FPS_240:
 				return IS_DVFS_SN_REAR_SINGLE_VIDEO_HD240;
 			default:
@@ -417,8 +427,6 @@ int is_hw_dvfs_get_rear_single_scenario(struct is_device_ischain *device,
 		default:
 			goto dvfs_err;
 		}
-	case IS_DVFS_MODE_SENSOR_ONLY:
-		return IS_DVFS_SN_SENSOR_ONLY_REAR_SINGLE;
 	default:
 		goto dvfs_err;
 	}
@@ -696,8 +704,6 @@ int is_hw_dvfs_get_front_single_front_scenario(struct is_device_ischain *device,
 		default:
 			goto dvfs_err;
 		}
-	case IS_DVFS_MODE_SENSOR_ONLY:
-		return IS_DVFS_SN_SENSOR_ONLY_FRONT;
 	default:
 		goto dvfs_err;
 	}
@@ -787,8 +793,8 @@ int is_hw_dvfs_get_scenario(struct is_device_ischain *device, int flag_capture)
 	if (!IS_ENABLED(ENABLE_DVFS))
 		return IS_DVFS_SN_DEFAULT;
 
-	if (is_hw_dvfs_get_scenario_param(device, flag_capture, &param))
-		return IS_DVFS_SN_DEFAULT;
+	if (is_hw_dvfs_get_scenario_param(device, flag_capture, &param) < 0)
+		goto dvfs_err;
 
 	minfo("[DVFS] scenario - [%s_%s_%s_%s_%s%s]\n", device,
 		str_face[param.face], str_num[param.num],
@@ -817,8 +823,6 @@ int is_hw_dvfs_get_scenario(struct is_device_ischain *device, int flag_capture)
 				return is_hw_dvfs_get_rear_single_remosaic_scenario(device, &param);
 			case IS_DVFS_SENSOR_SSM:
 				return IS_DVFS_SN_REAR_SINGLE_SSM;
-			case IS_DVFS_SENSOR_VT:
-				return IS_DVFS_SN_REAR_SINGLE_VT_PHOTO;
 			default:
 				goto dvfs_err;
 			}
@@ -888,6 +892,67 @@ dvfs_err:
 	return -EINVAL;
 }
 
+int is_hw_dvfs_get_ext_scenario(struct is_device_ischain *device, int flag_capture)
+{
+	struct is_dvfs_scenario_param param;
+	struct is_core *core = is_get_is_core();
+	int pos;
+
+	if (!IS_ENABLED(ENABLE_DVFS) || !core)
+		return IS_DVFS_SN_DEFAULT;
+
+	pos = IS_DVFS_SENSOR_POSITION_WIDE;
+	param.wide_mask = (pos < 0) ? 0 : (1 << pos);
+	pos = IS_DVFS_SENSOR_POSITION_TELE;
+	param.tele_mask = (pos < 0) ? 0 : (1 << pos);
+	pos = IS_DVFS_SENSOR_POSITION_ULTRATELE;
+	param.ultratele_mask = (pos < 0) ? 0 : (1 << pos);
+	pos = IS_DVFS_SENSOR_POSITION_ULTRAWIDE;
+	param.ultrawide_mask = (pos < 0) ? 0 : (1 << pos);
+	pos = IS_DVFS_SENSOR_POSITION_MACRO;
+	param.macro_mask = (pos < 0) ? 0 : (1 << pos);
+	param.rear_mask = param.wide_mask | param.tele_mask | param.ultrawide_mask |
+				param.ultrawide_mask | param.macro_mask;
+	pos = IS_DVFS_SENSOR_POSITION_FRONT;
+	param.front_sensor_mask = (pos < 0) ? 0 : (1 << pos);
+	param.front_mask = param.front_sensor_mask;
+
+	param.sensor_active_map = core->sensor_map;
+	param.rear_face = param.sensor_active_map & param.rear_mask;
+	param.front_face = param.sensor_active_map & param.front_mask;
+
+	param.face = is_hw_dvfs_get_face(NULL, &param);
+	if (param.face < 0)
+		return -EINVAL;
+
+	param.num = is_hw_dvfs_get_num(NULL, &param);
+	if (param.num < 0)
+		return -EINVAL;
+
+	info("[DVFS] %s() face: %s, num: %s\n",
+		__func__, str_face[param.face], str_num[param.num]);
+	switch (param.face) {
+	case IS_DVFS_FACE_REAR:
+		switch (param.num) {
+		case IS_DVFS_NUM_SINGLE:
+			return IS_DVFS_SN_EXT_REAR_SINGLE;
+		case IS_DVFS_NUM_DUAL:
+			return IS_DVFS_SN_EXT_REAR_DUAL;
+		default:
+			goto dvfs_err;
+		}
+	case IS_DVFS_FACE_FRONT:
+		return IS_DVFS_SN_EXT_FRONT;
+	default:
+		goto dvfs_err;
+	}
+
+dvfs_err:
+	err("[DVFS] %s fails. (face: %s, num: %s) not supported.",
+		__func__, str_face[param.face], str_num[param.num]);
+	return -EINVAL;
+}
+
 bool is_hw_dvfs_get_bundle_update_seq(u32 scenario_id, u32 *nums,
 		u32 *types, u32 *scns, bool *operating)
 {
@@ -907,9 +972,15 @@ static u32 _get_cam_lv(struct is_device_ischain *device, struct is_core *core,
 	struct is_device_sensor *ids;
 	struct is_sensor_cfg *cfg;
 	u32 device_id;
-	u32 cphy, lanes, bit;
+	u32 cphy, mipi_speed, lanes, votf;
+	u32 width, height, max_fps;
+	u32 ppc = IS_DVFS_OTF_PPC;
+	u32 potf_bit = IS_DVFS_POTF_BIT;
+	u32 bit = 10;
 	u32 t_clk_csis, t_clk_3aa;
-	u32 clk_csis = 0, lv_csis, clk, lv;
+	u32 clk_csis = 0, clk_3aa = 0;
+	u32 lv_csis = 0;
+	u32 clk, lv;
 
 	for (device_id = 0; device_id < IS_SENSOR_COUNT; device_id++) {
 		ids = is_get_sensor_device(device_id);
@@ -917,41 +988,38 @@ static u32 _get_cam_lv(struct is_device_ischain *device, struct is_core *core,
 			continue;
 
 		cfg = ids->cfg;
-		if (!cfg) {
-			mwarn("[DVFS] sensor_cfg is NULL.", ids);
-			continue;
-		}
-
-		if (cfg->dvfs_lv_csis < IS_DVFS_LV_END)
-			return cfg->dvfs_lv_csis;
-
 		cphy = ids->pdata->use_cphy;
+		mipi_speed = cfg->mipi_speed;
 		lanes = cfg->lanes + 1;
+		votf = cfg->votf;
+		width = cfg->width;
+		height = cfg->height;
+		max_fps = cfg->max_fps;
+		lv_csis = cfg->dvfs_lv_csis;
+
+		if (lv_csis < IS_DVFS_LV_END)
+			return lv_csis;
 
 		if (cfg->input[CSI_VIRTUAL_CH_0].hwformat == HW_FORMAT_RAW12)
 			bit = 12;
-		else
-			bit = 10;
 
-		if (cfg->votf) {
+		if (votf) {
 			if (cphy)
-				t_clk_csis = cfg->mipi_speed * 16 / 7 * lanes / IS_DVFS_POTF_BIT;
+				t_clk_csis = mipi_speed * 16 / 7 * lanes / potf_bit;
 			else
-				t_clk_csis = cfg->mipi_speed * lanes / IS_DVFS_POTF_BIT;
+				t_clk_csis = mipi_speed * lanes / potf_bit;
 
-			t_clk_3aa = cfg->width * cfg->height * cfg->max_fps / IS_DVFS_OTF_PPC / MHZ;
+			t_clk_3aa = width * height * max_fps / ppc / MHZ;
 
 			clk_csis += MAX(t_clk_csis, t_clk_3aa);
 		} else {
 			if (cphy)
-				clk_csis += cfg->mipi_speed * 16 / 7 * lanes / bit / IS_DVFS_OTF_PPC;
+				clk_csis += mipi_speed * 16 / 7 * lanes / bit / ppc;
 			else
-				clk_csis += cfg->mipi_speed * lanes / bit / IS_DVFS_OTF_PPC;
+				clk_csis += mipi_speed * lanes / bit / ppc;
 		}
-		dbg_dvfs(2, "[DVFS] mipi_speed(%d) lanes(%d)\n", device, cfg->mipi_speed, lanes);
 	}
 
-	lv_csis = 0;
 	if (clk_csis) {
 		for (lv = 0; lv < IS_DVFS_LV_END; lv++) {
 			clk = pdata->qos_tb[IS_DVFS_CAM][lv][IS_DVFS_VAL_FRQ];
@@ -966,12 +1034,7 @@ static u32 _get_cam_lv(struct is_device_ischain *device, struct is_core *core,
 		mwarn("[DVFS] There is no active stream.", device);
 	}
 
-	dbg_dvfs(1, "[DVFS] CSIS clk(%d) lv(%d)\n", device, clk_csis, lv_csis);
-
-	if (lv_csis > IS_DVFS_CAM_MIN_LV) {
-		lv_csis = IS_DVFS_CAM_MIN_LV;
-		dbg_dvfs(1, "[DVFS] change CSIS clk(%d) lv(%d)\n", device, clk_csis, lv_csis);
-	}
+	dbg_dvfs(1, "[DVFS] clk(csis:%d, 3aa:%d) lv(%d)\n", device, clk_csis, clk_3aa, lv_csis);
 
 	return lv_csis;
 }
@@ -1018,7 +1081,6 @@ static u32 _get_isp_lv(struct is_device_ischain *device, struct exynos_platform_
 
 		clk_isp += w * h * max_fps / ppc / MHZ
 			* sw_margin.numerator / sw_margin.denominator;
-		dbg_dvfs(2, "[DVFS] w(%d) h(%d) max_fps(%d) stripe_num(%d)\n", device, w, h, max_fps, stripe_num);
 	}
 
 	if (clk_isp) {
@@ -1036,11 +1098,6 @@ static u32 _get_isp_lv(struct is_device_ischain *device, struct exynos_platform_
 	}
 
 	dbg_dvfs(1, "[DVFS] clk(isp:%d MHz) lv(%d)\n", device, clk_isp, lv_isp);
-
-	if (lv_isp > IS_DVFS_ISP_MIN_LV) {
-		lv_isp = IS_DVFS_ISP_MIN_LV;
-		dbg_dvfs(1, "[DVFS] change clk(isp:%d MHz) lv(%d)\n", device, clk_isp, lv_isp);
-	}
 
 	return lv_isp;
 }

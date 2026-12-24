@@ -19,7 +19,7 @@
 #include <linux/clk.h>
 #include <linux/regulator/consumer.h>
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 #include <linux/module.h>
 #include <linux/moduleparam.h>
 #include <linux/platform_device.h>
@@ -120,8 +120,6 @@ static void sensor_imx582_set_integration_min(u32 mode, cis_shared_data *cis_dat
 
 	switch (mode) {
 	case SENSOR_IMX582_REMOSAIC_FULL_8000x6000_15FPS:
-	case SENSOR_IMX582_REMOSAIC_CROP_4000x3000_30FPS:
-	case SENSOR_IMX582_REMOSAIC_CROP_4000x2256_30FPS:
 		cis_data->min_coarse_integration_time = SENSOR_IMX582_COARSE_INTEGRATION_TIME_MIN;
 		dbg_sensor(1, "min_coarse_integration_time(%d)\n",
 			cis_data->min_coarse_integration_time);
@@ -567,7 +565,6 @@ int sensor_imx582_cis_init(struct v4l2_subdev *subdev)
 	cis->cis_data->low_expo_start = 33000;
 	cis->need_mode_change = false;
 	cis->long_term_mode.sen_strm_off_on_step = 0;
-	cis->long_term_mode.sen_strm_off_on_enable = false;
 
 	sensor_imx582_cis_data_calculation(sensor_imx582_pllinfos[setfile_index], cis->cis_data);
 	sensor_imx582_set_integration_max_margin(setfile_index, cis->cis_data);
@@ -711,20 +708,22 @@ static int sensor_imx582_cis_group_param_hold_func(struct v4l2_subdev *subdev, u
 p_err:
 	return ret;
 #else
+
 	return 0;
 #endif
 }
 
-/*
-  hold control register for updating multiple-parameters within the same frame. 
-  true : hold, flase : no hold/release
-*/
-#if USE_GROUP_PARAM_HOLD
+/* Input
+ *	hold : true - hold, flase - no hold
+ * Output
+ *      return: 0 - no effect(already hold or no hold)
+ *		positive - setted by request
+ *		negative - ERROR value
+ */
 int sensor_imx582_cis_group_param_hold(struct v4l2_subdev *subdev, bool hold)
 {
 	int ret = 0;
 	struct is_cis *cis = NULL;
-	u32 mode;
 
 	FIMC_BUG(!subdev);
 
@@ -733,33 +732,15 @@ int sensor_imx582_cis_group_param_hold(struct v4l2_subdev *subdev, bool hold)
 	FIMC_BUG(!cis);
 	FIMC_BUG(!cis->cis_data);
 
-	if (cis->cis_data->stream_on == false && hold == true) {
-		ret = 0;
-		dbg_sensor(1, "%s : sensor stream off skip group_param_hold", __func__);
-		goto p_err;
-	}
-
-	mode = cis->cis_data->sens_config_index_cur;
-
-	if (mode == SENSOR_IMX582_2X2BIN_V2H2_2000X1500_120FPS) {
-		ret = 0;
-		dbg_sensor(1, "%s : fast ae skip group_param_hold", __func__);
-		goto p_err;
-	}
-
-
 	I2C_MUTEX_LOCK(cis->i2c_lock);
 	ret = sensor_imx582_cis_group_param_hold_func(subdev, hold);
 	if (ret < 0)
-		goto p_err_unlock;
-
-p_err_unlock:
-	I2C_MUTEX_UNLOCK(cis->i2c_lock);
+		goto p_err;
 
 p_err:
+	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 	return ret;
 }
-#endif
 
 int sensor_imx582_cis_set_global_setting(struct v4l2_subdev *subdev)
 {
@@ -911,6 +892,8 @@ int sensor_imx582_cis_stream_on(struct v4l2_subdev *subdev)
 
 	dbg_sensor(1, "[MOD:D:%d] %s\n", cis->id, __func__);
 
+	sensor_imx582_cis_group_param_hold(subdev, 0x01);
+
 #ifdef SENSOR_IMX582_DEBUG_INFO
 	{
 	u16 pll;
@@ -941,12 +924,14 @@ int sensor_imx582_cis_stream_on(struct v4l2_subdev *subdev)
 
 	info("[%s] start\n", __func__);
 	/* Here Add for Master mode in dual */
-//	is_sensor_write8(client, 0x3040, 0x01);
-//	is_sensor_write8(client, 0x3F71, 0x01);
+	is_sensor_write8(client, 0x3040, 0x01);
+	is_sensor_write8(client, 0x3F71, 0x01);
 
 	/* Sensor stream on */
 	is_sensor_write8(client, 0x0100, 0x01);
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
+
+	sensor_imx582_cis_group_param_hold(subdev, 0x00);
 
 	cis_data->stream_on = true;
 
@@ -964,7 +949,6 @@ int sensor_imx582_cis_stream_off(struct v4l2_subdev *subdev)
 	struct i2c_client *client;
 	cis_shared_data *cis_data;
 	ktime_t st = ktime_get();
-	u8 frame_count = 0;
 
 	FIMC_BUG(!subdev);
 
@@ -984,23 +968,13 @@ int sensor_imx582_cis_stream_off(struct v4l2_subdev *subdev)
 
 	dbg_sensor(1, "[MOD:D:%d] %s\n", cis->id, __func__);
 
-	cis_data->stream_on = false; /* for not working group_param_hold after stream off */
+	sensor_imx582_cis_group_param_hold(subdev, 0x00);
 
 	I2C_MUTEX_LOCK(cis->i2c_lock);
- 
-	ret = is_sensor_read8(client, 0x0005, &frame_count);
-	info("%s: frame_count(%#x)\n", __func__, frame_count);
-
-  	ret = sensor_imx582_cis_group_param_hold_func(subdev, 0x00);
-	if (ret < 0)
-		err("group_param_hold_func failed at stream off");
-
- 	/* Sensor stream off */
-	ret = is_sensor_write8(client, 0x0100, 0x00);
-	if (ret < 0)
-		err("stream off fail");
-
+	is_sensor_write8(client, 0x0100, 0x00);
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
+
+	cis_data->stream_on = false;
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
 		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
@@ -1017,11 +991,12 @@ int sensor_imx582_cis_adjust_frame_duration(struct v4l2_subdev *subdev,
 	struct is_cis *cis;
 	cis_shared_data *cis_data;
 
-	u64 pix_rate_freq_khz = 0;
+	u32 pix_rate_freq_mhz = 0;
 	u32 line_length_pck = 0;
 	u32 coarse_integ_time = 0;
 	u32 frame_length_lines = 0;
 	u32 frame_duration = 0;
+	u32 max_frame_us_time = 0;
 	ktime_t st = ktime_get();
 
 	FIMC_BUG(!subdev);
@@ -1034,47 +1009,24 @@ int sensor_imx582_cis_adjust_frame_duration(struct v4l2_subdev *subdev,
 
 	cis_data = cis->cis_data;
 
-	if (input_exposure_time == 0) {
-		input_exposure_time  = cis_data->min_frame_us_time;
-		info("[%s] Not proper exposure time(0), so apply min frame duration to exposure time forcely!!!(%d)\n",
-			__func__, cis_data->min_frame_us_time);
-	}
-
-	pix_rate_freq_khz = cis_data->pclk / 1000;
+	pix_rate_freq_mhz = cis_data->pclk / (1000 * 1000);
 	line_length_pck = cis_data->line_length_pck;
-	coarse_integ_time = (u32)(((pix_rate_freq_khz * input_exposure_time)
-							- cis_data->min_fine_integration_time) / (line_length_pck * 1000));
-	
-	if (cis->min_fps == cis->max_fps && cis->max_fps <= 60) {
-		/*
-		 * If input exposure is setted as 33333us@30fps from ddk
-		 * then calculated frame duration is larger than 33333us because of CIT MARGIN.
-		 */
-		dbg_sensor(1, "[%s] requested min_fps(%d), max_fps(%d) from HAL\n", __func__, cis->min_fps, cis->max_fps);
-
-		if (coarse_integ_time > cis_data->max_coarse_integration_time) {
-			dbg_sensor(1, "[MOD:D:%d] %s, vsync_cnt(%d), input exp(%d) coarse(%u) max(%u)\n", cis->id, __func__,
-				cis_data->sen_vsync_count, input_exposure_time, coarse_integ_time, cis_data->max_coarse_integration_time);
-			coarse_integ_time = cis_data->max_coarse_integration_time;
-		}
-
-		if (coarse_integ_time < cis_data->min_coarse_integration_time) {
-			dbg_sensor(1, "[MOD:D:%d] %s, vsync_cnt(%d), input exp(%d) coarse(%u) min(%u)\n", cis->id, __func__,
-				cis_data->sen_vsync_count, input_exposure_time, coarse_integ_time, cis_data->min_coarse_integration_time);
-			coarse_integ_time = cis_data->min_coarse_integration_time;
-		}
-	}
-
+	coarse_integ_time = ((pix_rate_freq_mhz * input_exposure_time) / line_length_pck);
 	frame_length_lines = coarse_integ_time + cis_data->max_margin_coarse_integration_time;
-	frame_duration = (u32)((u64)(frame_length_lines * line_length_pck) / pix_rate_freq_khz) * 1000;
 
-	dbg_sensor(1, "[%s](vsync cnt = %d) input exp(%d), adj duration, frame duration(%d), min_frame_us(%d)\n",
+	frame_duration = (frame_length_lines * line_length_pck) / pix_rate_freq_mhz;
+	max_frame_us_time = 1000000/cis->min_fps;
+
+	dbg_sensor(1, "[%s](vsync cnt = %d) input exp(%d), adj duration, frame duraion(%d), min_frame_us(%d)\n",
 			__func__, cis_data->sen_vsync_count, input_exposure_time, frame_duration, cis_data->min_frame_us_time);
+	dbg_sensor(1, "[%s](vsync cnt = %d) adj duration, frame duraion(%d), min_frame_us(%d), max_frame_us_time(%d)\n",
+			__func__, cis_data->sen_vsync_count, frame_duration, cis_data->min_frame_us_time, max_frame_us_time);
 
-	if (cis->long_term_mode.sen_strm_off_on_enable == false) {
-		*target_duration = MAX(frame_duration, cis_data->min_frame_us_time);
-	} else {
-		*target_duration = frame_duration;
+	dbg_sensor(1, "[%s] requested min_fps(%d), max_fps(%d) from HAL\n", __func__, cis->min_fps, cis->max_fps);
+
+	*target_duration = MAX(frame_duration, cis_data->min_frame_us_time);
+	if(cis->min_fps == cis->max_fps) {
+		*target_duration = MIN(frame_duration, max_frame_us_time);
 	}
 
 	dbg_sensor(1, "[%s] calcurated frame_duration(%d), adjusted frame_duration(%d)\n", __func__, frame_duration, *target_duration);
@@ -1088,15 +1040,14 @@ int sensor_imx582_cis_adjust_frame_duration(struct v4l2_subdev *subdev,
 int sensor_imx582_cis_set_frame_duration(struct v4l2_subdev *subdev, u32 frame_duration)
 {
 	int ret = 0;
+	int hold = 0;
 	struct is_cis *cis;
 	struct i2c_client *client;
 	cis_shared_data *cis_data;
-	struct is_long_term_expo_mode *lte_mode;
 
- 	u32 pix_rate_freq_mhz = 0;
+	u32 pix_rate_freq_mhz = 0;
 	u32 line_length_pck = 0;
 	u16 frame_length_lines = 0;
-	u64 max_fll_frame_time;
 	ktime_t st = ktime_get();
 
 	FIMC_BUG(!subdev);
@@ -1114,7 +1065,6 @@ int sensor_imx582_cis_set_frame_duration(struct v4l2_subdev *subdev, u32 frame_d
 	}
 
 	cis_data = cis->cis_data;
-	lte_mode = &cis->long_term_mode;
 
 	if (frame_duration < cis_data->min_frame_us_time) {
 		dbg_sensor(1, "frame duration(%d) is less than min(%d)\n", frame_duration, cis_data->min_frame_us_time);
@@ -1124,20 +1074,6 @@ int sensor_imx582_cis_set_frame_duration(struct v4l2_subdev *subdev, u32 frame_d
 	pix_rate_freq_mhz = cis_data->pclk / (1000 * 1000);
 	line_length_pck = cis_data->line_length_pck;
 
-	max_fll_frame_time = (65535 * (u64)line_length_pck) / (u64)pix_rate_freq_mhz;
-
-	/*
-	 * For Long Exposure Mode without stream on_off. (ex. Night HyperLaps)
-	 * If frame duration over than 1sec, then it has to be applied CIT shift.
-	 * In this case, frame_duration is setted in set_exposure_time with CIT shift.
-	 */
-	if (lte_mode->sen_strm_off_on_enable == false && cis_data ->min_frame_us_time > max_fll_frame_time) {
-		cis_data->cur_frame_us_time = frame_duration;
-		dbg_sensor(1, "[MOD:D:%d][%s] Skip set frame duration(%d) for CIT SHIFT.\n",
-			cis->id, __func__, frame_duration);
-		return ret;
-	}
-
 	frame_length_lines = (u16)((pix_rate_freq_mhz * frame_duration) / line_length_pck);
 
 	dbg_sensor(1, "[MOD:D:%d] %s, pix_rate_freq_mhz(%#x) frame_duration = %d us,"
@@ -1145,37 +1081,35 @@ int sensor_imx582_cis_set_frame_duration(struct v4l2_subdev *subdev, u32 frame_d
 			cis->id, __func__, pix_rate_freq_mhz, frame_duration,
 			line_length_pck, frame_length_lines);
 
-	I2C_MUTEX_LOCK(cis->i2c_lock);
-
-	if (lte_mode->sen_strm_off_on_enable == false && cis_data->frame_length_lines_shifter > 0) {
-		cis_data->frame_length_lines_shifter = 0;
-		ret = is_sensor_write8(client, SENSOR_IMX582_CIT_LSHIFT_ADDR, 0);
-		if (ret < 0) {
-			goto p_err_unlock;
-		}
+	hold = sensor_imx582_cis_group_param_hold(subdev, 0x01);
+	if (hold < 0) {
+		ret = hold;
+		goto p_err;
 	}
 
+	I2C_MUTEX_LOCK(cis->i2c_lock);
 	ret = is_sensor_write16(client, SENSOR_IMX582_FRAME_LENGTH_LINE_ADDR, frame_length_lines);
 	if (ret < 0) {
-		goto p_err_unlock;
+		goto p_i2c_err;
 	}
 
 	cis_data->cur_frame_us_time = frame_duration;
 	cis_data->frame_length_lines = frame_length_lines;
-	if (lte_mode->sen_strm_off_on_enable) {
-		cis_data->max_coarse_integration_time =
-			SENSOR_IMX582_MAX_COARSE_INTEG_WITH_FRM_LENGTH_CTRL - cis_data->max_margin_coarse_integration_time;
-	} else {
-		cis_data->max_coarse_integration_time = cis_data->frame_length_lines - cis_data->max_margin_coarse_integration_time;
-	}
+	cis_data->max_coarse_integration_time = cis_data->frame_length_lines - cis_data->max_margin_coarse_integration_time;
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
 		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
-p_err_unlock:
+p_i2c_err:
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
 p_err:
+	if (hold > 0) {
+		hold = sensor_imx582_cis_group_param_hold(subdev, 0x00);
+		if (hold < 0)
+			ret = hold;
+	}
+
 	return ret;
 }
 
@@ -1229,30 +1163,23 @@ int sensor_imx582_cis_set_frame_rate(struct v4l2_subdev *subdev, u32 min_fps)
 		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_err:
+
 	return ret;
 }
 
 int sensor_imx582_cis_set_exposure_time(struct v4l2_subdev *subdev, struct ae_param *target_exposure)
 {
 	int ret = 0;
+	int hold = 0;
 	struct is_cis *cis;
 	struct i2c_client *client;
 	cis_shared_data *cis_data;
-	struct is_long_term_expo_mode *lte_mode;
 
 	u32 pix_rate_freq_mhz = 0;
 	u16 coarse_int = 0;
 	u32 line_length_pck = 0;
 	u32 min_fine_int = 0;
 	ktime_t st = ktime_get();
-
-	u32 target_exp = 0;
-	u32 target_frame_duration = 0;
-	u16 frame_length_lines = 0;
-	u64 max_fll_frame_time;
-
-	unsigned char cit_lshift_val = 0;
-	int cit_lshift_count = 0;
 
 	FIMC_BUG(!subdev);
 	FIMC_BUG(!target_exposure);
@@ -1277,56 +1204,15 @@ int sensor_imx582_cis_set_exposure_time(struct v4l2_subdev *subdev, struct ae_pa
 	}
 
 	cis_data = cis->cis_data;
-	lte_mode = &cis->long_term_mode;
 
 	dbg_sensor(1, "[MOD:D:%d] %s, vsync_cnt(%d), target long(%d), short(%d)\n", cis->id, __func__,
 			cis_data->sen_vsync_count, target_exposure->long_val, target_exposure->short_val);
 
-	target_exp = target_exposure->val;
 	pix_rate_freq_mhz = cis_data->pclk / (1000 * 1000);
 	line_length_pck = cis_data->line_length_pck;
 	min_fine_int = cis_data->min_fine_integration_time;
 
-	max_fll_frame_time = (65535 * (u64)line_length_pck) / (u64)pix_rate_freq_mhz;
-
-	/*
-	 * For Long Exposure Mode without stream on_off. (ex. Night Hyper Laps: min exp. is 1.5sec)
-	 * If frame duration over than 1sec, then sequence is same as below
-	 * 1. set CIT_LSHFIT
-	 * 2. set COARSE_INTEGRATION_TIME
-	 * 3. set FRM_LENGTH_LINES
-	 */
-	if ((cis_data->is_data.scene_mode == AA_SCENE_MODE_SUPER_NIGHT || cis_data->is_data.scene_mode == AA_SCENE_MODE_HYPERLAPSE)
-		&& lte_mode->sen_strm_off_on_enable == false && cis_data ->cur_frame_us_time > max_fll_frame_time) {
-		target_frame_duration = cis_data->cur_frame_us_time;
-		dbg_sensor(1, "[MOD:D:%d] %s, input frame duration(%d) for CIT SHIFT \n",
-			cis->id, __func__, target_frame_duration);
-
-		if (target_frame_duration > 100000) {
-			cit_lshift_val = (unsigned char)(target_frame_duration / 100000);
-			while(cit_lshift_val > 1) {
-				cit_lshift_val /= 2;
-				target_frame_duration /= 2;
-				target_exp /= 2;
-				cit_lshift_count ++;
-			}
-
-			if (cit_lshift_count > SENSOR_IMX582_MAX_CIT_LSHIFT_VALUE)
-				cit_lshift_count = SENSOR_IMX582_MAX_CIT_LSHIFT_VALUE;
-		}
-
-		frame_length_lines = (u16)((pix_rate_freq_mhz * target_frame_duration) / (line_length_pck));
-
-		cis_data->frame_length_lines = frame_length_lines;
-		cis_data->frame_length_lines_shifter = cit_lshift_count;
-		cis_data->max_coarse_integration_time =
-			frame_length_lines - cis_data->max_margin_coarse_integration_time;
-
-		dbg_sensor(1, "[MOD:D:%d] %s, target_frame_duration(%d), frame_length_line(%d), cit_lshift_count(%d)\n",
-			cis->id, __func__, target_frame_duration, frame_length_lines, cit_lshift_count);
-	}
-
-	coarse_int = ((target_exp * pix_rate_freq_mhz) - min_fine_int) / line_length_pck;
+	coarse_int = ((target_exposure->val * pix_rate_freq_mhz) - min_fine_int) / line_length_pck;
 
 	if (coarse_int%coarse_integ_step_value)
 		coarse_int -= 1;
@@ -1353,38 +1239,36 @@ int sensor_imx582_cis_set_exposure_time(struct v4l2_subdev *subdev, struct ae_pa
 	cis_data->cur_long_exposure_coarse = coarse_int;
 	cis_data->cur_short_exposure_coarse = coarse_int;
 
-	I2C_MUTEX_LOCK(cis->i2c_lock);
-	if (lte_mode->sen_strm_off_on_enable == false && cis_data->min_frame_us_time > max_fll_frame_time) {
-		if (cit_lshift_count > 0) {
-			ret = is_sensor_write8(client, SENSOR_IMX582_CIT_LSHIFT_ADDR, cit_lshift_count);
-			if (ret < 0)
-				goto p_err_unlock;
-		}
+	hold = sensor_imx582_cis_group_param_hold(subdev, 0x01);
+	if (hold < 0) {
+		ret = hold;
+		goto p_err;
 	}
 
+	I2C_MUTEX_LOCK(cis->i2c_lock);
 	ret = is_sensor_write16(client, SENSOR_IMX582_COARSE_INTEG_TIME_ADDR, coarse_int);
 		if (ret < 0)
-			goto p_err_unlock;
-
-	if (lte_mode->sen_strm_off_on_enable == false && cis_data->min_frame_us_time > max_fll_frame_time) {
-		ret = is_sensor_write16(client, SENSOR_IMX582_FRAME_LENGTH_LINE_ADDR, frame_length_lines);
-		if (ret < 0)
-			goto p_err_unlock;
-	}
+			goto p_i2c_err;
 
 	dbg_sensor(1, "[MOD:D:%d] %s, vsync_cnt(%d): pix_rate_freq_mhz (%d),"
 		KERN_CONT "line_length_pck(%d), frame_length_lines(%#x)\n", cis->id, __func__,
 		cis_data->sen_vsync_count, pix_rate_freq_mhz, line_length_pck, cis_data->frame_length_lines);
-	dbg_sensor(1, "[MOD:D:%d] %s, pixelrate(%zu), llp(%d), fll(%d), min_fine_int(%d) cit(%d)\n", cis->id, __func__,
-		pix_rate_freq_mhz, line_length_pck, cis_data->frame_length_lines, min_fine_int, coarse_int);
+	dbg_sensor(1, "[MOD:D:%d] %s, vsync_cnt(%d): coarse_integration_time (%#x)\n",
+		cis->id, __func__, cis_data->sen_vsync_count, coarse_int);
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
 		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
-p_err_unlock:
+p_i2c_err:
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
 p_err:
+	if (hold > 0) {
+		hold = sensor_imx582_cis_group_param_hold_func(subdev, 0x00);
+		if (hold < 0)
+			ret = hold;
+	}
+
 	return ret;
 }
 
@@ -1521,6 +1405,7 @@ int sensor_imx582_cis_adjust_analog_gain(struct v4l2_subdev *subdev, u32 input_a
 int sensor_imx582_cis_set_analog_gain(struct v4l2_subdev *subdev, struct ae_param *again)
 {
 	int ret = 0;
+	int hold = 0;
 	struct is_cis *cis;
 	struct i2c_client *client;
 
@@ -1554,6 +1439,12 @@ int sensor_imx582_cis_set_analog_gain(struct v4l2_subdev *subdev, struct ae_para
 	dbg_sensor(1, "[MOD:D:%d] %s(vsync cnt = %d), input_again = %d us, analog_gain(%#x)\n",
 		cis->id, __func__, cis->cis_data->sen_vsync_count, again->val, analog_gain);
 
+	hold = sensor_imx582_cis_group_param_hold(subdev, 0x01);
+	if (hold < 0) {
+		ret = hold;
+		goto p_err;
+	}
+
 	// the address of analog_gain is [9:0] from 0x0204 to 0x0205
 	analog_gain &= 0x03FF;
 
@@ -1561,21 +1452,28 @@ int sensor_imx582_cis_set_analog_gain(struct v4l2_subdev *subdev, struct ae_para
 	I2C_MUTEX_LOCK(cis->i2c_lock);
 	ret = is_sensor_write16(client, SENSOR_IMX582_ANALOG_GAIN_ADDR, analog_gain);
 	if (ret < 0)
-		goto p_err_unlock;
+		goto p_i2c_err;
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
 		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
-p_err_unlock:
+p_i2c_err:
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
 p_err:
+	if (hold > 0) {
+		hold = sensor_imx582_cis_group_param_hold_func(subdev, 0x00);
+		if (hold < 0)
+			ret = hold;
+	}
+
 	return ret;
 }
 
 int sensor_imx582_cis_get_analog_gain(struct v4l2_subdev *subdev, u32 *again)
 {
 	int ret = 0;
+	int hold = 0;
 	struct is_cis *cis;
 	struct i2c_client *client;
 
@@ -1596,10 +1494,16 @@ int sensor_imx582_cis_get_analog_gain(struct v4l2_subdev *subdev, u32 *again)
 		goto p_err;
 	}
 
+	hold = sensor_imx582_cis_group_param_hold(subdev, 0x01);
+	if (hold < 0) {
+		ret = hold;
+		goto p_err;
+	}
+
 	I2C_MUTEX_LOCK(cis->i2c_lock);
 	ret = is_sensor_read16(client, SENSOR_IMX582_ANALOG_GAIN_ADDR, &analog_gain);
 	if (ret < 0)
-		goto p_err_unlock;
+		goto p_i2c_err;
 
 	analog_gain &= 0x03FF;
 	*again = sensor_imx582_cis_calc_again_permile(analog_gain);
@@ -1610,10 +1514,16 @@ int sensor_imx582_cis_get_analog_gain(struct v4l2_subdev *subdev, u32 *again)
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
 		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
-p_err_unlock:
+p_i2c_err:
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
 p_err:
+	if (hold > 0) {
+		hold = sensor_imx582_cis_group_param_hold_func(subdev, 0x00);
+		if (hold < 0)
+			ret = hold;
+	}
+
 	return ret;
 }
 
@@ -1685,6 +1595,7 @@ int sensor_imx582_cis_get_max_analog_gain(struct v4l2_subdev *subdev, u32 *max_a
 int sensor_imx582_cis_set_digital_gain(struct v4l2_subdev *subdev, struct ae_param *dgain)
 {
 	int ret = 0;
+	int hold = 0;
 	struct is_cis *cis;
 	struct i2c_client *client;
 	cis_shared_data *cis_data;
@@ -1722,28 +1633,41 @@ int sensor_imx582_cis_set_digital_gain(struct v4l2_subdev *subdev, struct ae_par
 	dbg_sensor(1, "[MOD:D:%d] %s(vsync cnt = %d), input_dgain = %d, dgain_code(%#x)\n",
 			cis->id, __func__, cis->cis_data->sen_vsync_count, dgain->val, dgain_code);
 
+	hold = sensor_imx582_cis_group_param_hold(subdev, 0x01);
+	if (hold < 0) {
+		ret = hold;
+		goto p_err;
+	}
+
 	dgains[0] = (u8)((dgain_code & 0x0F00) >> 8);
 	dgains[1] = (u8)(dgain_code & 0xFF);
 
 	I2C_MUTEX_LOCK(cis->i2c_lock);
 	ret = is_sensor_write8_array(client, SENSOR_IMX582_DIG_GAIN_ADDR, dgains, 2);
 	if (ret < 0) {
-		goto p_err_unlock;
+		goto p_i2c_err;
 	}
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
 		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
-p_err_unlock:
+p_i2c_err:
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
 p_err:
+	if (hold > 0) {
+		hold = sensor_imx582_cis_group_param_hold_func(subdev, 0x00);
+		if (hold < 0)
+			ret = hold;
+	}
+
 	return ret;
 }
 
 int sensor_imx582_cis_get_digital_gain(struct v4l2_subdev *subdev, u32 *dgain)
 {
 	int ret = 0;
+	int hold = 0;
 	struct is_cis *cis;
 	struct i2c_client *client;
 
@@ -1764,10 +1688,16 @@ int sensor_imx582_cis_get_digital_gain(struct v4l2_subdev *subdev, u32 *dgain)
 		goto p_err;
 	}
 
+	hold = sensor_imx582_cis_group_param_hold(subdev, 0x01);
+	if (hold < 0) {
+		ret = hold;
+		goto p_err;
+	}
+
 	I2C_MUTEX_LOCK(cis->i2c_lock);
 	ret = is_sensor_read16(client, SENSOR_IMX582_DIG_GAIN_ADDR, &digital_gain);
 	if (ret < 0)
-		goto p_err_unlock;
+		goto p_i2c_err;
 
 	*dgain = sensor_cis_calc_dgain_permile(digital_gain);
 
@@ -1777,10 +1707,16 @@ int sensor_imx582_cis_get_digital_gain(struct v4l2_subdev *subdev, u32 *dgain)
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
 		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
-p_err_unlock:
+p_i2c_err:
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
 p_err:
+	if (hold > 0) {
+		hold = sensor_imx582_cis_group_param_hold_func(subdev, 0x00);
+		if (hold < 0)
+			ret = hold;
+	}
+
 	return ret;
 }
 
@@ -1848,57 +1784,10 @@ int sensor_imx582_cis_get_max_digital_gain(struct v4l2_subdev *subdev, u32 *max_
 	return ret;
 }
 
-int sensor_imx582_cis_long_term_exposure(struct v4l2_subdev *subdev)
-{
-	int ret = 0;
-	struct is_cis *cis;
-	struct is_long_term_expo_mode *lte_mode;
-	unsigned char cit_lshift_val = 0;
-	int cit_lshift_count = 0;
-	u32 target_exp = 0;
-
-	FIMC_BUG(!subdev);
-
-	cis = (struct is_cis *)v4l2_get_subdevdata(subdev);
-	lte_mode = &cis->long_term_mode;
-
-	I2C_MUTEX_LOCK(cis->i2c_lock);
-	/* LTE mode or normal mode set */
-	if (lte_mode->sen_strm_off_on_enable) {
-		target_exp = lte_mode->expo[0];
-		if (target_exp >= 125000) {
-			cit_lshift_val = (unsigned char)(target_exp / 125000);
-			while (cit_lshift_val > 1) {
-				cit_lshift_val /= 2;
-				target_exp /= 2;
-				cit_lshift_count++;
-			}
-
-			lte_mode->expo[0] = target_exp;
-
-			if (cit_lshift_count > SENSOR_IMX582_MAX_CIT_LSHIFT_VALUE)
-				cit_lshift_count = SENSOR_IMX582_MAX_CIT_LSHIFT_VALUE;
-
-			ret = is_sensor_write8(cis->client, SENSOR_IMX582_CIT_LSHIFT_ADDR, cit_lshift_count);
-		}
-	} else {
-		cit_lshift_count = 0;
-		ret = is_sensor_write8(cis->client, SENSOR_IMX582_CIT_LSHIFT_ADDR, cit_lshift_count);
-	}
-
-	I2C_MUTEX_UNLOCK(cis->i2c_lock);
-
-	info("[%s] sen_strm_enable(%d), cit_lshift_count (%d), target_exp(%d)", __func__,
-		lte_mode->sen_strm_off_on_enable, cit_lshift_count, lte_mode->expo[0]);
-
-	if (ret < 0)
-		pr_err("ERR[%s]: LTE register setting fail\n", __func__);
-	return ret;
-}
-
 int sensor_imx582_cis_set_wb_gain(struct v4l2_subdev *subdev, struct wb_gains wb_gains)
 {
 	int ret = 0;
+	int hold = 0;
 	int mode = 0;
 	struct is_cis *cis;
 	struct i2c_client *client;
@@ -1938,18 +1827,29 @@ int sensor_imx582_cis_set_wb_gain(struct v4l2_subdev *subdev, struct wb_gains wb
 	dbg_sensor(1, "[SEN:%d]%s, abs_gain_gr(0x%4X), abs_gain_r(0x%4X), abs_gain_b(0x%4X), abs_gain_gb(0x%4X)\n",
 		cis->id, __func__, abs_gains[0], abs_gains[1], abs_gains[2], abs_gains[3]);
 
+	hold = sensor_imx582_cis_group_param_hold(subdev, 0x01);
+	if (hold < 0) {
+		ret = hold;
+		goto p_err;
+	}
+
 	I2C_MUTEX_LOCK(cis->i2c_lock);
 	ret = is_sensor_write16_array(client, SENSOR_IMX582_ABS_GAIN_GR_SET_ADDR, abs_gains, 4);
 	if (ret < 0)
-		goto p_err_unlock;
+		goto p_i2c_err;
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
 		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
-p_err_unlock:
+p_i2c_err:
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
 p_err:
+	if (hold > 0) {
+		hold = sensor_imx582_cis_group_param_hold(subdev, 0x00);
+		if (hold < 0)
+			ret = hold;
+	}
 	return ret;
 }
 
@@ -1985,9 +1885,7 @@ void sensor_imx582_cis_data_calc(struct v4l2_subdev *subdev, u32 mode)
 static struct is_cis_ops cis_ops_imx582 = {
 	.cis_init = sensor_imx582_cis_init,
 	.cis_log_status = sensor_imx582_cis_log_status,
-#if USE_GROUP_PARAM_HOLD
 	.cis_group_param_hold = sensor_imx582_cis_group_param_hold,
-#endif	
 	.cis_set_global_setting = sensor_imx582_cis_set_global_setting,
 	.cis_set_size = sensor_imx582_cis_set_size,
 	.cis_mode_change = sensor_imx582_cis_mode_change,
@@ -2011,7 +1909,6 @@ static struct is_cis_ops cis_ops_imx582 = {
 	.cis_get_min_digital_gain = sensor_imx582_cis_get_min_digital_gain,
 	.cis_get_max_digital_gain = sensor_imx582_cis_get_max_digital_gain,
 	.cis_compensate_gain_for_extremely_br = sensor_cis_compensate_gain_for_extremely_br,
-	.cis_set_long_term_exposure = sensor_imx582_cis_long_term_exposure,
 	.cis_set_wb_gains = sensor_imx582_cis_set_wb_gain,
 	.cis_data_calculation = sensor_imx582_cis_data_calc,
 };

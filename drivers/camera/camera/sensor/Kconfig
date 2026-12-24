@@ -5,4 +5,4 @@ config EXYNOS_DEVICE_CAMERA_MODULE
 	help
 	  Select camera module.
 
-source "drivers/media/platform/exynos/camera/sensor/module_framework/Kconfig"
+source "drivers/camera/camera/sensor/module_framework/Kconfig"

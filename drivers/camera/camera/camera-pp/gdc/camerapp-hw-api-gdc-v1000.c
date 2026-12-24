@@ -71,14 +71,13 @@ void camerapp_hw_gdc_start(void __iomem *base_addr)
 	/* oneshot */
 	camerapp_sfr_set_field(base_addr, &gdc_regs[GDC_R_CMDQ_ADD_TO_QUEUE_0],
 		&gdc_fields[GDC_F_CMDQ_ADD_TO_QUEUE_0], 0x1);
+
+	camerapp_sfr_set_field(base_addr, &gdc_regs[GDC_R_IP_PROCESSING],
+		&gdc_fields[GDC_F_IP_PROCESSING], 0);
 }
 
 void camerapp_hw_gdc_stop(void __iomem *base_addr)
 {
-	camerapp_sfr_set_field(base_addr, &gdc_regs[GDC_R_CMDQ_ENABLE],
-		&gdc_fields[GDC_F_CMDQ_ENABLE], 0);
-	camerapp_sfr_set_field(base_addr, &gdc_regs[GDC_R_IP_PROCESSING],
-		&gdc_fields[GDC_F_IP_PROCESSING], 0);
 }
 
 u32 camerapp_hw_gdc_sw_reset(void __iomem *base_addr)
@@ -1046,14 +1045,6 @@ u32 camerapp_hw_get_sbwc_constraint(struct gdc_frame *frame, u32 type)
 	(frame->gdc_fmt->pixelformat != V4L2_PIX_FMT_NV12M_SBWCL_10B)) {
 		gdc_info("Can't encode the format, check if it is supported format for SBWC. (%d)\n",
 			frame->gdc_fmt->pixelformat);
-		return -EINVAL;
-	}
-	/* Size align */
-	if (!IS_ALIGNED(frame->width, CAMERAPP_COMP_BLOCK_WIDTH) ||
-	    !IS_ALIGNED(frame->height, CAMERAPP_COMP_BLOCK_HEIGHT)) {
-		gdc_info("%dx%d of target image is not aligned by %d*%d\n",
-			frame->width, frame->height,
-			CAMERAPP_COMP_BLOCK_WIDTH, CAMERAPP_COMP_BLOCK_HEIGHT);
 		return -EINVAL;
 	}
 

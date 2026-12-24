@@ -74,13 +74,13 @@
 #endif /* CONFIG_KASAN */
 #endif /* (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)) */
 
-#define __LIB_START		(0xffffffd1020c0000 - (SZ_512K + SZ_256K) - CDH_SIZE) //0xffffffd1020c0000 //(VMALLOC_START + VMALLOC_OFS + 0xF2000000 - CDH_SIZE)
+#define __LIB_START		(VMALLOC_START + VMALLOC_OFS + 0xF2000000 - CDH_SIZE)
 #define LIB_START		__LIB_START
 
 #define VRA_LIB_ADDR		(LIB_START + CDH_SIZE)
 #define VRA_LIB_SIZE		(SZ_512K + SZ_256K)
 
-#define DDK_LIB_ADDR		0xffffffd1020c0000 //(LIB_START + VRA_LIB_SIZE + CDH_SIZE)
+#define DDK_LIB_ADDR		(LIB_START + VRA_LIB_SIZE + CDH_SIZE)
 #define DDK_LIB_SIZE		((SZ_2M + SZ_1M + SZ_256K) + SZ_1M + RCHECKER_SIZE)
 
 #define RTA_LIB_ADDR		(LIB_START + VRA_LIB_SIZE + DDK_LIB_SIZE + CDH_SIZE)
@@ -103,6 +103,7 @@
 #define HEAP_SIZE		(IS_HEAP_SIZE)
 
 /* reserved memory for FIMC-IS */
+#define SETFILE_SIZE		(IS_SETFILE_SIZE)
 #define CALDATA_SIZE		(0x00010000)
 #define LED_CAL_SIZE		(0x00000400)
 #define TOTAL_CAL_DATA_SIZE	(CALDATA_SIZE + LED_CAL_SIZE)
@@ -150,7 +151,7 @@
 #define IS_REAR_CAL			"rear_cal_data.bin"
 #define IS_FRONT_CAL			"front_cal_data.bin"
 #define IS_CAL_SDCARD			"/data/cal_data.bin"
-#define IS_CAL_RETRY_CNT			(2)
+#define IS_CAL_RETRY_CNT			(10)
 #define IS_FW_RETRY_CNT			(2)
 #define IS_CAL_VER_SIZE			(12)
 

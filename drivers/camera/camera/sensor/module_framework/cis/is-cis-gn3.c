@@ -19,7 +19,7 @@
 #include <linux/clk.h>
 #include <linux/regulator/consumer.h>
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 #include <linux/module.h>
 #include <linux/moduleparam.h>
 #include <linux/platform_device.h>
@@ -44,6 +44,10 @@
 #include "is-helper-i2c.h"
 #include "is-sec-define.h"
 
+#ifdef USE_SENSOR_TEST_SETTING
+#include "is-vender-test-sensor.h"
+#endif
+
 #define SENSOR_NAME "S5KGN3"
 /* #define DEBUG_GN3_PLL */
 /* #define DEBUG_CAL_WRITE */
@@ -65,6 +69,7 @@ static const u32 *sensor_gn3_retention_size;
 static u32 sensor_gn3_max_retention_num;
 static const u32 **sensor_gn3_load_sram;
 static const u32 *sensor_gn3_load_sram_size;
+static u32 sensor_gn3_max_load_sram_num;
 static int sensor_gn3_seamless_delay_count;
 #endif
 
@@ -83,6 +88,11 @@ static bool sensor_gn3_eeprom_cal_available;
 static bool sensor_gn3_first_entrance;
 static bool sensor_gn3_load_retention;
 static bool sensor_gn3_need_stream_on_retention;
+static bool sensor_gn3_seamless_delay_flag;
+
+static s32 sensor_gn3_crop_shift_offset_x;
+static s32 sensor_gn3_crop_shift_offset_y;
+static bool sensor_gn3_crop_shift_enabled;
 
 #if IS_ENABLED(USE_SELECT_GN3_DUAL_SYNC_PIN)
 static bool sensor_gn3_select_gpio1;
@@ -104,104 +114,45 @@ void sensor_gn3_cis_set_mode_group(u32 mode)
 	sensor_gn3_mode_groups[SENSOR_GN3_MODE_IDCG] = MODE_GROUP_NONE;
 	sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN2] = MODE_GROUP_NONE;
 	sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN4] = MODE_GROUP_NONE;
-	sensor_gn3_mode_groups[SENSOR_GN3_MODE_ABS] = MODE_GROUP_NONE;
+	sensor_gn3_mode_groups[SENSOR_GN3_MODE_RMS_CROP] = MODE_GROUP_NONE;
 
 	switch (mode) {
-	case SENSOR_GN3_4080X3060_30FPS_CROP_R10 :
 	case SENSOR_GN3_4080X3060_60FPS_R10 :
-	case SENSOR_GN3_4080X3060_60FPS_LN2_R10 :
-	case SENSOR_GN3_4080X3060_60FPS_LN4_R10 :
 		sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN2] = SENSOR_GN3_4080X3060_60FPS_LN2_R10;
+		sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN4] = SENSOR_GN3_4080X3060_60FPS_LN4_R10;
+		sensor_gn3_mode_groups[SENSOR_GN3_MODE_RMS_CROP] = MODE_GROUP_RMS;
+		sensor_gn3_rms_zoom_mode[SENSOR_GN3_RMS_ZOOM_MODE_X_17] = SENSOR_GN3_4080X3060_30FPS_CROP_R10_BDS;
+		sensor_gn3_rms_zoom_mode[SENSOR_GN3_RMS_ZOOM_MODE_X_20] = SENSOR_GN3_4080X3060_30FPS_CROP_R10;
 		break;
-	case SENSOR_GN3_4080X3060_60FPS_LN2_R12 :
-	case SENSOR_GN3_4080X3060_60FPS_LN4_R12 :
+
 	case SENSOR_GN3_4080X3060_60FPS_R12 :
-	case SENSOR_GN3_4080X3060_30FPS_CROP_R12 :
-	case SENSOR_GN3_4080X3060_60FPS_IDCG_R12 :
 		sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN2] = SENSOR_GN3_4080X3060_60FPS_LN2_R12;
+		sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN4] = SENSOR_GN3_4080X3060_60FPS_LN4_R12;
+		sensor_gn3_mode_groups[SENSOR_GN3_MODE_IDCG] = SENSOR_GN3_4080X3060_60FPS_IDCG_R12;
+		sensor_gn3_mode_groups[SENSOR_GN3_MODE_RMS_CROP] = MODE_GROUP_RMS;
+		sensor_gn3_rms_zoom_mode[SENSOR_GN3_RMS_ZOOM_MODE_X_17] = SENSOR_GN3_4080X3060_30FPS_CROP_R12_BDS;
+		sensor_gn3_rms_zoom_mode[SENSOR_GN3_RMS_ZOOM_MODE_X_20] = SENSOR_GN3_4080X3060_30FPS_CROP_R12;
 		break;
 	case SENSOR_GN3_4080X2720_60FPS_R10 :
-	case SENSOR_GN3_4080X2720_60FPS_LN2_R10 :
 		sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN2] = SENSOR_GN3_4080X2720_60FPS_LN2_R10;
 		break;
-	case SENSOR_GN3_4080X2720_60FPS_LN2_R12 :
+
 	case SENSOR_GN3_4080X2720_60FPS_R12 :
-	case SENSOR_GN3_4080X2720_60FPS_IDCG_R12 :
 		sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN2] = SENSOR_GN3_4080X2720_60FPS_LN2_R12;
-		break;
-	case SENSOR_GN3_4080X2296_60FPS_LN2_R10 :
-	case SENSOR_GN3_4080X2296_60FPS_LN4_R10 :
-	case SENSOR_GN3_4080X2296_60FPS_R10 :
-		sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN2] = SENSOR_GN3_4080X2296_60FPS_LN2_R10;
-		break;
-	case SENSOR_GN3_4080X2296_60FPS_IDCG_R12 :
-	case SENSOR_GN3_4080X2296_60FPS_LN4_R12 :
-	case SENSOR_GN3_4080X2296_60FPS_LN2_R12 :
-	case SENSOR_GN3_4080X2296_60FPS_R12 :
-		sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN2] = SENSOR_GN3_4080X2296_60FPS_LN2_R12;
-		break;
-	default:
-		sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN2] = MODE_GROUP_NONE;
-	}
-
-	switch (mode) {
-	case SENSOR_GN3_4080X3060_30FPS_CROP_R10 :
-	case SENSOR_GN3_4080X3060_60FPS_R10 :
-	case SENSOR_GN3_4080X3060_60FPS_LN2_R10 :
-	case SENSOR_GN3_4080X3060_60FPS_LN4_R10 :
-		sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN4] = SENSOR_GN3_4080X3060_60FPS_LN4_R10;
-		break;
-	case SENSOR_GN3_4080X3060_60FPS_LN2_R12 :
-	case SENSOR_GN3_4080X3060_60FPS_LN4_R12 :
-	case SENSOR_GN3_4080X3060_60FPS_R12 :
-	case SENSOR_GN3_4080X3060_30FPS_CROP_R12 :
-	case SENSOR_GN3_4080X3060_60FPS_IDCG_R12 :
-		sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN4] = SENSOR_GN3_4080X3060_60FPS_LN4_R12;
-		break;
-	case SENSOR_GN3_4080X2296_60FPS_LN2_R10 :
-	case SENSOR_GN3_4080X2296_60FPS_LN4_R10 :
-	case SENSOR_GN3_4080X2296_60FPS_R10 :
-		sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN4] = SENSOR_GN3_4080X2296_60FPS_LN4_R10;
-		break;
-	case SENSOR_GN3_4080X2296_60FPS_IDCG_R12 :
-	case SENSOR_GN3_4080X2296_60FPS_LN4_R12 :
-	case SENSOR_GN3_4080X2296_60FPS_LN2_R12 :
-	case SENSOR_GN3_4080X2296_60FPS_R12 :
-		sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN4] = SENSOR_GN3_4080X2296_60FPS_LN4_R12;
-		break;
-	default:
-		sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN4] = MODE_GROUP_NONE;
-	}
-
-	switch (mode) {
-	case SENSOR_GN3_4080X3060_60FPS_LN2_R12 :
-	case SENSOR_GN3_4080X3060_60FPS_LN4_R12 :
-	case SENSOR_GN3_4080X3060_60FPS_R12 :
-	case SENSOR_GN3_4080X3060_30FPS_CROP_R12 :
-	case SENSOR_GN3_4080X3060_60FPS_IDCG_R12 :
-		sensor_gn3_mode_groups[SENSOR_GN3_MODE_IDCG] = SENSOR_GN3_4080X3060_60FPS_IDCG_R12;
-		break;
-	case SENSOR_GN3_4080X2720_60FPS_LN2_R12 :
-	case SENSOR_GN3_4080X2720_60FPS_R12 :
-	case SENSOR_GN3_4080X2720_60FPS_IDCG_R12 :
 		sensor_gn3_mode_groups[SENSOR_GN3_MODE_IDCG] = SENSOR_GN3_4080X2720_60FPS_IDCG_R12;
 		break;
-	case SENSOR_GN3_4080X2296_60FPS_IDCG_R12 :
-	case SENSOR_GN3_4080X2296_60FPS_LN4_R12 :
-	case SENSOR_GN3_4080X2296_60FPS_LN2_R12 :
-	case SENSOR_GN3_4080X2296_60FPS_R12 :
-		sensor_gn3_mode_groups[SENSOR_GN3_MODE_IDCG] = SENSOR_GN3_4080X2296_60FPS_IDCG_R12;
-		break;
-	default:
-		sensor_gn3_mode_groups[SENSOR_GN3_MODE_IDCG] = MODE_GROUP_NONE;
-	}
 
-	switch (mode) {
-	case SENSOR_GN3_4080X3060_60FPS_R12:
-		sensor_gn3_mode_groups[SENSOR_GN3_MODE_ABS] = SENSOR_GN3_4080X3060_30FPS_CROP_R12;
+	case SENSOR_GN3_4080X2296_60FPS_R10 :
+		sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN2] = SENSOR_GN3_4080X2296_60FPS_LN2_R10;
+		sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN4] = SENSOR_GN3_4080X2296_60FPS_LN4_R10;
 		break;
-	case SENSOR_GN3_4080X3060_60FPS_R10:
-		sensor_gn3_mode_groups[SENSOR_GN3_MODE_ABS] = SENSOR_GN3_4080X3060_30FPS_CROP_R10;
+	case SENSOR_GN3_4080X2296_60FPS_R12 :
+		sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN2] = SENSOR_GN3_4080X2296_60FPS_LN2_R12;
+		sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN4] = SENSOR_GN3_4080X2296_60FPS_LN4_R12;
+		sensor_gn3_mode_groups[SENSOR_GN3_MODE_IDCG] = SENSOR_GN3_4080X2296_60FPS_IDCG_R12;
+		sensor_gn3_mode_groups[SENSOR_GN3_MODE_RMS_CROP] = MODE_GROUP_RMS;
+		sensor_gn3_rms_zoom_mode[SENSOR_GN3_RMS_ZOOM_MODE_X_17] = SENSOR_GN3_4080X2296_30FPS_CROP_R12_BDS;
+		sensor_gn3_rms_zoom_mode[SENSOR_GN3_RMS_ZOOM_MODE_X_20] = SENSOR_GN3_4080X2296_60FPS_CROP_R12;
 		break;
 	}
 
@@ -209,7 +160,7 @@ void sensor_gn3_cis_set_mode_group(u32 mode)
 															sensor_gn3_mode_groups[SENSOR_GN3_MODE_IDCG],
 															sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN2],
 															sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN4],
-															sensor_gn3_mode_groups[SENSOR_GN3_MODE_ABS]);
+															sensor_gn3_mode_groups[SENSOR_GN3_MODE_RMS_CROP]);
 }
 #endif
 
@@ -287,7 +238,7 @@ static void sensor_gn3_cis_data_calculation(const struct sensor_pll_info_compact
 	/* 1. get pclk value from pll info */
 	vt_pix_clk_hz = pll_info_compact->pclk;
 
-	dbg_sensor(1, "ext_clock(%d), mipi_datarate(%llu), pclk(%llu)\n",
+	dbg_sensor(1, "ext_clock(%d), mipi_datarate(%ld), pclk(%ld)\n",
 			pll_info_compact->ext_clk, pll_info_compact->mipi_datarate, pll_info_compact->pclk);
 
 	/* 2. the time of processing one frame calculation (us) */
@@ -296,6 +247,11 @@ static void sensor_gn3_cis_data_calculation(const struct sensor_pll_info_compact
 	cis_data->cur_frame_us_time = cis_data->min_frame_us_time;
 #ifdef CAMERA_REAR2
 	cis_data->min_sync_frame_us_time = cis_data->min_frame_us_time;
+	/* for hyperlapse night mode, increase the time of processing one frame calculation */
+	if (cis_data->is_data.scene_mode == AA_SCENE_MODE_HYPERLAPSE) {
+		cis_data->min_sync_frame_us_time = cis_data->request_min_frame_us_time;
+		dbg_sensor(1,"[%s] min_sync_frame_us_time(%d)\n", __func__, cis_data->min_sync_frame_us_time);
+	}
 #endif
 	/* 3. FPS calculation */
 	frame_rate = vt_pix_clk_hz / (frame_length_lines * pll_info_compact->line_length_pck);
@@ -326,7 +282,7 @@ static void sensor_gn3_cis_data_calculation(const struct sensor_pll_info_compact
 
 	dbg_sensor(1, "Fps: %d, max fps(%d)\n", frame_rate, cis_data->max_fps);
 	dbg_sensor(1, "min_frame_time(%d us)\n", cis_data->min_frame_us_time);
-	dbg_sensor(1, "Pixel rate(Kbps): %llu\n", cis_data->pclk / 1000);
+	dbg_sensor(1, "Pixel rate(Kbps): %d\n", cis_data->pclk / 1000);
 
 	/* Frame period calculation */
 	cis_data->frame_time = (cis_data->line_readOut_time * cis_data->cur_height / 1000);
@@ -387,7 +343,7 @@ static int sensor_gn3_wait_stream_off_status(cis_shared_data *cis_data)
 	}
 
 	if (timeout == STREAM_OFF_WAIT_TIME) {
-		pr_err("actual stream off wait timeout\n");
+		err("actual stream off wait timeout");
 		ret = -1;
 	}
 
@@ -436,7 +392,27 @@ int sensor_gn3_cis_select_setfile(struct v4l2_subdev *subdev)
 		}
 	}
 
-	info("[%s] dual sync pin - gpio%d", __func__, (sensor_gn3_select_gpio1 ? 1 : 2));
+	info("[%s] dual sync pin - gpio%d\n", __func__, (sensor_gn3_select_gpio1 ? 1 : 2));
+#endif
+
+#ifdef USE_SENSOR_TEST_SETTING
+	if (is_vener_ts_get_sensor_test_flag(SENSOR_NAME_S5KGN3)) {
+		is_vender_ts_get_setting_for_test(SENSOR_NAME_S5KGN3,
+			&sensor_gn3_global,
+			&sensor_gn3_global_size,
+			&sensor_gn3_setfiles,
+			&sensor_gn3_setfile_sizes,
+			&sensor_gn3_pllinfos);
+#if IS_ENABLED(USE_CAMERA_SENSOR_RETENTION)
+		is_vender_test_sensor_get_retention_setting_for_test(SENSOR_NAME_S5KGN3,
+			&sensor_gn3_global_retention,
+			&sensor_gn3_global_retention_size,
+			&sensor_gn3_retention,
+			&sensor_gn3_retention_size,
+			&sensor_gn3_load_sram,
+			&sensor_gn3_load_sram_size);
+#endif
+	}
 #endif
 
 	return ret;
@@ -452,7 +428,6 @@ int sensor_gn3_cis_init(struct v4l2_subdev *subdev)
 
 	setinfo.param = NULL;
 	setinfo.return_value = 0;
-	ktime_t st = ktime_get();
 
 	WARN_ON(!subdev);
 
@@ -476,6 +451,10 @@ int sensor_gn3_cis_init(struct v4l2_subdev *subdev)
 #endif
 
 	sensor_gn3_first_entrance = true;
+	sensor_gn3_seamless_delay_flag = false;
+	sensor_gn3_crop_shift_offset_x = 0;
+	sensor_gn3_crop_shift_offset_y = 0;
+	sensor_gn3_crop_shift_enabled = false;
 	cis->cis_data->sens_config_index_pre = SENSOR_GN3_MODE_MAX;
 
 	sensor_gn3_cis_select_setfile(subdev);
@@ -497,6 +476,7 @@ int sensor_gn3_cis_init(struct v4l2_subdev *subdev)
 	cis->mipi_clock_index_cur = CAM_MIPI_NOT_INITIALIZED;
 	cis->mipi_clock_index_new = CAM_MIPI_NOT_INITIALIZED;
 	cis->cis_data->cur_pattern_mode = SENSOR_TEST_PATTERN_MODE_OFF;
+	cis->cis_data->is_writing_sensor_mode = false;
 
 	sensor_gn3_load_retention = false;
 
@@ -508,7 +488,7 @@ int sensor_gn3_cis_init(struct v4l2_subdev *subdev)
 	sensor_gn3_mode_groups[SENSOR_GN3_MODE_IDCG] = MODE_GROUP_NONE;
 	sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN2] = MODE_GROUP_NONE;
 	sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN4] = MODE_GROUP_NONE;
-	sensor_gn3_mode_groups[SENSOR_GN3_MODE_ABS] = MODE_GROUP_NONE;
+	sensor_gn3_mode_groups[SENSOR_GN3_MODE_RMS_CROP] = MODE_GROUP_NONE;
 
 	sensor_gn3_cis_data_calculation(sensor_gn3_pllinfos[setfile_index], cis->cis_data);
 
@@ -533,9 +513,6 @@ int sensor_gn3_cis_init(struct v4l2_subdev *subdev)
 
 	/* CALL_CISOPS(cis, cis_log_status, subdev); */
 
-	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
-
 p_err:
 	return ret;
 }
@@ -546,12 +523,12 @@ int sensor_gn3_cis_deinit(struct v4l2_subdev *subdev)
 
 #if IS_ENABLED(USE_CAMERA_SENSOR_RETENTION)
 	if (sensor_gn3_load_retention == false) {
-		pr_info("%s: need to load retention\n", __func__);
+		info("%s: need to load retention\n", __func__);
 		sensor_gn3_cis_stream_on(subdev);
 		sensor_gn3_cis_wait_streamon(subdev);
 		sensor_gn3_cis_stream_off(subdev);
 		sensor_gn3_cis_wait_streamoff(subdev);
-		pr_info("%s: complete to load retention\n", __func__);
+		info("%s: complete to load retention\n", __func__);
 	}
 
 	/* retention mode CRC wait calculation */
@@ -596,6 +573,30 @@ static const struct is_cis_log log_gn3[] = {
 	{I2C_READ, 16, 0x4D88, 0, "0x4D88"},
 	{I2C_READ, 16, 0x309C, 0, "0x309C"},
 	{I2C_READ, 16, 0x309E, 0, "0x309E"},
+
+	{I2C_READ, 16, 0x4B90, 0, "0x4B90"},
+	{I2C_READ, 16, 0x4B92, 0, "0x4B92"},
+	{I2C_READ, 16, 0x4B94, 0, "0x4B94"},
+	{I2C_READ, 16, 0x4B96, 0, "0x4B96"},
+	{I2C_READ, 16, 0x4B98, 0, "0x4B98"},
+	{I2C_READ, 16, 0x4B9A, 0, "0x4B9A"},
+	{I2C_READ, 16, 0x4B9C, 0, "0x4B9C"},
+	{I2C_READ, 16, 0x4B9E, 0, "0x4B9E"},
+	{I2C_READ, 16, 0x4BA0, 0, "0x4BA0"},
+	{I2C_READ, 16, 0x4BA2, 0, "0x4BA2"},
+	{I2C_READ, 16, 0x4BA4, 0, "0x4BA4"},
+	{I2C_READ, 16, 0x4BA6, 0, "0x4BA6"},
+	{I2C_READ, 16, 0x4BA8, 0, "0x4BA8"},
+	{I2C_READ, 16, 0x4BAA, 0, "0x4BAA"},
+	{I2C_READ, 16, 0x4BAC, 0, "0x4BAC"},
+	{I2C_READ, 16, 0x4BAE, 0, "0x4BAE"},
+	{I2C_READ, 16, 0x4BB0, 0, "0x4BB0"},
+	{I2C_READ, 16, 0x4BB2, 0, "0x4BB2"},
+	{I2C_READ, 16, 0x4BB4, 0, "0x4BB4"},
+	{I2C_READ, 16, 0x4BB6, 0, "0x4BB6"},
+	{I2C_READ, 16, 0x4BB8, 0, "0x4BB8"},
+	{I2C_READ, 16, 0x4BBA, 0, "0x4BBA"},
+	{I2C_READ, 16, 0x4BBC, 0, "0x4BBC"},
 	/* restore 4000 page */
 	{I2C_WRITE, 16, 0xFCFC, 0x4000, "0x4000 page"},
 	{I2C_WRITE, 16, 0x6000, 0x0085, "page lock"},
@@ -835,20 +836,20 @@ int sensor_gn3_cis_write16_burst(struct i2c_client *client, u16 addr, u8 *val, u
 	u8 *wbuf;
 
 	if (val == NULL) {
-		pr_err("val array is null\n");
+		err("val array is null");
 		ret = -ENODEV;
 		goto p_err;
 	}
 
 	if (!client->adapter) {
-		pr_err("Could not find adapter!\n");
+		err("Could not find adapter!");
 		ret = -ENODEV;
 		goto p_err;
 	}
 
-	wbuf = kmalloc((2 + (num * 2)), GFP_KERNEL);
+	wbuf = pablo_malloc((2 + (num * 2)), GFP_KERNEL);
 	if (!wbuf) {
-		pr_err("failed to alloc buffer for burst i2c\n");
+		err("failed to alloc buffer for burst i2c");
 		ret = -ENODEV;
 		goto p_err;
 	}
@@ -875,15 +876,15 @@ int sensor_gn3_cis_write16_burst(struct i2c_client *client, u16 addr, u8 *val, u
 
 	ret = is_i2c_transfer(client->adapter, msg, 1);
 	if (ret < 0) {
-		pr_err("i2c transfer fail(%d)", ret);
+		err("i2c transfer fail(%d)", ret);
 		goto p_err_free;
 	}
 
-	kfree(wbuf);
+	pablo_free(wbuf);
 	return 0;
 
 p_err_free:
-	kfree(wbuf);
+	pablo_free(wbuf);
 p_err:
 	return ret;
 }
@@ -905,7 +906,7 @@ int sensor_gn3_cis_set_cal(struct v4l2_subdev *subdev)
 	u16 val = 0;
 	int len = 0;
 
-	info("[%s] E", __func__);
+	info("[%s] E\n", __func__);
 
 #if IS_ENABLED(USE_CAMERA_SENSOR_RETENTION)
 	if (sensor_gn3_eeprom_cal_available)
@@ -934,9 +935,9 @@ int sensor_gn3_cis_set_cal(struct v4l2_subdev *subdev)
 			cal_buf[start_addr + 12] == 0xFF && cal_buf[start_addr + 13] == 0xFF &&
 			cal_buf[start_addr + 14] == 0xFF && cal_buf[start_addr + 15] == 0xFF &&
 			cal_buf[start_addr + 16] == 0xFF && cal_buf[start_addr + 17] == 0xFF) {
-			info("empty Cal - cal offset[0x%04X] = val[0x%02X], cal offset[0x%04X] = val[0x%02X]",
+			info("empty Cal - cal offset[0x%04X] = val[0x%02X], cal offset[0x%04X] = val[0x%02X]\n",
 				start_addr + 2, cal_buf[start_addr + 2], start_addr + 17, cal_buf[start_addr + 17]);
-			info("[%s] empty Cal", __func__);
+			info("[%s] empty Cal\n", __func__);
 			return 0;
 		}
 
@@ -952,9 +953,9 @@ int sensor_gn3_cis_set_cal(struct v4l2_subdev *subdev)
 					cal_buf[end_addr - 10] == 0xFF && cal_buf[end_addr - 11] == 0xFF &&
 					cal_buf[end_addr - 12] == 0xFF && cal_buf[end_addr - 13] == 0xFF &&
 					cal_buf[end_addr - 14] == 0xFF && cal_buf[end_addr - 15] == 0xFF) {
-					info("empty Cal - cal offset[0x%04X] = val[0x%02X], cal offset[0x%04X] = val[0x%02X]",
+					info("empty Cal - cal offset[0x%04X] = val[0x%02X], cal offset[0x%04X] = val[0x%02X]\n",
 						end_addr, cal_buf[end_addr], end_addr - 15, cal_buf[end_addr - 15]);
-					info("[%s] empty Cal", __func__);
+					info("[%s] empty Cal\n", __func__);
 					return 0;
 				}
 			}
@@ -1013,7 +1014,7 @@ int sensor_gn3_cis_set_cal(struct v4l2_subdev *subdev)
 					goto p_err;
 				}
 #ifdef DEBUG_CAL_WRITE
-				info("cal offset[0x%04X] , val[0x%04X]", i, val);
+				info("cal offset[0x%04X] , val[0x%04X]\n", i, val);
 #endif
 			}
 		}
@@ -1026,7 +1027,7 @@ int sensor_gn3_cis_set_cal(struct v4l2_subdev *subdev)
 
 	sensor_gn3_eeprom_cal_available = true;
 
-	info("[%s] X", __func__);
+	info("[%s] X\n", __func__);
 
 p_err:
 	return ret;
@@ -1057,8 +1058,8 @@ int sensor_gn3_cis_check_aeb(struct v4l2_subdev *subdev)
 	if (cis->cis_data->stream_on == false
 		|| is_sensor_g_ex_mode(device) != EX_AEB
 		|| sensor_gn3_spec_mode_attr[mode].aeb_support == false) {
-		if (cis->cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2STHDR) {
-			info("%s : current AEB status is enabled. need AEB disable", __func__);
+		if (cis->cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2AEB_2VC) {
+			info("%s : current AEB status is enabled. need AEB disable\n", __func__);
 			cis->cis_data->pre_hdr_mode = SENSOR_HDR_MODE_SINGLE;
 			cis->cis_data->cur_hdr_mode = SENSOR_HDR_MODE_SINGLE;
 			/* AEB disable */
@@ -1071,7 +1072,7 @@ int sensor_gn3_cis_check_aeb(struct v4l2_subdev *subdev)
 	}
 
 	if (cis->cis_data->cur_hdr_mode == cis->cis_data->pre_hdr_mode) {
-		if (cis->cis_data->cur_hdr_mode != SENSOR_HDR_MODE_2STHDR) {
+		if (cis->cis_data->cur_hdr_mode != SENSOR_HDR_MODE_2AEB_2VC) {
 			ret = -2; //continue; OFF->OFF
 		} else {
 			ret = 0; //return; ON->ON
@@ -1079,8 +1080,8 @@ int sensor_gn3_cis_check_aeb(struct v4l2_subdev *subdev)
 		goto EXIT;
 	}
 
-	if (cis->cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2STHDR) {
-		pr_info("%s : enable 2STHDR\n", __func__);
+	if (cis->cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2AEB_2VC) {
+		info("%s : enable 2AEB 2VC\n", __func__);
 		sensor_gn3_seamless_delay_count = 3;
 		//bracketing_lut_control:0x02 + bracketing_lut_mode:0x03
 		ret |= is_sensor_write16(cis->client, 0x0E00, 0x0203);
@@ -1105,13 +1106,15 @@ int sensor_gn3_cis_check_aeb(struct v4l2_subdev *subdev)
 		ret |= is_sensor_write16(cis->client, 0x0E28, 0x0300); // Y VC:0x03
 		ret |= is_sensor_write16(cis->client, 0x0E2A, 0x2B00); // Y DT:0x2B
 	} else {
-		pr_info("%s : disable AEB\n", __func__);
+		info("%s : disable AEB\n", __func__);
 		sensor_gn3_seamless_delay_count = 0;
 		ret = is_sensor_write16(cis->client, 0xFCFC, 0x4000);
 		ret = is_sensor_write8(cis->client, 0x0E00, 0x00);
 	}
 
 	cis->cis_data->pre_hdr_mode = cis->cis_data->cur_hdr_mode;
+
+	info("%s : done\n", __func__);
 
 EXIT:
 	return ret;
@@ -1196,19 +1199,24 @@ int sensor_gn3_cis_check_cropped_remosaic(cis_shared_data *cis_data,
 	int ret = 0;
 	u32 zoom_ratio = 0;
 
-	if (sensor_gn3_mode_groups[SENSOR_GN3_MODE_ABS] == MODE_GROUP_NONE) {
+	if (sensor_gn3_mode_groups[SENSOR_GN3_MODE_RMS_CROP] == MODE_GROUP_NONE) {
 		ret = -1;
 		goto EXIT;
 	}
 
 	zoom_ratio = cis_data->cur_remosaic_zoom_ratio;
 
-	if (zoom_ratio != 200) {
+	if (zoom_ratio == SENSOR_GN3_RMS_ZOOM_MODE_NONE || zoom_ratio >= SENSOR_GN3_RMS_ZOOM_MODE_MAX) {
 		ret = -1; //goto default
 		goto EXIT;
 	}
 
-	*next_mode = sensor_gn3_mode_groups[SENSOR_GN3_MODE_ABS];
+	if (sensor_gn3_rms_zoom_mode[zoom_ratio] == SENSOR_GN3_RMS_ZOOM_MODE_NONE) {
+		ret = -1; //goto default
+		goto EXIT;
+	}
+
+	*next_mode = sensor_gn3_rms_zoom_mode[zoom_ratio];
 
 	if (zoom_ratio == cis_data->pre_remosaic_zoom_ratio) {
 		*next_fast_change_idx = cur_fast_change_idx;
@@ -1218,14 +1226,14 @@ int sensor_gn3_cis_check_cropped_remosaic(cis_shared_data *cis_data,
 		goto EXIT;
 	}
 
-	info("%s : zoom_ratio %u turn on cropped remosaic", __func__, zoom_ratio);
+	info("%s : zoom_ratio %u turn on cropped remosaic\n", __func__, zoom_ratio);
 
 	if (cur_fast_change_idx == GN3_FCI_NONE) {
-		err("%s : fast change idx is none!!", __func__);
+		err("fast change idx is none!!");
 		ret = -1;
 	} else {
-		//apply ABS_1
-		*next_fast_change_idx = SENSOR_GN3_ABS_1_FAST_CHANGE_IDX;
+		*next_fast_change_idx =
+			sensor_gn3_spec_mode_retention_attr[*next_mode].fast_change_idx;
 		*load_sram_idx = sensor_gn3_spec_mode_retention_attr[*next_mode].load_sram_idx;
 	}
 
@@ -1263,6 +1271,11 @@ int sensor_gn3_cis_update_seamless_mode(struct v4l2_subdev *subdev)
 	if (sensor_gn3_seamless_delay_count > 0)
 		sensor_gn3_seamless_delay_count--;
 
+	if (sensor_gn3_seamless_delay_flag == true) {
+		info("[%s] processing seamless delay for stream off\n", __func__);
+		return ret;
+	}
+
 	ext_info = &module->ext;
 	if (ext_info->use_retention_mode != SENSOR_RETENTION_ACTIVATED) {
 		err("retention is not activated");
@@ -1293,10 +1306,10 @@ int sensor_gn3_cis_update_seamless_mode(struct v4l2_subdev *subdev)
 	test_cnt++;
 #if 1// AEB
 	if(test_cnt % 100 == 0) {
-		if(cis->cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2STHDR)
+		if (cis->cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2AEB_2VC)
 			cis->cis_data->cur_hdr_mode = SENSOR_HDR_MODE_SINGLE;
 		else
-			cis->cis_data->cur_hdr_mode = SENSOR_HDR_MODE_2STHDR;
+			cis->cis_data->cur_hdr_mode = SENSOR_HDR_MODE_2AEB_2VC;
 		err("test_cnt(%d), cur_hdr_mode changed = %d", test_cnt, cis->cis_data->cur_hdr_mode);
 	}
 #endif
@@ -1332,6 +1345,7 @@ int sensor_gn3_cis_update_seamless_mode(struct v4l2_subdev *subdev)
 #endif
 #endif
 
+	cis->cis_data->is_writing_sensor_mode = true;
 	I2C_MUTEX_LOCK(cis->i2c_lock);
 
 	if (sensor_gn3_cis_check_aeb(subdev) == 0) {
@@ -1370,6 +1384,8 @@ int sensor_gn3_cis_update_seamless_mode(struct v4l2_subdev *subdev)
 		}
 	}
 
+	sensor_gn3_cis_set_remosaic_crop_shift(subdev, next_mode);
+
 	ret |= is_sensor_write16(cis->client, 0xFCFC, 0x4000);
 	ret |= is_sensor_write16(cis->client, 0x6000, 0x0005);
 
@@ -1386,7 +1402,7 @@ int sensor_gn3_cis_update_seamless_mode(struct v4l2_subdev *subdev)
 
 	sensor_gn3_cis_data_calculation(sensor_gn3_pllinfos[next_mode], cis->cis_data);
 
-	if (cis->cis_data->cur_lownoise_mode > 0
+	if (cis->cis_data->cur_lownoise_mode >= 0
 		|| cis->cis_data->cur_12bit_mode == SENSOR_12BIT_STATE_REAL_12BIT) {
 		sensor_gn3_seamless_delay_count = 3;
 	}
@@ -1409,12 +1425,15 @@ int sensor_gn3_cis_update_seamless_mode(struct v4l2_subdev *subdev)
 	dbg_sensor(1, "[%s] min dgain : %d\n", __func__, dummy_value);
 	CALL_CISOPS(cis, cis_get_max_digital_gain, subdev, &dummy_value);
 	dbg_sensor(1, "[%s] max dgain : %d\n", __func__, dummy_value);
+	cis->cis_data->pre_remosaic_zoom_ratio_backup = cis->cis_data->pre_remosaic_zoom_ratio;
 	cis->cis_data->pre_remosaic_zoom_ratio = cis->cis_data->cur_remosaic_zoom_ratio;
+	cis->cis_data->pre_remosaic_zoom_ratio_vsync = cis->cis_data->sen_vsync_count;
 	cis->cis_data->pre_12bit_mode = cis->cis_data->cur_12bit_mode;
 	cis->cis_data->pre_lownoise_mode = cis->cis_data->cur_lownoise_mode;
 
 p_i2c_unlock:
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
+	cis->cis_data->is_writing_sensor_mode = false;
 
 	return ret;
 }
@@ -1455,7 +1474,13 @@ int sensor_gn3_cis_mode_change(struct v4l2_subdev *subdev, u32 mode)
 		goto p_err;
 	}
 
+	cis->cis_data->crop_x = 0;
+	cis->cis_data->crop_y = 0;
+	sensor_gn3_crop_shift_offset_x = 0;
+	sensor_gn3_crop_shift_offset_y = 0;
+	sensor_gn3_crop_shift_enabled = false;
 	sensor_gn3_seamless_delay_count = 0;
+	sensor_gn3_seamless_delay_flag = false;
 
 	sensor_peri = container_of(cis, struct is_device_sensor_peri, cis);
 	module = sensor_peri->module;
@@ -1529,7 +1554,7 @@ int sensor_gn3_cis_mode_change(struct v4l2_subdev *subdev, u32 mode)
 			info("[%s] load_sram_idx(%d) ln2(%d) ln4(%d)\n", __func__, load_sram_idx, load_sram_idx_ln2, load_sram_idx_ln4);
 
 			if(mode == SENSOR_GN3_2040X1148_480FPS) {
-				info("[%s]SSM additional setting", __func__);
+				info("[%s]SSM additional setting\n", __func__);
 				ret |= is_sensor_write16(cis->client, 0xFCFC, 0x4000);
 				ret |= is_sensor_write16(cis->client, 0x0340, 0x2D20);
 				ret |= is_sensor_write16(cis->client, 0x0118, 0x0101);
@@ -1603,6 +1628,8 @@ int sensor_gn3_cis_mode_change(struct v4l2_subdev *subdev, u32 mode)
 
 	cis->cis_data->pre_remosaic_zoom_ratio = 0;
 	cis->cis_data->cur_remosaic_zoom_ratio = 0;
+	cis->cis_data->pre_remosaic_zoom_ratio_backup = 0;
+	cis->cis_data->pre_remosaic_zoom_ratio_vsync = 0;
 
 	cis->cis_data->pre_hdr_mode = SENSOR_HDR_MODE_SINGLE;
 	cis->cis_data->cur_hdr_mode = SENSOR_HDR_MODE_SINGLE;
@@ -1706,10 +1733,11 @@ int sensor_gn3_cis_retention_prepare(struct v4l2_subdev *subdev)
 	ext_info = &module->ext;
 	WARN_ON(!ext_info);
 
-	I2C_MUTEX_LOCK(cis->i2c_lock);
 #if IS_ENABLED(CIS_CALIBRATION)
+	I2C_MUTEX_LOCK(cis->i2c_lock);
 	ret |= sensor_gn3_cis_set_cal(subdev);
 	ret |= sensor_cis_set_registers(subdev, sensor_gn3_goldenCal, sensor_gn3_goldenCal_size);
+	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 	if (ret < 0) {
 		err("sensor_gn3_cis_set_cal fail!!");
 		goto p_err;
@@ -1717,7 +1745,9 @@ int sensor_gn3_cis_retention_prepare(struct v4l2_subdev *subdev)
 #endif
 
 	for (i = 0; i < sensor_gn3_max_retention_num; i++) {
+		I2C_MUTEX_LOCK(cis->i2c_lock);
 		ret = sensor_cis_set_registers(subdev, sensor_gn3_retention[i], sensor_gn3_retention_size[i]);
+		I2C_MUTEX_UNLOCK(cis->i2c_lock);
 		if (ret < 0) {
 			err("sensor_gn3_set_registers fail!!");
 			goto p_err;
@@ -1725,13 +1755,16 @@ int sensor_gn3_cis_retention_prepare(struct v4l2_subdev *subdev)
 	}
 
 	//FAST AE Setting
+	I2C_MUTEX_LOCK(cis->i2c_lock);
 	ret = sensor_cis_set_registers(subdev, sensor_gn3_setfiles[SENSOR_GN3_2040X1532_120FPS],
 						sensor_gn3_setfile_sizes[SENSOR_GN3_2040X1532_120FPS]);
+	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 	if (ret < 0) {
 		err("sensor_gn3_set_registers fail!!");
 		goto p_err;
 	}
 
+	I2C_MUTEX_LOCK(cis->i2c_lock);
 	ret |= is_sensor_write16(cis->client, 0xFCFC, 0x4000);
 	ret |= is_sensor_write16(cis->client, 0x6000, 0x0005);
 	ret |= is_sensor_write16(cis->client, 0xFCFC, 0x2000);
@@ -1746,18 +1779,17 @@ int sensor_gn3_cis_retention_prepare(struct v4l2_subdev *subdev)
 	ret |= is_sensor_write16(cis->client, 0x0F86, 0x2002);
 	ret |= is_sensor_write16(cis->client, 0x0F88, 0x2002);
 	ret |= is_sensor_write16(cis->client, 0x0F98, 0x5920);
-	ret |= is_sensor_write16(cis->client, 0x0F9A, 0x5F60);
-	ret |= is_sensor_write16(cis->client, 0x0F9C, 0x65A0);
-	ret |= is_sensor_write16(cis->client, 0x0F9E, 0x6BE0);
-	ret |= is_sensor_write16(cis->client, 0x0FA0, 0x7220);
-	ret |= is_sensor_write16(cis->client, 0x0FA2, 0x7860);
+	ret |= is_sensor_write16(cis->client, 0x0F9A, 0x5FC4);
+	ret |= is_sensor_write16(cis->client, 0x0F9C, 0x6668);
+	ret |= is_sensor_write16(cis->client, 0x0F9E, 0x6D0C);
+	ret |= is_sensor_write16(cis->client, 0x0FA0, 0x73B0);
+	ret |= is_sensor_write16(cis->client, 0x0FA2, 0x7A54);
 	ret |= is_sensor_write16(cis->client, 0x0FA4, 0xA3D0);
-	ret |= is_sensor_write16(cis->client, 0x0FA6, 0xAA10);
-	ret |= is_sensor_write16(cis->client, 0x0FA8, 0xB050);
+	ret |= is_sensor_write16(cis->client, 0x0FA6, 0xAA74);
+	ret |= is_sensor_write16(cis->client, 0x0FA8, 0xB118);
 	ret |= is_sensor_write16(cis->client, 0xFCFC, 0x4000);
 	ret |= is_sensor_write16(cis->client, 0x0B30, 0x01FF);
 	ret |= is_sensor_write16(cis->client, 0x6000, 0x0085);
-
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
 	if (sensor_gn3_need_stream_on_retention) {
@@ -1794,7 +1826,7 @@ int sensor_gn3_cis_retention_prepare(struct v4l2_subdev *subdev)
 		ret |= is_sensor_read16(cis->client, 0x19C4, &check);
 		I2C_MUTEX_UNLOCK(cis->i2c_lock);
 		if (wait_cnt >= time_out_cnt) {
-			err("check 0x19C4 (0x%x) fail!!");
+			err("check 0x19C4 (0x%x) fail!!", check);
 			goto p_err;
 		}
 	}
@@ -1804,7 +1836,6 @@ int sensor_gn3_cis_retention_prepare(struct v4l2_subdev *subdev)
 	info("[%s] retention sensor RAM write done\n", __func__);
 
 p_err:
-
 	return ret;
 }
 
@@ -1835,7 +1866,7 @@ int sensor_gn3_cis_retention_crc_check(struct v4l2_subdev *subdev)
 		ret |= is_sensor_read16(cis->client, 0x010E, &check);
 		I2C_MUTEX_UNLOCK(cis->i2c_lock);
 		if (wait_cnt >= time_out_cnt) {
-			err("check 0x010E (0x%x) fail!!");
+			err("check 0x010E (0x%x) fail!!", check);
 			break;
 		}
 	}
@@ -1851,6 +1882,7 @@ int sensor_gn3_cis_retention_crc_check(struct v4l2_subdev *subdev)
 
 		/* init pattern */
 		is_sensor_write16(cis->client, 0x0600, 0x0000);
+		is_sensor_write16(cis->client, 0x0620, 0x0000);
 	} else {
 		info("[%s] retention SRAM CRC check: fail!\n", __func__);
 		info("retention CRC Check register value: 0x%x\n", crc_check);
@@ -1875,6 +1907,210 @@ p_err:
 	return ret;
 }
 #endif
+
+void sensor_gn3_cis_set_remosaic_crop_shift_info(struct v4l2_subdev *subdev, s32 offsetX, s32 offsetY)
+{
+	sensor_gn3_crop_shift_offset_x = offsetX;
+	sensor_gn3_crop_shift_offset_y = offsetY;
+
+	sensor_gn3_crop_shift_enabled = true;
+
+	dbg_sensor(1, "[%s] crop_shift_enabled, offset(%d, %d)\n", __func__,
+		offsetX, offsetY);
+}
+
+#define GN3_RMS_CROP_ALIGN (32)
+#define GN3_4X2_W (4)
+#define GN3_4X2_H (2)
+#define GN3_RMS_CROP_MIN_X (16)
+#define GN3_RMS_CROP_MIN_Y (0)
+#define GN3_RMS_CROP_4_3_X (112)
+#define GN3_RMS_CROP_4_3_Y (120)
+#define GN3_RMS_CROP_4_3_X_SIZE (8159)
+#define GN3_RMS_CROP_4_3_Y_SIZE (3135)
+#define GN3_RMS_CROP_4_3_START_X (1000)
+#define GN3_RMS_CROP_4_3_START_Y (750)
+#define GN3_RMS_CROP_4_3_MAX_X (2000)
+#define GN3_RMS_CROP_4_3_MAX_Y (1500)
+
+#define GN3_RMS_CROP_16_9_X (112)
+#define GN3_RMS_CROP_16_9_Y (860)
+#define GN3_RMS_CROP_16_9_X_SIZE (8159)
+#define GN3_RMS_CROP_16_9_Y_SIZE (2367)
+#define GN3_RMS_CROP_16_9_START_X (1000)
+#define GN3_RMS_CROP_16_9_START_Y (563)
+#define GN3_RMS_CROP_16_9_MAX_X (2000)
+#define GN3_RMS_CROP_16_9_MAX_Y (1126)
+
+#define GN3_RMS_CROP_MUL (100000)
+#define GN3_RMS_CROP_SHIFT_SUPPORT_BDS_ON (0)
+
+#define ceil(n, d) ((n)/(d) + ((n)%(d) != 0))
+
+int sensor_gn3_cis_set_remosaic_crop_shift(struct v4l2_subdev *subdev, u32 mode)
+{
+	int ret = 0;
+	struct is_cis *cis = NULL;
+	struct i2c_client *client = NULL;
+	ktime_t st = ktime_get();
+	u32 start_x = 0, start_y = 0;
+	u32 flip_start_x = 0, flip_start_y = 0;
+	u32 image_x_start, image_y_start, image_x_end, image_y_end;
+	u32 x_addr_start, y_addr_start, x_addr_end, y_addr_end;
+	u32 crop_x_offset, crop_y_offset;
+	bool is_bds = false;
+	bool is_4_3_ratio = false;
+
+	WARN_ON(!subdev);
+
+	cis = (struct is_cis *)v4l2_get_subdevdata(subdev);
+	WARN_ON(!cis);
+
+	client = cis->client;
+	if (unlikely(!client)) {
+		err("client is NULL");
+		return -EINVAL;
+	}
+
+	if (!sensor_gn3_crop_shift_enabled) {
+		dbg_sensor(1, "[%s] crop_shift_disabled\n", __func__);
+		return 0;
+	}
+
+	switch (mode) {
+#if GN3_RMS_CROP_SHIFT_SUPPORT_BDS_ON
+	case SENSOR_GN3_4080X3060_30FPS_CROP_R10_BDS:
+	case SENSOR_GN3_4080X3060_30FPS_CROP_R12_BDS:
+		is_4_3_ratio = true;
+		fallthrough;
+	case SENSOR_GN3_4080X2296_30FPS_CROP_R12_BDS:
+		is_bds = true;
+		break;
+#endif
+	case SENSOR_GN3_4080X3060_30FPS_CROP_R10:
+	case SENSOR_GN3_4080X3060_30FPS_CROP_R12:
+		is_4_3_ratio = true;
+		fallthrough;
+	case SENSOR_GN3_4080X2296_60FPS_CROP_R12:
+		break;
+	default:
+		cis->cis_data->crop_x = 0;
+		cis->cis_data->crop_y = 0;
+		dbg_sensor(1, "[%s] not RMS mode(%d)\n", __func__, mode);
+		return 0;
+	}
+
+	if (is_4_3_ratio) {
+		start_x = GN3_RMS_CROP_4_3_START_X * GN3_RMS_CROP_MUL + sensor_gn3_crop_shift_offset_x;
+		start_y = GN3_RMS_CROP_4_3_START_Y * GN3_RMS_CROP_MUL + sensor_gn3_crop_shift_offset_y;
+		flip_start_x = GN3_RMS_CROP_4_3_MAX_X * GN3_RMS_CROP_MUL - start_x;
+		flip_start_y = GN3_RMS_CROP_4_3_MAX_Y * GN3_RMS_CROP_MUL - start_y;
+	} else {
+		start_x = GN3_RMS_CROP_16_9_START_X * GN3_RMS_CROP_MUL + sensor_gn3_crop_shift_offset_x;
+		start_y = GN3_RMS_CROP_16_9_START_Y * GN3_RMS_CROP_MUL + sensor_gn3_crop_shift_offset_y;
+		flip_start_x = GN3_RMS_CROP_16_9_MAX_X * GN3_RMS_CROP_MUL - start_x;
+		flip_start_y = GN3_RMS_CROP_16_9_MAX_Y * GN3_RMS_CROP_MUL - start_y;
+	}
+
+	cis->cis_data->crop_x = start_x / GN3_RMS_CROP_MUL;
+	cis->cis_data->crop_y = start_y / GN3_RMS_CROP_MUL;
+
+	if (cis->cis_data->crop_x > GN3_RMS_CROP_4_3_MAX_X
+		|| (is_4_3_ratio && cis->cis_data->crop_y > GN3_RMS_CROP_4_3_MAX_Y)
+		|| (!is_4_3_ratio && cis->cis_data->crop_y > GN3_RMS_CROP_16_9_MAX_Y)) {
+		info("[%s] skip crop shift\n", __func__);
+
+		/* remosaic crop shift center */
+		if (is_4_3_ratio) {
+			cis->cis_data->crop_x = GN3_RMS_CROP_4_3_START_X;
+			cis->cis_data->crop_y = GN3_RMS_CROP_4_3_START_Y;
+		} else {
+			cis->cis_data->crop_x = GN3_RMS_CROP_16_9_START_X;
+			cis->cis_data->crop_y = GN3_RMS_CROP_16_9_START_Y;
+		}
+		return 0;
+	}
+
+	info("[%s] mode(%d), start_xy(%d, %d), is_4_3_ratio(%d), is_bds(%d)\n",
+		__func__, mode, start_x, start_y, is_4_3_ratio, is_bds);
+
+	if (is_4_3_ratio) {
+		image_x_start = GN3_RMS_CROP_4_3_X * GN3_RMS_CROP_MUL + (flip_start_x * GN3_4X2_W);
+		image_x_start /= GN3_RMS_CROP_MUL;
+		image_y_start = GN3_RMS_CROP_4_3_Y * GN3_RMS_CROP_MUL + (flip_start_y * GN3_4X2_H);
+		image_y_start /= GN3_RMS_CROP_MUL;
+		image_x_end = image_x_start + GN3_RMS_CROP_4_3_X_SIZE;
+		image_y_end = image_y_start + GN3_RMS_CROP_4_3_Y_SIZE;
+	} else {
+		image_x_start = GN3_RMS_CROP_16_9_X * GN3_RMS_CROP_MUL + (flip_start_x * GN3_4X2_W)
+			+ GN3_RMS_CROP_MIN_X * GN3_RMS_CROP_MUL;
+		image_x_start /= GN3_RMS_CROP_MUL;
+		image_y_start = GN3_RMS_CROP_16_9_Y * GN3_RMS_CROP_MUL + (flip_start_y * GN3_4X2_H);
+		image_y_start /= GN3_RMS_CROP_MUL;
+		image_x_end = image_x_start + GN3_RMS_CROP_16_9_X_SIZE;
+		image_y_end = image_y_start + GN3_RMS_CROP_16_9_Y_SIZE;
+	}
+
+	x_addr_start = (image_x_start / GN3_RMS_CROP_ALIGN) * GN3_RMS_CROP_ALIGN;
+	y_addr_start = (image_y_start / GN3_RMS_CROP_ALIGN) * GN3_RMS_CROP_ALIGN;
+	x_addr_end = ceil((image_x_end + 1), GN3_RMS_CROP_ALIGN) * GN3_RMS_CROP_ALIGN - 1;
+	y_addr_end = ((image_y_end + 1) / GN3_RMS_CROP_ALIGN) * GN3_RMS_CROP_ALIGN - 1;
+
+	crop_x_offset = (x_addr_end - image_x_end) / 2;
+	crop_y_offset = y_addr_end - image_y_end + 68;
+
+
+	dbg_sensor(1, "[%s] start(%d, %d) -> flip_start(%d, %d)\n", __func__,
+		start_x / GN3_RMS_CROP_MUL, start_y / GN3_RMS_CROP_MUL,
+		flip_start_x / GN3_RMS_CROP_MUL, flip_start_y / GN3_RMS_CROP_MUL);
+	dbg_sensor(1, "[%s] image_start(%d, %d), image_end(%d, %d)\n",
+		__func__, image_x_start, image_y_start,
+		image_x_end, image_y_end);
+	dbg_sensor(1, "[%s] addr_start(%d, %d), addr_end(%d, %d)\n",
+		__func__, x_addr_start, y_addr_start, x_addr_end, y_addr_end);
+
+#define GN3_RMS_CROP_DIRECT_CONTROL (0)
+#if GN3_RMS_CROP_DIRECT_CONTROL
+	ret |= is_sensor_write16(client, 0xFCFC, 0x4000);
+	ret |= is_sensor_write16(client, 0x6000, 0x0005);
+
+	ret |= is_sensor_write16(client, 0x0344, x_addr_start);
+	ret |= is_sensor_write16(client, 0x0346, y_addr_start);
+	ret |= is_sensor_write16(client, 0x0348, x_addr_end);
+	ret |= is_sensor_write16(client, 0x034A, y_addr_end);
+
+	ret |= is_sensor_write16(client, 0x0350, crop_x_offset);
+	ret |= is_sensor_write16(client, 0x0352, crop_y_offset);
+
+	ret |= is_sensor_write16(client, 0x6000, 0x0085);
+#else
+	ret |= is_sensor_write16(client, 0xFCFC, 0x4000);
+	ret |= is_sensor_write16(client, 0x6028, 0x2002);
+	if (is_bds)
+		ret |= is_sensor_write16(client, 0x602A, 0x728A);
+	else
+		ret |= is_sensor_write16(client, 0x602A, 0x5E82);
+
+	ret |= is_sensor_write16(client, 0x6F12, 0x0344);
+	ret |= is_sensor_write16(client, 0x6F12, x_addr_start);
+	ret |= is_sensor_write16(client, 0x6F12, 0x0346);
+	ret |= is_sensor_write16(client, 0x6F12, y_addr_start);
+	ret |= is_sensor_write16(client, 0x6F12, 0x0348);
+	ret |= is_sensor_write16(client, 0x6F12, x_addr_end);
+	ret |= is_sensor_write16(client, 0x6F12, 0x034A);
+	ret |= is_sensor_write16(client, 0x6F12, y_addr_end);
+
+	ret |= is_sensor_write16(client, 0x6F12, 0x0350);
+	ret |= is_sensor_write16(client, 0x6F12, crop_x_offset);
+	ret |= is_sensor_write16(client, 0x6F12, 0x0352);
+	ret |= is_sensor_write16(client, 0x6F12, crop_y_offset);
+#endif
+
+	if (IS_ENABLED(DEBUG_SENSOR_TIME))
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+
+	return ret;
+}
 
 /* TODO: Sensor set size sequence(sensor done, sensor stop, 3AA done in FW case */
 int sensor_gn3_cis_set_size(struct v4l2_subdev *subdev, cis_shared_data *cis_data)
@@ -1930,7 +2166,7 @@ int sensor_gn3_cis_set_size(struct v4l2_subdev *subdev, cis_shared_data *cis_dat
 
 	if (((cis_data->cur_width * ratio_w) > SENSOR_GN3_MAX_WIDTH) ||
 		((cis_data->cur_height * ratio_h) > SENSOR_GN3_MAX_HEIGHT)) {
-		err("Config max sensor size over~!!\n");
+		err("Config max sensor size over~!!");
 		ret = -EINVAL;
 		goto p_err;
 	}
@@ -1948,7 +2184,7 @@ int sensor_gn3_cis_set_size(struct v4l2_subdev *subdev, cis_shared_data *cis_dat
 	end_y = start_y + (cis_data->cur_height * ratio_h - 1);
 
 	if (!(end_x & (0x1)) || !(end_y & (0x1))) {
-		err("Sensor pixel end address must odd\n");
+		err("Sensor pixel end address must odd");
 		ret = -EINVAL;
 		goto p_err_i2c_unlock;
 	}
@@ -2027,7 +2263,7 @@ int sensor_gn3_cis_set_size(struct v4l2_subdev *subdev, cis_shared_data *cis_dat
 		__func__, cis->cis_data->frame_time, cis->cis_data->rolling_shutter_skew);
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_err_i2c_unlock:
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
@@ -2050,7 +2286,7 @@ int sensor_gn3_cis_wait_streamon(struct v4l2_subdev *subdev)
 		for (retry_count = 0; retry_count < max_retry_count; retry_count++) {
 			ret = sensor_cis_wait_streamon(subdev);
 			if (ret < 0) {
-				err("[%s] wait failed retry %d", __func__, retry_count);
+				err("wait failed retry %d", retry_count);
 			} else {
 				break;
 			}
@@ -2208,6 +2444,23 @@ int sensor_gn3_cis_stream_on(struct v4l2_subdev *subdev)
 #endif
 #endif
 
+#ifdef USE_CAMERA_MCD_SW_DUAL_SYNC
+	if (cis->cis_data->is_data.scene_mode == AA_SCENE_MODE_LIVE_OUTFOCUS) {
+		if (cis->cis_data->sens_config_index_cur == SENSOR_GN3_2800X2100_30FPS) {
+			info("[%s] s/w dual sync slave\n", __func__);
+			cis->dual_sync_mode = DUAL_SYNC_SLAVE;
+			cis->dual_sync_type = DUAL_SYNC_TYPE_SW;
+		} else {
+			info("[%s] s/w dual sync master\n", __func__);
+			cis->dual_sync_mode = DUAL_SYNC_MASTER;
+			cis->dual_sync_type = DUAL_SYNC_TYPE_SW;
+		}
+	} else {
+		info("[%s] s/w dual sync none\n", __func__);
+		cis->dual_sync_mode = DUAL_SYNC_NONE;
+		cis->dual_sync_type = DUAL_SYNC_TYPE_MAX;
+	}
+#else
 	info("[%s] dual sync default master\n", __func__);
 	ret = sensor_cis_set_registers(subdev, sensor_gn3_cis_dual_master_settings, sensor_gn3_cis_dual_master_settings_size);
 	cis->cis_data->dual_slave = false;
@@ -2219,6 +2472,18 @@ int sensor_gn3_cis_stream_on(struct v4l2_subdev *subdev)
 		is_sensor_write16(cis->client, 0x6F12, 0x0001);
 	}
 #endif
+#endif
+
+	if (cis->cis_data->is_data.scene_mode == AA_SCENE_MODE_HYPERLAPSE
+		|| cis->cis_data->is_data.scene_mode == AA_SCENE_MODE_PRO_MODE) {
+		is_sensor_write16(cis->client, 0x6028, 0x2002);
+		is_sensor_write16(cis->client, 0x602A, 0x812A);
+		is_sensor_write16(cis->client, 0x6F12, 0x0101);
+	} else {
+		is_sensor_write16(cis->client, 0x6028, 0x2002);
+		is_sensor_write16(cis->client, 0x602A, 0x812A);
+		is_sensor_write16(cis->client, 0x6F12, 0x0001);
+	}
 
 	is_sensor_read16(client, 0x0B30, &fast_change_idx);
 
@@ -2245,7 +2510,7 @@ int sensor_gn3_cis_stream_on(struct v4l2_subdev *subdev)
 	sensor_gn3_load_retention = true;
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_err:
 	return ret;
@@ -2253,12 +2518,30 @@ p_err:
 
 int sensor_gn3_cis_wait_seamless_update_delay(struct v4l2_subdev *subdev)
 {
+	struct is_cis *cis;
+	cis_shared_data *cis_data;
+
+	WARN_ON(!subdev);
+
+	cis = (struct is_cis *)v4l2_get_subdevdata(subdev);
+
+	WARN_ON(!cis);
+	WARN_ON(!cis->cis_data);
+
+	cis_data = cis->cis_data;
+
 	/* LN Off -> LN2 -> N+2 frame -> Stream Off */
 	/* AEB Off -> AEB ON -> N+2 frame -> Stream Off */
 	if (sensor_gn3_seamless_delay_count > 0) {
-		info("%s: sensor_gn3_seamless_delay_count : %d ->(%d ms)\n",
-			__func__, sensor_gn3_seamless_delay_count, 100 * sensor_gn3_seamless_delay_count);
-		msleep(100 * sensor_gn3_seamless_delay_count);
+		sensor_gn3_seamless_delay_flag = true;
+		info("%s: sensor_gn3_seamless_delay_count : %d , cis_data->cur_frame_us_time(%d)\n",
+			__func__, sensor_gn3_seamless_delay_count, cis_data->cur_frame_us_time);
+
+		if (cis_data->cur_frame_us_time > 300000 && cis_data->cur_frame_us_time < 2000000)
+			// for Hyperlapse night mode
+			msleep(cis_data->cur_frame_us_time * sensor_gn3_seamless_delay_count / 1000);
+		else
+			msleep(100 * sensor_gn3_seamless_delay_count);
 	}
 
 	return 0;
@@ -2309,9 +2592,9 @@ int sensor_gn3_cis_stream_off(struct v4l2_subdev *subdev)
 		err("group_param_hold_func failed at stream off");
 
 	I2C_MUTEX_LOCK(cis->i2c_lock);
-	if (cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2STHDR
-		&& cis_data->pre_hdr_mode == SENSOR_HDR_MODE_2STHDR) {
-		info("%s : current AEB status is enabled. need AEB disable", __func__);
+	if (cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2AEB_2VC
+		&& cis_data->pre_hdr_mode == SENSOR_HDR_MODE_2AEB_2VC) {
+		info("%s : current AEB status is enabled. need AEB disable\n", __func__);
 		cis_data->pre_hdr_mode = SENSOR_HDR_MODE_SINGLE;
 		cis_data->cur_hdr_mode = SENSOR_HDR_MODE_SINGLE;
 		/* AEB disable */
@@ -2340,12 +2623,13 @@ int sensor_gn3_cis_stream_off(struct v4l2_subdev *subdev)
 	is_sensor_write16(client, 0x6000, 0x0085);
 	is_sensor_write16(client, 0x0100, 0x0003);
 
+	cis_data->stream_on = false;
+	sensor_gn3_seamless_delay_flag = false;
+
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
-	cis_data->stream_on = false;
-
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_err:
 	return ret;
@@ -2363,12 +2647,9 @@ int sensor_gn3_cis_set_exposure_time(struct v4l2_subdev *subdev, struct ae_param
 	u16 short_coarse_int = 0;
 	u32 line_length_pck = 0;
 	u32 min_fine_int = 0;
-	u16 coarse_integration_time_shifter = 0;
+	u32 input_duration;
+	u8 cit_shifter = 0;
 
-	u16 cit_shifter_array[33] = {0,1,2,2,3,3,3,3,4,4,4,4,4,4,4,4,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,6};
-	u16 cit_shifter_val = 0;
-	int cit_shifter_idx = 0;
-	u8 cit_denom_array[7] = {1, 2, 4, 8, 16, 32, 64};
 	ktime_t st = ktime_get();
 
 	WARN_ON(!subdev);
@@ -2390,8 +2671,7 @@ int sensor_gn3_cis_set_exposure_time(struct v4l2_subdev *subdev, struct ae_param
 	sensor_gn3_target_exp_backup.long_val = target_exposure->long_val;
 
 	if ((target_exposure->long_val <= 0) || (target_exposure->short_val <= 0)) {
-		err("[%s] invalid target exposure(%d, %d)\n", __func__,
-				target_exposure->long_val, target_exposure->short_val);
+		err("invalid target exposure(%d, %d)", target_exposure->long_val, target_exposure->short_val);
 		ret = -EINVAL;
 		goto p_err;
 	}
@@ -2400,19 +2680,12 @@ int sensor_gn3_cis_set_exposure_time(struct v4l2_subdev *subdev, struct ae_param
 	mode = cis_data->sens_config_index_cur;
 
 	if (cis->long_term_mode.sen_strm_off_on_enable == false) {
-		switch(cis_data->sens_config_index_cur) {
-		default:
-			if (MAX(target_exposure->long_val, target_exposure->short_val) > 160000) {
-				cit_shifter_idx = MIN(MAX(MAX(target_exposure->long_val, target_exposure->short_val) / 160000, 0), 32);
-				cit_shifter_val = MAX(cit_shifter_array[cit_shifter_idx], cis_data->frame_length_lines_shifter);
-			} else {
-				cit_shifter_val = (u16)(cis_data->frame_length_lines_shifter);
-			}
-			target_exposure->long_val = target_exposure->long_val / cit_denom_array[cit_shifter_val];
-			target_exposure->short_val = target_exposure->short_val / cit_denom_array[cit_shifter_val];
-			coarse_integration_time_shifter = ((cit_shifter_val<<8) & 0xFF00) + (cit_shifter_val & 0x00FF);
-			break;
-		}
+		input_duration = MAX(target_exposure->long_val, target_exposure->short_val);
+		cit_shifter = sensor_cis_get_duration_shifter(cis, input_duration);
+
+		cit_shifter = MAX(cit_shifter, cis_data->frame_length_lines_shifter);
+		target_exposure->long_val >>= cit_shifter;
+		target_exposure->short_val >>= cit_shifter;
 	}
 
 	dbg_sensor(1, "[MOD:D:%d] %s, vsync_cnt(%d), target long(%d), short(%d)\n", cis->id, __func__,
@@ -2459,7 +2732,7 @@ int sensor_gn3_cis_set_exposure_time(struct v4l2_subdev *subdev, struct ae_param
 	if (cis_data->stream_on == false)
 		sensor_gn3_load_retention = false;
 
-	if (cis->cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2STHDR) {
+	if (cis->cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2AEB_2VC) {
 		ret |= is_sensor_write16(client, AEB_GN3_LUT0 + AEB_GN3_OFFSET_CIT, long_coarse_int);
 		ret |= is_sensor_write16(client, AEB_GN3_LUT1 + AEB_GN3_OFFSET_CIT, short_coarse_int);
 
@@ -2468,7 +2741,7 @@ int sensor_gn3_cis_set_exposure_time(struct v4l2_subdev *subdev, struct ae_param
 
 		dbg_sensor(1, "%s, vsync_cnt(%d), fll(%#x), lcit %#x, scit %#x cit_shift %#x\n",
 			__func__, cis_data->sen_vsync_count, cis_data->frame_length_lines,
-			long_coarse_int, short_coarse_int, coarse_integration_time_shifter);
+			long_coarse_int, short_coarse_int, cit_shifter);
 	} else {
 		/* Short exposure */
 		ret = is_sensor_write16(client, 0x0202, short_coarse_int);
@@ -2477,23 +2750,23 @@ int sensor_gn3_cis_set_exposure_time(struct v4l2_subdev *subdev, struct ae_param
 
 		/* CIT shifter */
 		if (cis->long_term_mode.sen_strm_off_on_enable == false) {
-			ret = is_sensor_write16(client, 0x0704, coarse_integration_time_shifter);
+			ret = is_sensor_write8(client, 0x0704, cit_shifter);
 			if (ret < 0)
 				goto p_err_i2c_unlock;
 		}
 
-		dbg_sensor(1, "[MOD:D:%d] %s, vsync_cnt(%d), vt_pic_clk_freq_khz (%llu),"
+		dbg_sensor(1, "[MOD:D:%d] %s, vsync_cnt(%d), vt_pic_clk_freq_khz (%d),"
 			KERN_CONT "line_length_pck(%d), min_fine_int (%d)\n",
 			cis->id, __func__, cis_data->sen_vsync_count, vt_pic_clk_freq_khz/1000,
 			line_length_pck, min_fine_int);
 		dbg_sensor(1, "[MOD:D:%d] %s, vsync_cnt(%d), frame_length_lines(%#x),"
-			KERN_CONT "long_coarse_int %#x, short_coarse_int %#x coarse_integration_time_shifter %#x\n",
+			KERN_CONT "long_coarse_int %#x, short_coarse_int %#x cit_shifter %#x\n",
 			cis->id, __func__, cis_data->sen_vsync_count, cis_data->frame_length_lines,
-			long_coarse_int, short_coarse_int, coarse_integration_time_shifter);
+			long_coarse_int, short_coarse_int, cit_shifter);
 	}
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_err_i2c_unlock:
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
@@ -2526,7 +2799,7 @@ int sensor_gn3_cis_get_min_exposure_time(struct v4l2_subdev *subdev, u32 *min_ex
 
 	vt_pic_clk_freq_khz = cis_data->pclk / (1000);
 	if (vt_pic_clk_freq_khz == 0) {
-		pr_err("[MOD:D:%d] %s, Invalid vt_pic_clk_freq_khz(%llu)\n", cis->id, __func__, vt_pic_clk_freq_khz/1000);
+		err("[MOD:D:%d] Invalid vt_pic_clk_freq_khz(%d)", cis->id, vt_pic_clk_freq_khz/1000);
 		goto p_err;
 	}
 	line_length_pck = cis_data->line_length_pck;
@@ -2539,7 +2812,7 @@ int sensor_gn3_cis_get_min_exposure_time(struct v4l2_subdev *subdev, u32 *min_ex
 	dbg_sensor(1, "[%s] min integration time %d\n", __func__, min_integration_time);
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_err:
 	return ret;
@@ -2572,7 +2845,7 @@ int sensor_gn3_cis_get_max_exposure_time(struct v4l2_subdev *subdev, u32 *max_ex
 
 	vt_pic_clk_freq_khz = cis_data->pclk / (1000);
 	if (vt_pic_clk_freq_khz == 0) {
-		pr_err("[MOD:D:%d] %s, Invalid vt_pic_clk_freq_khz(%llu)\n", cis->id, __func__, vt_pic_clk_freq_khz/1000);
+		err("[MOD:D:%d] Invalid vt_pic_clk_freq_khz(%d)", cis->id, vt_pic_clk_freq_khz/1000);
 		goto p_err;
 	}
 	line_length_pck = cis_data->line_length_pck;
@@ -2596,7 +2869,7 @@ int sensor_gn3_cis_get_max_exposure_time(struct v4l2_subdev *subdev, u32 *max_ex
 			cis_data->max_margin_fine_integration_time, cis_data->max_coarse_integration_time);
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_err:
 	return ret;
@@ -2609,6 +2882,11 @@ int sensor_gn3_cis_adjust_frame_duration(struct v4l2_subdev *subdev,
 	int ret = 0;
 	struct is_cis *cis;
 	cis_shared_data *cis_data;
+#if IS_ENABLED(USE_CAMERA_SENSOR_RETENTION)
+	struct is_module_enum *module;
+	struct is_device_sensor_peri *sensor_peri = NULL;
+	struct sensor_open_extended *ext_info;
+#endif
 
 	u64 vt_pic_clk_freq_khz = 0;
 	u32 line_length_pck = 0;
@@ -2626,7 +2904,18 @@ int sensor_gn3_cis_adjust_frame_duration(struct v4l2_subdev *subdev,
 
 	cis_data = cis->cis_data;
 
-#if (!IS_ENABLED(USE_CAMERA_SENSOR_RETENTION))
+#if IS_ENABLED(USE_CAMERA_SENSOR_RETENTION)
+	sensor_peri = container_of(cis, struct is_device_sensor_peri, cis);
+	module = sensor_peri->module;
+	ext_info = &module->ext;
+	WARN_ON(!ext_info);
+
+	if (ext_info->use_retention_mode != SENSOR_RETENTION_ACTIVATED) {
+		I2C_MUTEX_LOCK(cis->i2c_lock);
+		sensor_gn3_cis_check_aeb(subdev);
+		I2C_MUTEX_UNLOCK(cis->i2c_lock);
+	}
+#else
 	I2C_MUTEX_LOCK(cis->i2c_lock);
 	sensor_gn3_cis_check_aeb(subdev);
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
@@ -2659,7 +2948,7 @@ int sensor_gn3_cis_adjust_frame_duration(struct v4l2_subdev *subdev,
 	}
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 	return ret;
 }
@@ -2674,11 +2963,8 @@ int sensor_gn3_cis_set_frame_duration(struct v4l2_subdev *subdev, u32 frame_dura
 	u64 vt_pic_clk_freq_khz = 0;
 	u32 line_length_pck = 0;
 	u16 frame_length_lines = 0;
-	u8 frame_length_lines_shifter = 0;
+	u8 fll_shifter = 0;
 
-	u8 fll_shifter_array[33] = {0,1,2,2,3,3,3,3,4,4,4,4,4,4,4,4,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,6};
-	int fll_shifter_idx = 0;
-	u8 fll_denom_array[7] = {1, 2, 4, 8, 16, 32, 64};
 	ktime_t st = ktime_get();
 
 	WARN_ON(!subdev);
@@ -2702,23 +2988,21 @@ int sensor_gn3_cis_set_frame_duration(struct v4l2_subdev *subdev, u32 frame_dura
 			dbg_sensor(1, "frame duration is less than min(%d)\n", frame_duration);
 			frame_duration = cis_data->min_frame_us_time;
 		}
+
+		if (frame_duration < 33333
+			&& sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN2] != MODE_GROUP_NONE
+			&& cis_data->sens_config_index_cur == sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN2]) {
+			dbg_sensor(1, "LN2 min frame duration (%d -> 33ms)\n", frame_duration);
+			frame_duration = 33333;
+		}
 	}
 
 	sensor_gn3_frame_duration_backup = frame_duration;
 	cis_data->cur_frame_us_time = frame_duration;
 
 	if (cis->long_term_mode.sen_strm_off_on_enable == false) {
-		switch(cis_data->sens_config_index_cur) {
-		default:
-			if (frame_duration > 160000) {
-				fll_shifter_idx = MIN(MAX(frame_duration / 160000, 0), 32);
-				frame_length_lines_shifter = fll_shifter_array[fll_shifter_idx];
-				frame_duration = frame_duration / fll_denom_array[frame_length_lines_shifter];
-			} else {
-				frame_length_lines_shifter = 0x0;
-			}
-			break;
-		}
+		fll_shifter = sensor_cis_get_duration_shifter(cis, frame_duration);
+		frame_duration >>= fll_shifter;
 	}
 
 	vt_pic_clk_freq_khz = cis_data->pclk / (1000);
@@ -2726,9 +3010,15 @@ int sensor_gn3_cis_set_frame_duration(struct v4l2_subdev *subdev, u32 frame_dura
 
 	frame_length_lines = (u16)((vt_pic_clk_freq_khz * frame_duration) / (line_length_pck * 1000));
 
+#ifdef USE_CAMERA_MCD_SW_DUAL_SYNC
+	/* NOTE: if cis is working as master, the frame duration need to be larger than slave cis. */
+	if (cis->dual_sync_mode == DUAL_SYNC_MASTER)
+		frame_length_lines += 2;
+#endif
+
 	I2C_MUTEX_LOCK(cis->i2c_lock);
 
-	if (cis->cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2STHDR) {
+	if (cis->cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2AEB_2VC) {
 		frame_duration /= 2;
 		frame_length_lines = (u16)((vt_pic_clk_freq_khz * frame_duration) / (line_length_pck * 1000));
 
@@ -2745,23 +3035,23 @@ int sensor_gn3_cis_set_frame_duration(struct v4l2_subdev *subdev, u32 frame_dura
 
 		/* frame duration shifter */
 		if (cis->long_term_mode.sen_strm_off_on_enable == false) {
-			ret = is_sensor_write8(client, 0x0702, frame_length_lines_shifter);
+			ret = is_sensor_write8(client, 0x0702, fll_shifter);
 			if (ret < 0)
 				goto p_err_i2c_unlock;
 		}
 
-		dbg_sensor(1, "[MOD:D:%d] %s, vt_pic_clk_freq_khz(%#llx) frame_duration = %d us,"
-			KERN_CONT "(line_length_pck%#x), frame_length_lines(%#x), frame_length_lines_shifter(%#x)\n",
+		dbg_sensor(1, "[MOD:D:%d] %s, vt_pic_clk_freq_khz(%#x) frame_duration = %d us,"
+			KERN_CONT "(line_length_pck%#x), frame_length_lines(%#x), fll_shifter(%#x)\n",
 			cis->id, __func__, vt_pic_clk_freq_khz/1000, frame_duration,
-			line_length_pck, frame_length_lines, frame_length_lines_shifter);
+			line_length_pck, frame_length_lines, fll_shifter);
 	}
 
 	cis_data->frame_length_lines = frame_length_lines;
 	cis_data->max_coarse_integration_time = cis_data->frame_length_lines - cis_data->max_margin_coarse_integration_time;
-	cis_data->frame_length_lines_shifter = frame_length_lines_shifter;
+	cis_data->frame_length_lines_shifter = fll_shifter;
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_err_i2c_unlock:
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
@@ -2789,14 +3079,13 @@ int sensor_gn3_cis_set_frame_rate(struct v4l2_subdev *subdev, u32 min_fps)
 	cis_data = cis->cis_data;
 
 	if (min_fps > cis_data->max_fps) {
-		err("[MOD:D:%d] %s, request FPS is too high(%d), set to max(%d)\n",
-			cis->id, __func__, min_fps, cis_data->max_fps);
+		err("[MOD:D:%d] request FPS is too high(%d), set to max(%d)",
+			cis->id, min_fps, cis_data->max_fps);
 		min_fps = cis_data->max_fps;
 	}
 
 	if (min_fps == 0) {
-		err("[MOD:D:%d] %s, request FPS is 0, set to min FPS(1)\n",
-			cis->id, __func__);
+		err("[MOD:D:%d] request FPS is 0, set to min FPS(1)", cis->id);
 		min_fps = 1;
 	}
 
@@ -2807,8 +3096,7 @@ int sensor_gn3_cis_set_frame_rate(struct v4l2_subdev *subdev, u32 min_fps)
 
 	ret = sensor_gn3_cis_set_frame_duration(subdev, frame_duration);
 	if (ret < 0) {
-		err("[MOD:D:%d] %s, set frame duration is fail(%d)\n",
-			cis->id, __func__, ret);
+		err("[MOD:D:%d] set frame duration is fail(%d)", cis->id, ret);
 		goto p_err;
 	}
 
@@ -2819,7 +3107,7 @@ int sensor_gn3_cis_set_frame_rate(struct v4l2_subdev *subdev, u32 min_fps)
 #endif
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_err:
 
@@ -2920,7 +3208,7 @@ int sensor_gn3_cis_set_analog_gain(struct v4l2_subdev *subdev, struct ae_param *
 	if (cis->cis_data->stream_on == false)
 		sensor_gn3_load_retention = false;
 
-	if (cis->cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2STHDR) {
+	if (cis->cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2AEB_2VC) {
 		ret |= is_sensor_write16(client, AEB_GN3_LUT0 + AEB_GN3_OFFSET_AGAIN, analog_gain);
 		ret |= is_sensor_write16(client, AEB_GN3_LUT1 + AEB_GN3_OFFSET_AGAIN, short_analog_gain);
 
@@ -2936,7 +3224,7 @@ int sensor_gn3_cis_set_analog_gain(struct v4l2_subdev *subdev, struct ae_param *
 	}
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_err_i2c_unlock:
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
@@ -2980,7 +3268,7 @@ int sensor_gn3_cis_get_analog_gain(struct v4l2_subdev *subdev, u32 *again)
 			cis->id, __func__, *again, analog_gain);
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_err_i2c_unlock:
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
@@ -3014,7 +3302,7 @@ int sensor_gn3_cis_get_min_analog_gain(struct v4l2_subdev *subdev, u32 *min_agai
 		cis_data->min_analog_gain[1]);
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 	return ret;
 }
@@ -3042,11 +3330,11 @@ int sensor_gn3_cis_get_max_analog_gain(struct v4l2_subdev *subdev, u32 *max_agai
 	mode = cis_data->sens_config_index_cur;
 
 #if IS_ENABLED(USE_CAMERA_SENSOR_RETENTION)
-	aeb_on = sensor_gn3_spec_mode_attr[mode].aeb_support && (cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2STHDR);
+	aeb_on = sensor_gn3_spec_mode_attr[mode].aeb_support && (cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2AEB_2VC);
 	if (!aeb_on) {
-		if (cis_data->cur_remosaic_zoom_ratio >= 200
-			&& cis_data->cur_remosaic_zoom_ratio <= 290) {
-			mode = sensor_gn3_mode_groups[SENSOR_GN3_MODE_ABS];
+		if (cis_data->cur_remosaic_zoom_ratio != 0
+			&& sensor_gn3_mode_groups[SENSOR_GN3_MODE_RMS_CROP] == MODE_GROUP_RMS) {
+			mode = sensor_gn3_rms_zoom_mode[cis_data->cur_remosaic_zoom_ratio];
 		} else if (cis_data->cur_12bit_mode == SENSOR_12BIT_STATE_REAL_12BIT) {
 			mode = sensor_gn3_mode_groups[SENSOR_GN3_MODE_IDCG];
 		} else if (cis_data->cur_lownoise_mode == IS_CIS_LN2) {
@@ -3072,7 +3360,7 @@ int sensor_gn3_cis_get_max_analog_gain(struct v4l2_subdev *subdev, u32 *max_agai
 		cis_data->max_analog_gain[1]);
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 	return ret;
 }
@@ -3135,7 +3423,7 @@ int sensor_gn3_cis_set_digital_gain(struct v4l2_subdev *subdev, struct ae_param 
 	if (cis_data->stream_on == false)
 		sensor_gn3_load_retention = false;
 
-	if (cis->cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2STHDR) {
+	if (cis->cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2AEB_2VC) {
 		ret |= is_sensor_write16(client, AEB_GN3_LUT0 + AEB_GN3_OFFSET_DGAIN, long_gain);
 		ret |= is_sensor_write16(client, AEB_GN3_LUT1 + AEB_GN3_OFFSET_DGAIN, short_gain);
 
@@ -3154,7 +3442,7 @@ int sensor_gn3_cis_set_digital_gain(struct v4l2_subdev *subdev, struct ae_param 
 	}
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_err_i2c_unlock:
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
@@ -3205,7 +3493,7 @@ int sensor_gn3_cis_get_digital_gain(struct v4l2_subdev *subdev, u32 *dgain)
 			cis->id, __func__, *dgain, digital_gain);
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_err_i2c_unlock:
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
@@ -3239,7 +3527,7 @@ int sensor_gn3_cis_get_min_digital_gain(struct v4l2_subdev *subdev, u32 *min_dga
 		cis_data->min_digital_gain[1]);
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 	return ret;
 }
@@ -3271,7 +3559,7 @@ int sensor_gn3_cis_get_max_digital_gain(struct v4l2_subdev *subdev, u32 *max_dga
 		cis_data->max_digital_gain[1]);
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 	return ret;
 }
@@ -3326,11 +3614,11 @@ int sensor_gn3_cis_long_term_exposure(struct v4l2_subdev *subdev)
 
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
-	info("%s enable(%d) shift_count(%d) exp(%d)",
+	info("%s enable(%d) shift_count(%d) exp(%d)\n",
 		__func__, lte_mode->sen_strm_off_on_enable, shift_count, lte_mode->expo[0]);
 
 	if (ret < 0) {
-		pr_err("ERR[%s]: LTE register setting fail\n", __func__);
+		err("LTE register setting fail");
 		return ret;
 	}
 
@@ -3368,7 +3656,7 @@ int sensor_gn3_cis_compensate_gain_for_extremely_br(struct v4l2_subdev *subdev, 
 	min_fine_int = cis_data->min_fine_integration_time;
 
 	if (line_length_pck <= 0) {
-		err("[%s] invalid line_length_pck(%d)\n", __func__, line_length_pck);
+		err("invalid line_length_pck(%d)", line_length_pck);
 		goto p_err;
 	}
 
@@ -3463,10 +3751,94 @@ int sensor_gn3_cis_set_wb_gain(struct v4l2_subdev *subdev, struct wb_gains wb_ga
 	}
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
-		dbg_sensor(1, "[%s] time %lldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
 
 p_i2c_err:
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
+
+p_err:
+	return ret;
+}
+
+int sensor_gn3_cis_get_updated_binning_ratio(struct v4l2_subdev *subdev, u32 *binning_ratio)
+{
+	struct is_cis *cis;
+	cis_shared_data *cis_data;
+	u32 rms_mode, zoom_ratio;
+
+	cis = (struct is_cis *)v4l2_get_subdevdata(subdev);
+	if (!cis) {
+		err("cis is NULL");
+		return -EINVAL;
+	}
+
+	cis_data = cis->cis_data;
+
+	if (sensor_gn3_mode_groups[SENSOR_GN3_MODE_RMS_CROP] == MODE_GROUP_NONE)
+		return 0;
+
+	zoom_ratio = cis_data->pre_remosaic_zoom_ratio;
+	rms_mode = sensor_gn3_rms_zoom_mode[zoom_ratio];
+
+	if (rms_mode && sensor_gn3_rms_binning_ratio[rms_mode]) {
+		*binning_ratio = sensor_gn3_rms_binning_ratio[rms_mode];
+		dbg_sensor(1, "[%s] sensor_gn3_rms_binning_ratio[%d] = %d\n",
+				__func__, rms_mode, sensor_gn3_rms_binning_ratio[rms_mode]);
+	}
+
+	return 0;
+}
+
+int sensor_gn3_cis_set_test_pattern(struct v4l2_subdev *subdev, camera2_sensor_ctl_t *sensor_ctl)
+{
+	int ret = 0;
+	struct is_cis *cis;
+	struct i2c_client *client;
+	u32 mode = 0;
+
+	cis = (struct is_cis *)v4l2_get_subdevdata(subdev);
+
+	WARN_ON(!cis);
+	WARN_ON(!cis->cis_data);
+
+	client = cis->client;
+	if (unlikely(!client)) {
+		err("client is NULL");
+		ret = -EINVAL;
+		goto p_err;
+	}
+
+	mode = cis->cis_data->sens_config_index_cur;
+
+	dbg_sensor(1, "[MOD:D:%d] %s, sensor mode(%d), cur_pattern_mode(%d), testPatternMode(%d)\n",
+			cis->id, __func__, mode, cis->cis_data->cur_pattern_mode, sensor_ctl->testPatternMode);
+
+	if (cis->cis_data->cur_pattern_mode != sensor_ctl->testPatternMode) {
+		if (sensor_ctl->testPatternMode == SENSOR_TEST_PATTERN_MODE_OFF) {
+			info("%s: set DEFAULT pattern! (testpatternmode : %d)\n", __func__, sensor_ctl->testPatternMode);
+
+			I2C_MUTEX_LOCK(cis->i2c_lock);
+			is_sensor_write16(client, 0x0600, 0x0000);
+			is_sensor_write16(client, 0x0620, 0x0000);
+			I2C_MUTEX_UNLOCK(cis->i2c_lock);
+
+			cis->cis_data->cur_pattern_mode = sensor_ctl->testPatternMode;
+		} else if (sensor_ctl->testPatternMode == SENSOR_TEST_PATTERN_MODE_BLACK) {
+			info("%s: set BLACK pattern! (testpatternmode :%d), Data : 0x(%x, %x, %x, %x)\n",
+				__func__, sensor_ctl->testPatternMode,
+				(unsigned short)sensor_ctl->testPatternData[0],
+				(unsigned short)sensor_ctl->testPatternData[1],
+				(unsigned short)sensor_ctl->testPatternData[2],
+				(unsigned short)sensor_ctl->testPatternData[3]);
+
+			I2C_MUTEX_LOCK(cis->i2c_lock);
+			is_sensor_write16(client, 0x0600, 0x0001);
+			is_sensor_write16(client, 0x0620, 0x0001);
+			I2C_MUTEX_UNLOCK(cis->i2c_lock);
+
+			cis->cis_data->cur_pattern_mode = sensor_ctl->testPatternMode;
+		}
+	}
 
 p_err:
 	return ret;
@@ -3600,12 +3972,16 @@ static struct is_cis_ops cis_ops_gn3 = {
 	.cis_set_initial_exposure = sensor_cis_set_initial_exposure,
 //	.cis_recover_stream_on = sensor_gn3_cis_recover_stream_on,
 //	.cis_recover_stream_off = sensor_gn3_cis_recover_stream_off,
-	.cis_set_test_pattern = sensor_cis_set_test_pattern,
+	.cis_set_test_pattern = sensor_gn3_cis_set_test_pattern,
 	.cis_update_seamless_mode = sensor_gn3_cis_update_seamless_mode,
 	.cis_wait_seamless_update_delay = sensor_gn3_cis_wait_seamless_update_delay,
+	.cis_get_updated_binning_ratio = sensor_gn3_cis_get_updated_binning_ratio,
+	//.cis_update_latest_seamless_state = sensor_cis_update_latest_seamless_state,
+	.cis_set_remosaic_crop_shift_info = sensor_gn3_cis_set_remosaic_crop_shift_info,
 };
 
-static int cis_gn3_probe(struct i2c_client *client)
+static int cis_gn3_probe(struct i2c_client *client,
+	const struct i2c_device_id *id)
 {
 	int ret;
 	u32 mclk_freq_khz;
@@ -3618,7 +3994,7 @@ static int cis_gn3_probe(struct i2c_client *client)
 	const int *verify_sensor_mode = NULL;
 	int verify_sensor_mode_size = 0;
 
-	ret = sensor_cis_probe(client, 0, &sensor_peri);
+	ret = sensor_cis_probe(client, id, &sensor_peri);
 	if (ret) {
 		probe_info("%s: sensor_cis_probe ret(%d)\n", __func__, ret);
 		return ret;
@@ -3671,9 +4047,10 @@ static int cis_gn3_probe(struct i2c_client *client)
 			sensor_gn3_max_retention_num = ARRAY_SIZE(sensor_gn3_setfile_A_19p2_sizes_retention);
 			sensor_gn3_load_sram = sensor_gn3_setfiles_A_19p2_load_sram;
 			sensor_gn3_load_sram_size = sensor_gn3_setfile_A_19p2_sizes_load_sram;
+			sensor_gn3_max_load_sram_num = ARRAY_SIZE(sensor_gn3_setfile_A_19p2_sizes_load_sram);
 #endif
 		} else {
-			err("%s setfile index out of bound, take default (setfile_A mclk: 19.2MHz)", __func__);
+			err("setfile index out of bound, take default (setfile_A mclk: 19.2MHz)");
 			sensor_gn3_global = sensor_gn3_setfile_A_19p2_Global;
 			sensor_gn3_global_size = ARRAY_SIZE(sensor_gn3_setfile_A_19p2_Global);
 #if IS_ENABLED(CIS_CALIBRATION)
@@ -3696,6 +4073,7 @@ static int cis_gn3_probe(struct i2c_client *client)
 			sensor_gn3_max_retention_num = ARRAY_SIZE(sensor_gn3_setfile_A_19p2_sizes_retention);
 			sensor_gn3_load_sram = sensor_gn3_setfiles_A_19p2_load_sram;
 			sensor_gn3_load_sram_size = sensor_gn3_setfile_A_19p2_sizes_load_sram;
+			sensor_gn3_max_load_sram_num = ARRAY_SIZE(sensor_gn3_setfile_A_19p2_sizes_load_sram);
 #endif
 		}
 	}
@@ -3722,9 +4100,10 @@ static int cis_gn3_probe(struct i2c_client *client)
 			sensor_gn3_max_retention_num = ARRAY_SIZE(sensor_gn3_setfiles_A_retention);
 			sensor_gn3_load_sram = sensor_gn3_setfile_A_load_sram;
 			sensor_gn3_load_sram_size = sensor_gn3_setfile_A_sizes_load_sram;
+			sensor_gn3_max_load_sram_num = ARRAY_SIZE(sensor_gn3_setfile_A_sizes_load_sram);
 #endif
 		} else {
-			err("%s setfile index out of bound, take default (setfile_A)", __func__);
+			err("setfile index out of bound, take default (setfile_A)");
 			sensor_gn3_global = sensor_gn3_setfile_A_Global;
 			sensor_gn3_global_size = ARRAY_SIZE(sensor_gn3_setfile_A_Global);
 			sensor_gn3_setfiles = sensor_gn3_setfiles_A;
@@ -3743,9 +4122,32 @@ static int cis_gn3_probe(struct i2c_client *client)
 			sensor_gn3_max_retention_num = ARRAY_SIZE(sensor_gn3_setfiles_A_retention);
 			sensor_gn3_load_sram = sensor_gn3_setfile_A_load_sram;
 			sensor_gn3_load_sram_size = sensor_gn3_setfile_A_sizes_load_sram;
+			sensor_gn3_max_load_sram_num = ARRAY_SIZE(sensor_gn3_setfile_A_sizes_load_sram);
 #endif
 		}
 	}
+#endif
+
+#ifdef USE_SENSOR_TEST_SETTING
+	is_vender_ts_set_default_setting_for_test(SENSOR_NAME_S5KGN3,
+		sensor_gn3_global,
+		sensor_gn3_global_size,
+		sensor_gn3_setfiles,
+		sensor_gn3_setfile_sizes,
+		(void *)sensor_gn3_pllinfos,
+		sensor_gn3_max_setfile_num);
+
+#if IS_ENABLED(USE_CAMERA_SENSOR_RETENTION)
+	is_vender_ts_set_default_retention_setting_for_test(SENSOR_NAME_S5KGN3,
+		sensor_gn3_global_retention,
+		sensor_gn3_global_retention_size,
+		sensor_gn3_retention,
+		sensor_gn3_retention_size,
+		sensor_gn3_max_retention_num,
+		sensor_gn3_load_sram,
+		sensor_gn3_load_sram_size,
+		sensor_gn3_max_load_sram_num);
+#endif
 #endif
 
 	if (cis->vendor_use_adaptive_mipi) {
@@ -3803,7 +4205,7 @@ static int __init sensor_cis_gn3_init(void)
 
 	ret = i2c_add_driver(&sensor_cis_gn3_driver);
 	if (ret)
-		err("failed to add %s driver: %d\n",
+		err("failed to add %s driver: %d",
 			sensor_cis_gn3_driver.driver.name, ret);
 
 	return ret;

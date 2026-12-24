@@ -41,16 +41,16 @@ static inline void __is_hw_lme_end_notifier(struct is_hw_ip *hw_ip, u32 instance
 	is_lib_isp_event_notifier(hw_ip, &hw_lme->lib[instance],
 			instance, fcount, LME_EVENT_FRAME_END, strip_index, NULL);
 
-	msdbg_hw(3, "%s: hw_mv: kva 0x%llx byte %d\n", instance, hw_ip, __func__,
+	msdbg_hw(3, "%s: hw_mv: kva 0x%lx byte %d\n", instance, hw_ip, __func__,
 		hw_lme->data.hw_mv_kva, hw_lme->data.hw_mv_bytes);
 
-	msdbg_hw(3, "%s: hw_sad: kva 0x%llx byte %d\n", instance, hw_ip, __func__,
+	msdbg_hw(3, "%s: hw_sad: kva 0x%lx byte %d\n", instance, hw_ip, __func__,
 		hw_lme->data.hw_sad_kva, hw_lme->data.hw_sad_bytes);
 
-	msdbg_hw(3, "%s: sw_mv: kva 0x%llx byte %d\n", instance, hw_ip, __func__,
+	msdbg_hw(3, "%s: sw_mv: kva 0x%lx byte %d\n", instance, hw_ip, __func__,
 		hw_lme->data.sw_mv_kva, hw_lme->data.sw_mv_bytes);
 
-	msdbg_hw(3, "%s: sw_hdr_mv: kva 0x%llx byte %d\n", instance, hw_ip, __func__,
+	msdbg_hw(3, "%s: sw_hdr_mv: kva 0x%lx byte %d\n", instance, hw_ip, __func__,
 		hw_lme->data.sw_hdr_mv_kva, hw_lme->data.sw_hdr_mv_bytes);
 }
 
@@ -60,7 +60,7 @@ static void __is_hw_lme_end_tasklet(unsigned long data)
 	struct is_hw_lme *hw_lme = (struct is_hw_lme *)hw_ip->priv_info;
 	u32 instance = atomic_read(&hw_ip->instance);
 
-	msdbg_hw(2, "%s: src 0x%x\n",
+	msdbg_hw(2, "%s: src 0x%lx\n",
 		instance, hw_ip, __func__, hw_lme->irq_state[LME_INTR]);
 
 	__is_hw_lme_end_notifier(hw_ip, instance);
@@ -180,12 +180,12 @@ static int is_hw_lme_handle_interrupt(u32 id, void *context)
 					strip_index, NULL);
 		} else {
 			atomic_add(1, &hw_ip->count.fs);
-			_is_hw_frame_dbg_trace(hw_ip, hw_fcount,
+			CALL_HW_OPS(hw_ip, dbg_trace, hw_ip, hw_fcount,
 					DEBUG_POINT_FRAME_START);
 			if (!atomic_read(&hardware->streaming[hardware->sensor_position[instance]]))
-				dbg_lme(4, "[F:%d]F.S\n", hw_fcount);
+				dbg_lme(4, "[F:%d]F.S\n", instance, hw_ip, hw_fcount);
 
-			is_hardware_frame_start(hw_ip, instance);
+			CALL_HW_OPS(hw_ip, frame_start, hw_ip, instance);
 		}
 	}
 
@@ -201,15 +201,15 @@ static int is_hw_lme_handle_interrupt(u32 id, void *context)
 					strip_index, NULL);
 #endif
 		} else {
-			_is_hw_frame_dbg_trace(hw_ip, hw_fcount,
+			CALL_HW_OPS(hw_ip, dbg_trace, hw_ip, hw_fcount,
 					DEBUG_POINT_FRAME_END);
 			atomic_add(hw_ip->num_buffers, &hw_ip->count.fe);
 
-			is_hardware_frame_done(hw_ip, NULL, -1, IS_HW_CORE_END,
+			CALL_HW_OPS(hw_ip, frame_done, hw_ip, NULL, -1, IS_HW_CORE_END,
 					IS_SHOT_SUCCESS, true);
 
 			if (!atomic_read(&hardware->streaming[hardware->sensor_position[instance]]))
-				dbg_lme(4, "[F:%d]F.E\n", hw_fcount);
+				dbg_lme(4, "[F:%d]F.E\n", instance, hw_ip, hw_fcount);
 
 			if (atomic_read(&hw_ip->count.fs) < atomic_read(&hw_ip->count.fe)) {
 				mserr_hw("fs(%d), fe(%d), dma(%d), status(0x%x)",
@@ -383,7 +383,7 @@ static int __nocfi is_hw_lme_open(struct is_hw_ip *hw_ip, u32 instance,
 	frame_manager_probe(hw_ip->framemgr, hw_ip->id, "HWLME");
 	frame_manager_open(hw_ip->framemgr, IS_MAX_HW_FRAME);
 
-	hw_ip->priv_info = vzalloc(sizeof(struct is_hw_lme));
+	hw_ip->priv_info = pablo_zalloc(sizeof(struct is_hw_lme), GFP_KERNEL);
 	if (!hw_ip->priv_info) {
 		mserr_hw("hw_ip->priv_info(null)", instance, hw_ip);
 		ret = -ENOMEM;
@@ -425,7 +425,7 @@ static int __nocfi is_hw_lme_open(struct is_hw_ip *hw_ip, u32 instance,
 	}
 
 	for (i = 0; i < IS_STREAM_COUNT; ++i) {
-		hw_lme->iq_set[i].regs = vzalloc(sizeof(struct cr_set) * reg_cnt);
+		hw_lme->iq_set[i].regs = pablo_zalloc(sizeof(struct cr_set) * reg_cnt, GFP_KERNEL);
 		if (!hw_lme->iq_set[i].regs) {
 			mserr_hw("failed to alloc iq_set.regs", instance, hw_ip);
 			ret = -ENOMEM;
@@ -434,7 +434,7 @@ static int __nocfi is_hw_lme_open(struct is_hw_ip *hw_ip, u32 instance,
 	}
 
 	for (j = 0; j < COREX_MAX; ++j) {
-		hw_lme->cur_hw_iq_set[j].regs = vzalloc(sizeof(struct cr_set) * reg_cnt);
+		hw_lme->cur_hw_iq_set[j].regs = pablo_zalloc(sizeof(struct cr_set) * reg_cnt, GFP_KERNEL);
 		if (!hw_lme->cur_hw_iq_set[j].regs) {
 			mserr_hw("failed to alloc cur_iq_set.regs", instance, hw_ip);
 			ret = -ENOMEM;
@@ -458,13 +458,13 @@ static int __nocfi is_hw_lme_open(struct is_hw_ip *hw_ip, u32 instance,
 
 err_cur_regs_alloc:
 	while (j-- > 0) {
-		vfree(hw_lme->cur_hw_iq_set[j].regs);
+		pablo_free(hw_lme->cur_hw_iq_set[j].regs);
 		hw_lme->cur_hw_iq_set[j].regs = NULL;
 	}
 
 err_regs_alloc:
 	while (i-- > 0) {
-		vfree(hw_lme->iq_set[i].regs);
+		pablo_free(hw_lme->iq_set[i].regs);
 		hw_lme->iq_set[i].regs = NULL;
 	}
 
@@ -473,7 +473,7 @@ err_regs_alloc:
 
 err_chain_create:
 err_lib_func:
-	vfree(hw_ip->priv_info);
+	pablo_free(hw_ip->priv_info);
 	hw_ip->priv_info = NULL;
 err_alloc:
 	frame_manager_close(hw_ip->framemgr);
@@ -530,6 +530,7 @@ static int is_hw_lme_init(struct is_hw_ip *hw_ip, u32 instance,
 			}
 		}
 	}
+	hw_ip->frame_type = f_type;
 
 	if (hw_ip->lib_mode == LME_USE_ONLY_DDK) {
 		set_bit(HW_INIT, &hw_ip->state);
@@ -537,11 +538,24 @@ static int is_hw_lme_init(struct is_hw_ip *hw_ip, u32 instance,
 	}
 
 	if (IS_ENABLED(CONFIG_LME_MBMV_INTERNAL_BUFFER)) {
-		subdev_lme = group->subdev[ENTRY_LME_MBMV];
-		is_hardware_alloc_internal_buffer(device, subdev_lme,
-			device->group_lme.leader.vid,
+		subdev_lme = &hw_lme->subdev[instance];
+		ret =  is_subdev_probe(subdev_lme, instance, ENTRY_LME_MBMV,
+			"LME_MBMV", NULL);
+		if (ret) {
+			mserr_hw("[%s] failed to is_subdev_probe. ret %d", instance, hw_ip,
+				subdev_lme->name, ret);
+			return -EINVAL;
+		}
+
+		ret = is_hardware_alloc_internal_buffer(device, subdev_lme,
+			IS_VIDEO_LME0_NUM,
 			LME_IMAGE_MAX_WIDTH / 16, LME_IMAGE_MAX_HEIGHT / 16,
 			DMA_INOUT_BIT_WIDTH_16BIT, LME_TNR_MODE_MIN_BUFFER_NUM, "LME_MBMV");
+		if (ret) {
+			mserr_hw("[%s] failed to is_hardware_alloc_internal_buffer. ret %d",
+				instance, hw_ip, subdev_lme->name, ret);
+			return -EINVAL;
+		}
 	}
 
 	set_bit(HW_INIT, &hw_ip->state);
@@ -576,7 +590,7 @@ static int is_hw_lme_deinit(struct is_hw_ip *hw_ip, u32 instance)
 	}
 
 	if (IS_ENABLED(CONFIG_LME_MBMV_INTERNAL_BUFFER)) {
-		subdev_lme = hw_ip->group[instance]->subdev[ENTRY_LME_MBMV];
+		subdev_lme = &hw_lme->subdev[instance];
 		is_hardware_free_internal_buffer(device, subdev_lme);
 	}
 
@@ -612,19 +626,19 @@ static int is_hw_lme_close(struct is_hw_ip *hw_ip, u32 instance)
 
 	for (i = 0; i < COREX_MAX; ++i) {
 		if (hw_lme->cur_hw_iq_set[i].regs) {
-			vfree(hw_lme->cur_hw_iq_set[i].regs);
+			pablo_free(hw_lme->cur_hw_iq_set[i].regs);
 			hw_lme->cur_hw_iq_set[i].regs = NULL;
 		}
 	}
 
 	for (i = 0; i < IS_STREAM_COUNT; ++i) {
 		if (hw_lme->iq_set[i].regs) {
-			vfree(hw_lme->iq_set[i].regs);
+			pablo_free(hw_lme->iq_set[i].regs);
 			hw_lme->iq_set[i].regs = NULL;
 		}
 	}
 
-	vfree(hw_ip->priv_info);
+	pablo_free(hw_ip->priv_info);
 	hw_ip->priv_info = NULL;
 
 	frame_manager_close(hw_ip->framemgr);
@@ -788,8 +802,13 @@ static int __is_hw_lme_set_rdma(struct is_hw_ip *hw_ip, struct is_hw_lme *hw_lme
 			total_width = 2 * DIV_ROUND_UP(param_set->dma.output_width, 16);
 			line_count = DIV_ROUND_UP(param_set->dma.output_height, 16);
 
-			input_dva[0] = hw_lme->mbmv1_dva[0] + total_width * (line_count - 1);
-			input_dva[1] = hw_lme->mbmv0_dva[0];
+			if (IS_ENABLED(LME_PERFRAME_SWRESET) && !hw_lme->config[instance].first_frame) {
+				input_dva[0] = hw_lme->mbmv0_dva[0];
+				input_dva[1] = hw_lme->mbmv1_dva[0] + total_width * (line_count - 1);
+			} else {
+				input_dva[0] = hw_lme->mbmv1_dva[0] + total_width * (line_count - 1);
+				input_dva[1] = hw_lme->mbmv0_dva[0];
+			}
 		}
 		cmd = param_set->dma.cur_input_cmd;
 		break;
@@ -926,6 +945,70 @@ static int __is_hw_lme_update_block_reg(struct is_hw_ip *hw_ip,
 	ret = __is_hw_lme_bypass(hw_ip, set_id, param_set);
 
 	return ret;
+}
+
+static void __is_hw_lme_update_param_internal_buf(struct is_hw_ip *hw_ip, struct is_frame *frame,
+						u32 instance, struct lme_param_set *param_set)
+{
+	struct is_framemgr *internal_framemgr = NULL;
+	struct is_frame *internal_frame = NULL;
+	struct is_subdev *subdev_lme;
+	struct is_sub_frame *sframe;
+	struct is_hw_lme *hw_lme;
+	u32 cap_node_num = 0;
+	int i, buffer_idx;
+
+	hw_lme = (struct is_hw_lme *)hw_ip->priv_info;
+	subdev_lme = &hw_lme->subdev[instance];
+	internal_framemgr = GET_SUBDEV_I_FRAMEMGR(subdev_lme);
+
+	if (!internal_framemgr) {
+		mserr_hw("internal framemgr is NULL", instance, hw_ip);
+		return;
+	}
+
+	for (buffer_idx = 0; buffer_idx < LME_TNR_MODE_MIN_BUFFER_NUM; buffer_idx++) {
+		internal_frame = &internal_framemgr->frames[buffer_idx];
+		if (!internal_frame) {
+			mserr_hw("internal frame is NULL", instance, hw_ip);
+			return;
+		}
+		cap_node_num = is_subdev_internal_get_cap_node_num(subdev_lme);
+		for (i = 0; i < cap_node_num; i++) {
+			sframe = &internal_frame->cap_node.sframe[i];
+
+			if (sframe->id == IS_LVN_LME_MBMV0) {
+				is_hardware_dma_cfg_32bit("lme_mbmv0", hw_ip,
+					frame, frame->cur_buf_index,
+					frame->num_buffers,
+					&param_set->dma.cur_input_cmd,
+					param_set->dma.input_plane,
+					hw_lme->mbmv0_dva,
+					(u32 *)&sframe->dva[0]);
+				dbg_lme(4,
+					"[MBMV0]cmd:%d,dva[0]:0x%llx,frame_dva[0]:0x%llx\n",
+					param_set->dma.cur_input_cmd,
+					hw_lme->mbmv0_dva[0], sframe->dva[0]);
+			} else if (sframe->id == IS_LVN_LME_MBMV1 &&
+				hw_lme->lme_mode == LME_MODE_TNR) {
+				is_hardware_dma_cfg_32bit("lme_mbmv1",
+					hw_ip, frame,
+					frame->cur_buf_index,
+					frame->num_buffers,
+					&param_set->dma.cur_input_cmd,
+					param_set->dma.input_plane,
+					hw_lme->mbmv1_dva,
+					(u32 *)&sframe->dva[0]);
+				dbg_lme(4,
+					"[MBMV1]cmd:%d,dva[0]:0x%llx,frame_dva[0]:0x%llx\n",
+					param_set->dma.cur_input_cmd,
+					hw_lme->mbmv1_dva[0],
+					sframe->dva[0]);
+			} else {
+				mserr_hw("vid(%d) is invalid", instance, hw_ip, sframe->id);
+			}
+		}
+	}
 }
 
 static void __is_hw_lme_update_param(struct is_hw_ip *hw_ip, struct is_param_region *p_region,
@@ -1083,7 +1166,10 @@ static int __is_hw_lme_set_size_regs(struct is_hw_ip *hw_ip, struct lme_param_se
 	lme_hw_s_mvct_size(hw_ip->regs[REG_SETA], set_id, cur_width, cur_height);
 
 #if (DDK_INTERFACE_VER == 0x1010)
-	lme_hw_s_first_frame(hw_ip->regs[REG_SETA], set_id, config->first_frame);
+	if (IS_ENABLED(LME_PERFRAME_SWRESET))
+		lme_hw_s_first_frame(hw_ip->regs[REG_SETA], set_id, 1); /* for per frame rotation reset */
+	else
+		lme_hw_s_first_frame(hw_ip->regs[REG_SETA], set_id, config->first_frame);
 #endif
 
 	spin_unlock_irqrestore(&lme_out_slock, flag);
@@ -1135,6 +1221,11 @@ static int is_hw_lme_shot(struct is_hw_ip *hw_ip, struct is_frame *frame,
 
 	is_reprocessing = test_bit(IS_ISCHAIN_REPROCESSING, &device->state);
 
+	if (IS_ENABLED(LME_PERFRAME_SWRESET)) {
+		if (CALL_HWIP_OPS(hw_ip, restore, instance))
+			mserr_hw("failed to per-frame reset", instance, hw_ip);
+	}
+
 	if (frame->type == SHOT_TYPE_INTERNAL) {
 		cmd_cur_input = param_set->dma.cur_input_cmd;
 		param_set->dma.cur_input_cmd = DMA_INPUT_COMMAND_DISABLE;
@@ -1177,6 +1268,10 @@ static int is_hw_lme_shot(struct is_hw_ip *hw_ip, struct is_frame *frame,
 	/* Only support TNR mode (video mode) */
 	hw_lme->lme_mode = LME_MODE_TNR;
 
+#if IS_ENABLED(CONFIG_LME_MBMV_INTERNAL_BUFFER)
+	__is_hw_lme_update_param_internal_buf(hw_ip, frame, instance, param_set);
+#endif
+
 	cmd_cur_input = is_hardware_dma_cfg("lme_cur", hw_ip,
 				frame, cur_idx, frame->num_buffers,
 				&param_set->dma.cur_input_cmd,
@@ -1184,7 +1279,7 @@ static int is_hw_lme_shot(struct is_hw_ip *hw_ip, struct is_frame *frame,
 				param_set->cur_input_dva,
 				frame->dvaddr_buffer);
 
-	dbg_lme(4, "[HW][%s][CUR_IN] cmd: %d, input_dva: 0x%x, dvaddr_buffer[0]: 0x%llx\n",
+	dbg_lme(4, "[HW][%s][CUR_IN] cmd: %d, input_dva: 0x%x, dvaddr_buffer[0]: 0x%x\n",
 		__func__, param_set->dma.cur_input_cmd,
 		param_set->cur_input_dva[0], frame->dvaddr_buffer[0]);
 
@@ -1214,29 +1309,6 @@ static int is_hw_lme_shot(struct is_hw_ip *hw_ip, struct is_frame *frame,
 		__func__, param_set->dma.prev_input_cmd,
 		param_set->prev_input_dva[0], frame->lmesTargetAddress[0]);
 
-#if IS_ENABLED(CONFIG_LME_MBMV_INTERNAL_BUFFER)
-	is_hardware_dma_cfg_32bit("lme_mbmv0", hw_ip,
-			frame, cur_idx, frame->num_buffers,
-			&param_set->dma.cur_input_cmd,
-			param_set->dma.input_plane,
-			hw_lme->mbmv0_dva,
-			frame->lmembmv0TargetAddress);
-	dbg_lme(4, "[HW][%s][MBMV0_IN_OUT] cmd: %d, mbmv0_dva[0]: 0x%x, lmembmv0TargetAddress[0]: 0x%x\n", __func__,
-		param_set->dma.cur_input_cmd, hw_lme->mbmv0_dva[0], frame->lmembmv0TargetAddress[0]);
-
-	if (hw_lme->lme_mode == LME_MODE_TNR) {
-		is_hardware_dma_cfg_32bit("lme_mbmv1", hw_ip,
-				frame, cur_idx, frame->num_buffers,
-				&param_set->dma.cur_input_cmd,
-				param_set->dma.input_plane,
-				hw_lme->mbmv1_dva,
-				frame->lmembmv1TargetAddress);
-
-		dbg_lme(4, "[HW][%s][MBMV1_IN_OUT] cmd: %d, mbmv1_dva[0]: 0x%x, lmembmv1TargetAddress[0]: 0x%x\n",
-			__func__, param_set->dma.cur_input_cmd, hw_lme->mbmv1_dva[0], frame->lmembmv1TargetAddress[0]);
-	}
-#endif
-
 	cmd_output = is_hardware_dma_cfg_32bit("lme_pure", hw_ip,
 			frame, cur_idx, frame->num_buffers,
 			&param_set->dma.output_cmd,
@@ -1254,7 +1326,7 @@ static int is_hw_lme_shot(struct is_hw_ip *hw_ip, struct is_frame *frame,
 			param_set->output_kva_motion_pure,
 			frame->lmecKTargetAddress);
 
-	dbg_lme(4, "[HW][%s][MV_OUT_KVA] output_kva_motion_pure[0]: 0x%llx, lmecKTargetAddress[0]: 0x%llx\n",
+	dbg_lme(4, "[HW][%s][MV_OUT_KVA] output_kva_motion_pure[0]: 0x%lx, lmecKTargetAddress[0]: 0x%lx\n",
 		__func__, param_set->output_kva_motion_pure[0], frame->lmecKTargetAddress[0]);
 
 #if IS_ENABLED(CONFIG_LME_SAD)
@@ -1276,7 +1348,7 @@ static int is_hw_lme_shot(struct is_hw_ip *hw_ip, struct is_frame *frame,
 			param_set->output_kva_motion_processed,
 			frame->lmemKTargetAddress);
 
-	dbg_lme(4, "[HW][%s][RTA_MV_OUT_KVA] output_kva_motion_processed[0]: 0x%llx, lmemKTargetAddress[0]: 0x%llx\n",
+	dbg_lme(4, "[HW][%s][RTA_MV_OUT_KVA] output_kva_motion_processed[0]: 0x%lx, lmemKTargetAddress[0]: 0x%lx\n",
 		__func__, param_set->output_kva_motion_processed[0], frame->lmemKTargetAddress[0]);
 
 config:
@@ -1338,7 +1410,7 @@ config:
 			return ret;
 
 		if (likely(!test_bit(hw_ip->id, &debug_iq))) {
-			_is_hw_frame_dbg_trace(hw_ip, fcount, DEBUG_POINT_RTA_REGS_E);
+			CALL_HW_OPS(hw_ip, dbg_trace, hw_ip, fcount, DEBUG_POINT_RTA_REGS_E);
 			ret = __is_hw_lme_set_rta_regs(hw_ip, set_id, instance);
 			if (ret) {
 				mserr_hw("__is_hw_lme_set_rta_regs is fail", instance, hw_ip);
@@ -1356,6 +1428,9 @@ config:
 		hw_lme->config[instance].lme_in_h = param_set->dma.cur_input_height;
 
 		lme_hw_s_mvct(hw_ip->regs[REG_SETA], set_id);
+#ifdef  LME_PERFRAME_SWRESET
+		hw_lme->config[instance].first_frame = 1;
+#endif
 	}
 
 	ret = __is_hw_lme_set_size_regs(hw_ip, param_set, instance, set_id);
@@ -1470,7 +1545,7 @@ static int is_hw_lme_frame_ndone(struct is_hw_ip *hw_ip, struct is_frame *frame,
 
 	output_id = IS_HW_CORE_END;
 	if (test_bit(hw_ip->id, &frame->core_flag)) {
-		ret = is_hardware_frame_done(hw_ip, frame, -1,
+		ret = CALL_HW_OPS(hw_ip, frame_done, hw_ip, frame, -1,
 			output_id, done_type, false);
 	}
 
@@ -1629,13 +1704,13 @@ static int is_hw_lme_set_config(struct is_hw_ip *hw_ip, u32 chain_id,
 
 	if ((hw_lme->config[instance].lme_in_w != lme_config->lme_in_w)
 		|| (hw_lme->config[instance].lme_in_h != lme_config->lme_in_h))
-		msinfo_hw("[F:%d] LME in size changed: %d x %d  -> %d x %d", instance, hw_ip, fcount,
+		msinfo_hw("[F:%d] LME in size changed: %d x %d  -> %d x %d\n", instance, hw_ip, fcount,
 			hw_lme->config[instance].lme_in_w, hw_lme->config[instance].lme_in_h,
 			lme_config->lme_in_w, lme_config->lme_in_h);
 
 #if (DDK_INTERFACE_VER == 0x1010)
 	if (hw_lme->config[instance].first_frame != lme_config->first_frame)
-		msinfo_hw("[F:%d] LME first_frame changed: %d -> %d", instance, hw_ip, fcount,
+		msinfo_hw("[F:%d] LME first_frame changed: %d -> %d\n", instance, hw_ip, fcount,
 			hw_lme->config[instance].first_frame, lme_config->first_frame);
 #endif
 
@@ -1656,7 +1731,7 @@ static int is_hw_lme_notify_timeout(struct is_hw_ip *hw_ip, u32 instance)
 	}
 
 	if (test_bit(HW_END, &hw_ip->state))
-		msinfo_hw("HW end interrupt occur but no end callback", instance, hw_ip);
+		msinfo_hw("HW end interrupt occur but no end callback\n", instance, hw_ip);
 
 	/* DEBUG */
 	lme_hw_dump(hw_ip->regs[REG_SETA]);

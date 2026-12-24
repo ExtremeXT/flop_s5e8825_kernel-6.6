@@ -11,7 +11,7 @@
 #include <linux/kernel.h>
 
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 
 #include "is-device-ischain.h"
 #include "is-control-sensor.h"
@@ -20,8 +20,8 @@
 #include "is-vender-specific.h"
 #include "pablo-obte.h"
 
-static u8 rta_static_data[STATIC_DATA_SIZE];
-static u8 ddk_static_data[STATIC_DATA_SIZE];
+static u8 rta_static_data[STATIC_DATA_SIZE_RTA];
+static u8 ddk_static_data[STATIC_DATA_SIZE_DDK];
 
 /* helper functions */
 static inline struct is_module_enum *get_subdev_module_enum(struct is_sensor_interface *itf)
@@ -1009,7 +1009,7 @@ int get_sensor_flag(struct is_sensor_interface *itf,
 	if (ex_mode == EX_AEB) {
 		*stat_control_type = SENSOR_STAT_NOTHING;
 		*exposure_count = EXPOSURE_GAIN_COUNT_2;
-		*hdr_mode_type = SENSOR_HDR_MODE_2AEB;
+		*hdr_mode_type = SENSOR_HDR_MODE_2AEB_2VC;
 	} else if (sensor_peri->cis.cis_data->is_data.wdr_enable) {
 		if (ex_mode == EX_3DHDR || ex_mode == EX_SEAMLESS_TETRA) {
 			if (!strcmp(module->sensor_maker, "SLSI"))
@@ -1162,7 +1162,12 @@ u32 set_sensor_12bit_state(struct is_sensor_interface *itf, enum is_sensor_12bit
 
 	cis_data->cur_12bit_mode = state;
 
-	dbg_sensor(1, "[%s] state(%d), cur_12bit_mode(%d)\n", __func__, state, cis_data->cur_12bit_mode);
+	if (cis_data->cur_12bit_mode != cis_data->pre_12bit_mode)
+		info("[%s][%d][%s][AE_CTL] pre(%d)->cur(%d)\n", __func__, sensor_peri->cis.id,
+			sensor_peri->module->sensor_name, cis_data->pre_12bit_mode, cis_data->cur_12bit_mode);
+
+	dbg_sensor(1, "[%s][%d][%s] state(%d)\n", __func__, sensor_peri->cis.id,
+		sensor_peri->module->sensor_name, state);
 
 	return 0;
 }
@@ -1188,7 +1193,7 @@ u32 get_sensor_12bit_state(struct is_sensor_interface *itf, enum is_sensor_12bit
 	return 0;
 }
 
-u32 set_cropped_remosaic(struct is_sensor_interface *itf, u32 zoom_ratio)
+u32 set_remosaic_zoom_ratio(struct is_sensor_interface *itf, u32 zoom_ratio)
 {
 	struct is_device_sensor_peri *sensor_peri = NULL;
 	cis_shared_data *cis_data = NULL;
@@ -1204,7 +1209,41 @@ u32 set_cropped_remosaic(struct is_sensor_interface *itf, u32 zoom_ratio)
 
 	cis_data->cur_remosaic_zoom_ratio = zoom_ratio;
 
-	dbg_sensor(1, "[%s] zoom_ratio(%d), cur_remosaic_zoom_ratio(%d)\n", __func__, zoom_ratio, cis_data->cur_remosaic_zoom_ratio);
+	if (cis_data->cur_remosaic_zoom_ratio != cis_data->pre_remosaic_zoom_ratio)
+		info("[%s][%d][%s][AE_CTL] pre(%d)->cur(%d)\n", __func__, sensor_peri->cis.id,
+			sensor_peri->module->sensor_name,
+			cis_data->pre_remosaic_zoom_ratio, cis_data->cur_remosaic_zoom_ratio);
+
+	dbg_sensor(1, "[%s][%d][%s] zoom_ratio(%d)\n", __func__, sensor_peri->cis.id,
+		sensor_peri->module->sensor_name, zoom_ratio);
+
+	return 0;
+}
+
+u32 get_remosaic_zoom_ratio(struct is_sensor_interface *itf, u32 *zoom_ratio)
+{
+	struct is_device_sensor_peri *sensor_peri = NULL;
+	cis_shared_data *cis_data = NULL;
+
+	WARN_ON(!itf);
+	WARN_ON(itf->magic != SENSOR_INTERFACE_MAGIC);
+
+	if (IS_ENABLED(CONFIG_CAMERA_CIS_ZEBU_OBJ))
+		return 0;
+
+	sensor_peri = container_of(itf, struct is_device_sensor_peri, sensor_interface);
+	WARN_ON(!sensor_peri);
+
+	cis_data = sensor_peri->cis.cis_data;
+	WARN_ON(!cis_data);
+
+	if (cis_data->sen_vsync_count == cis_data->pre_remosaic_zoom_ratio_vsync) {
+		*zoom_ratio = cis_data->pre_remosaic_zoom_ratio_backup;
+	}else {
+		*zoom_ratio = cis_data->pre_remosaic_zoom_ratio;
+	}
+
+	dbg_sensor(1, "[%d][%s] zoom_ratio(%d)\n", sensor_peri->cis.id, __func__, *zoom_ratio);
 
 	return 0;
 }
@@ -2022,12 +2061,13 @@ int update_sensor_dynamic_meta(struct is_sensor_interface *itf,
 
 #ifdef USE_OIS_HALL_DATA_FOR_VDIS
 	/* update ois hall data */
-#ifdef OIS_ANGLE_SUPPORT
-	if (sensor_peri->cis.expecting_aa_dm[index].vendor_oisHallData.index == index)	{
+#ifdef CONFIG_CAMERA_USE_INTERNAL_MCU
+	if (sensor_peri->cis.expecting_aa_dm[index].vendor_oisHallData.index == index)
 #endif
+	{
 		dm->aa.vendor_oisHallData.readTimeStamp = sensor_peri->cis.expecting_aa_dm[index].vendor_oisHallData.readTimeStamp;
-#ifdef OIS_ANGLE_SUPPORT
-                dm->aa.vendor_oisHallData.defaultAngle = sensor_peri->cis.expecting_aa_dm[index].vendor_oisHallData.defaultAngle;
+#ifdef CONFIG_CAMERA_USE_INTERNAL_MCU
+		dm->aa.vendor_oisHallData.defaultAngle = sensor_peri->cis.expecting_aa_dm[index].vendor_oisHallData.defaultAngle;
 #else
 		dm->aa.vendor_oisHallData.counter = sensor_peri->cis.expecting_aa_dm[index].vendor_oisHallData.counter;
 #endif
@@ -2043,7 +2083,7 @@ int update_sensor_dynamic_meta(struct is_sensor_interface *itf,
 		dm->aa.vendor_oisHallData.X_AngVel[3] = sensor_peri->cis.expecting_aa_dm[index].vendor_oisHallData.X_AngVel[3];
 		dm->aa.vendor_oisHallData.Y_AngVel[3] = sensor_peri->cis.expecting_aa_dm[index].vendor_oisHallData.Y_AngVel[3];
 		dm->aa.vendor_oisHallData.Z_AngVel[3] = sensor_peri->cis.expecting_aa_dm[index].vendor_oisHallData.Z_AngVel[3];
-#ifdef OIS_ANGLE_SUPPORT
+#ifdef CONFIG_CAMERA_USE_INTERNAL_MCU
 		dm->aa.vendor_oisHallData.X_Angle[0] = sensor_peri->cis.expecting_aa_dm[index].vendor_oisHallData.X_Angle[0];
 		dm->aa.vendor_oisHallData.Y_Angle[0] = sensor_peri->cis.expecting_aa_dm[index].vendor_oisHallData.Y_Angle[0];
 		dm->aa.vendor_oisHallData.X_Angle[1] = sensor_peri->cis.expecting_aa_dm[index].vendor_oisHallData.X_Angle[1];
@@ -2053,19 +2093,8 @@ int update_sensor_dynamic_meta(struct is_sensor_interface *itf,
 		dm->aa.vendor_oisHallData.X_Angle[3] = sensor_peri->cis.expecting_aa_dm[index].vendor_oisHallData.X_Angle[3];
 		dm->aa.vendor_oisHallData.Y_Angle[3] = sensor_peri->cis.expecting_aa_dm[index].vendor_oisHallData.Y_Angle[3];
 		sensor_peri->cis.expecting_aa_dm[index].vendor_oisHallData.index = EXPECT_DM_NUM + 1;
-
-		dbg_ois(" %s :(X_AngVel[0]= %d,X_AngVel[1]=%d,X_AngVel[2]=%d,X_AngVel[3]=%d)\n", __func__,
-			sensor_peri->cis.expecting_aa_dm[index].vendor_oisHallData.X_AngVel[0],
-			sensor_peri->cis.expecting_aa_dm[index].vendor_oisHallData.X_AngVel[1],
-			sensor_peri->cis.expecting_aa_dm[index].vendor_oisHallData.X_AngVel[2],
-			sensor_peri->cis.expecting_aa_dm[index].vendor_oisHallData.X_AngVel[3]);
-		dbg_ois(" %s :(X_Ang[0]= %d,X_Ang[1]=%d,X_Ang[2]=%d,X_Ang[3]=%d)\n", __func__,
-			sensor_peri->cis.expecting_aa_dm[index].vendor_oisHallData.X_Angle[0],
-			sensor_peri->cis.expecting_aa_dm[index].vendor_oisHallData.X_Angle[1],
-			sensor_peri->cis.expecting_aa_dm[index].vendor_oisHallData.X_Angle[2],
-			sensor_peri->cis.expecting_aa_dm[index].vendor_oisHallData.X_Angle[3]);
-	}
 #endif
+	}
 #endif
 
 	dbg_sensor(1, "[%s] (F:%d): expo(%lld), duration(%lld), sensitivity(%d), rollingShutterSkew(%lld)\n",
@@ -2131,8 +2160,7 @@ int copy_sensor_ctl(struct is_sensor_interface *itf,
 			sensor_peri->mcu->ois->coef = (u8)shot->uctl.lensUd.oisCoefVal;
 		}
 #endif
-
-#if defined(CONFIG_CAMERA_VENDER_MCD) || defined(CONFIG_CAMERA_VENDER_MCD_V2)
+#ifdef CONFIG_CAMERA_VENDER_MCD
 		if (sensor_peri->laser_af) {
 			sensor_peri->laser_af->rs_mode = shot->uctl.isModeUd.range_sensor_mode;
 		}
@@ -2385,15 +2413,30 @@ u32 request_frame_length_line(struct is_sensor_interface *itf, u32 framelengthli
 	struct is_device_sensor_peri *sensor_peri = NULL;
 	cis_shared_data *cis_data = NULL;
 	u32 frameDuration = 0;
+	struct is_device_sensor *device = NULL;
+	struct is_module_enum *module = NULL;
+	struct v4l2_subdev *subdev_module = NULL;
+	u32 ex_mode;
 
 	FIMC_BUG(!itf);
 
 	sensor_peri = container_of(itf, struct is_device_sensor_peri, sensor_interface);
 	FIMC_BUG(!sensor_peri);
 
+	module = sensor_peri->module;
+	subdev_module = module->subdev;
+	device = v4l2_get_subdev_hostdata(subdev_module);
+	ex_mode = is_sensor_g_ex_mode(device);
+
 	cis_data = sensor_peri->cis.cis_data;
 	FIMC_BUG(!cis_data);
 	frameDuration = is_sensor_convert_ns_to_us(sensor_peri->cis.cur_sensor_uctrl.frameDuration);
+	if (frameDuration == 0
+		&& ex_mode != EX_DUALFPS_480
+		&& ex_mode != EX_DUALFPS_960) {
+		frameDuration = ((1 * 1000 * 1000) / device->image.framerate);
+		dbg_sensor(1, "[%s] frameDuration(0 -> %d)\n", __func__, frameDuration);
+	}
 #ifdef CAMERA_REAR2
 	cis_data->min_frame_us_time = MAX(frameDuration, cis_data->min_sync_frame_us_time + framelengthline);
 #endif
@@ -3004,22 +3047,6 @@ struct is_subdev *get_vc_subdev(struct is_sensor_interface *itf,
 	return subdev;
 }
 
-static int update_pd_vc_buf_masking(struct v4l2_subdev *v4l2_subdev,
-	struct is_subdev *subdev, int idx, bool use)
-{
-	int ret;
-	struct is_sensor_subdev_ioctl_PD_arg args;
-
-	args.frame_idx = idx;
-	args.vc_dma = subdev;
-	args.start_end = use;
-	args.csi = (struct is_device_csi *)v4l2_get_subdevdata(v4l2_subdev);
-
-	ret = v4l2_subdev_call(v4l2_subdev, core, ioctl, SENSOR_IOCTL_CSI_S_PDBUF_MASKING, &args);
-
-	return ret;
-}
-
 int get_vc_dma_buf(struct is_sensor_interface *itf,
 		enum itf_vc_buf_data_type request_data_type,
 		u32 frame_count,
@@ -3090,15 +3117,6 @@ int get_vc_dma_buf(struct is_sensor_interface *itf,
 
 	framemgr_x_barrier_irqr(framemgr, FMGR_IDX_30, flags);
 
-	if (request_data_type == VC_BUF_DATA_TYPE_SENSOR_STAT1) {
-		if (!sensor->subdev_csi) {
-			err("Sensor sub_csi is null");
-			return -EINVAL;
-		}
-
-		update_pd_vc_buf_masking(sensor->subdev_csi, subdev, *buf_index, 1);
-	}
-
 	dbg_sensor(2, "[%s]: [%d][%s] index: %d, framecount: %d, addr: 0x%llx\n",
 		__func__, subdev->instance, subdev->name, *buf_index, frame_count, *buf_addr);
 
@@ -3115,17 +3133,10 @@ int put_vc_dma_buf(struct is_sensor_interface *itf,
 		enum itf_vc_buf_data_type request_data_type,
 		u32 index)
 {
-	struct is_device_sensor *sensor;
 	struct is_framemgr *framemgr;
 	struct is_frame *frame;
 	struct is_subdev *subdev = NULL;
 	unsigned long flags;
-
-	sensor = get_device_sensor(itf);
-	if (!sensor) {
-		err("failed to get sensor device");
-		return -ENODEV;
-	}
 
 	subdev = get_vc_subdev(itf, request_data_type);
 	if (IS_ERR_OR_NULL(subdev)) {
@@ -3158,14 +3169,6 @@ int put_vc_dma_buf(struct is_sensor_interface *itf,
 
 	dbg_sensor(1, "[%s]: [%d][%s] index: %d\n", __func__, subdev->instance, subdev->name, index);
 
-	if (request_data_type == VC_BUF_DATA_TYPE_SENSOR_STAT1) {
-		if (!sensor->subdev_csi) {
-			err("Sensor sub_csi is null");
-			return -EINVAL;
-		}
-
-		update_pd_vc_buf_masking(sensor->subdev_csi, subdev, index, 0);
-	}
 	return 0;
 }
 
@@ -3260,7 +3263,7 @@ int get_vc_dma_buf_info(struct is_sensor_interface *itf,
 			buf_info->element_size);
 
 	if (!buf_info->width || !buf_info->height) {
-		mwarn("[%s] Unsupported mode for vc dma buf", module, module->sensor_name);
+		info("[%d][%s][%s] Unsupported mode for vc dma buf\n", module->instance, module->sensor_name, __func__);
 		return -ENODEV;
 	}
 
@@ -3409,9 +3412,11 @@ int set_hdr_mode(struct is_sensor_interface *itf, u32 mode)
 	cis_data->cur_hdr_mode = mode;
 
 	if (cis_data->cur_hdr_mode != cis_data->pre_hdr_mode)
-		info("%s : AEB pre(%d),cur(%d)\n", __func__, cis_data->pre_hdr_mode, cis_data->cur_hdr_mode);
+		info("[%s][%d][%s][AE_CTL] pre(%d)->cur(%d)\n", __func__, sensor_peri->cis.id,
+			sensor_peri->module->sensor_name, cis_data->pre_hdr_mode, cis_data->cur_hdr_mode);
 
-	dbg_sensor(1, "[%s] hdr_mode(%d)\n", __func__, mode);
+	dbg_sensor(1, "[%s][%d][%s] mode(%d)\n", __func__, sensor_peri->cis.id,
+		sensor_peri->module->sensor_name, mode);
 
 	return 0;
 }
@@ -3435,8 +3440,12 @@ int set_low_noise_mode(struct is_sensor_interface *itf, u32 mode)
 	else
 		cis_data->cur_lownoise_mode = IS_CIS_LNOFF;
 
-	dbg_sensor(1, "[%s] mode(%d), cur_lownoise_mode(%d)\n",
-		__func__, mode, cis_data->cur_lownoise_mode);
+	if (cis_data->cur_lownoise_mode != cis_data->pre_lownoise_mode)
+		info("[%s][%d][%s][AE_CTL] pre(%d)->cur(%d)\n", __func__, sensor_peri->cis.id,
+			sensor_peri->module->sensor_name, cis_data->pre_lownoise_mode, cis_data->cur_lownoise_mode);
+
+	dbg_sensor(1, "[%s][%d][%s] mode(%d)\n", __func__, sensor_peri->cis.id,
+		sensor_peri->module->sensor_name, mode);
 
 	return 0;
 }
@@ -3790,6 +3799,8 @@ int get_laser_distance(struct is_sensor_interface *itf, enum itf_laser_af_type *
 		return -ENODEV;
 	}
 
+	dbg_actuator("%s", __func__);
+
 	ret = CALL_LASEROPS(laser_af, get_distance, sensor_peri->subdev_laser_af,
 			(void *)data, &size);
 	if (ret)
@@ -3902,9 +3913,14 @@ int set_sensor_info_mfhdr_mode_change(struct is_sensor_interface *itf,
 	/* set index 0 values to mode_chg_xxx variables
 	 * for applying values before stream on
 	 */
-	sensor_peri->cis.mode_chg.exposure = expo[0];
-	sensor_peri->cis.mode_chg.analog_gain = again[0];
-	sensor_peri->cis.mode_chg.digital_gain = dgain[0];
+	sensor_peri->cis.mode_chg.short_exposure = expo[0];
+	sensor_peri->cis.mode_chg.short_analog_gain = again[0];
+	sensor_peri->cis.mode_chg.short_digital_gain = dgain[0];
+
+	sensor_peri->cis.mode_chg.exposure = long_expo[0];
+	sensor_peri->cis.mode_chg.analog_gain = long_again[0];
+	sensor_peri->cis.mode_chg.digital_gain = long_dgain[0];
+
 	sensor_peri->cis.mode_chg.long_exposure = long_expo[0];
 	sensor_peri->cis.mode_chg.long_analog_gain = long_again[0];
 	sensor_peri->cis.mode_chg.long_digital_gain = long_dgain[0];
@@ -3972,36 +3988,8 @@ int get_sensor_min_frame_duration(struct is_sensor_interface *itf,
 
 int get_delayed_preflash_time(struct is_sensor_interface *itf, u32 *delayedTime)
 {
-	int ret = 0;
-#ifdef USE_LEDS_FLASH_CHARGING_VOLTAGE_CONTROL
-	struct is_device_sensor_peri *sensor_peri = NULL;
-	struct v4l2_subdev *subdev_flash;
-	struct v4l2_control ctrl;
-
-	WARN_ON(!itf);
-	WARN_ON(itf->magic != SENSOR_INTERFACE_MAGIC);
-
-	sensor_peri = container_of(itf, struct is_device_sensor_peri, sensor_interface);
-	WARN_ON(!sensor_peri);
-
-	subdev_flash = sensor_peri->subdev_flash;
-
-	ctrl.id = V4L2_CID_FLASH_GET_DELAYED_PREFLASH_TIME;
-	ctrl.value = 0;
-	ret = v4l2_subdev_call(subdev_flash, core, ioctl, SENSOR_IOCTL_FLS_G_CTRL,&ctrl);
-	if (ret) {
-		dbg_flash("[%s] get fail (%d)\n", __func__, ret);
-		ret = -1;
-		goto p_err;
-	} else {
-		*delayedTime = (u32)ctrl.value;
-	}
-
-	dbg_flash("[%s] delayedTime(%d)\n", __func__, ctrl.value);
-
-p_err:
-#endif
-	return ret;
+	// Need to change
+	return 0;
 }
 
 /* Dummy APIs for virtual(zebu) sensor env. */
@@ -4214,6 +4202,7 @@ int init_sensor_interface(struct is_sensor_interface *itf)
 	itf->cis_ext2_itf_ops.get_static_mem = get_static_mem;
 	itf->cis_ext2_itf_ops.get_open_close_hint = get_open_close_hint;
 	itf->cis_ext2_itf_ops.set_mainflash_duration = set_mainflash_duration;
+	itf->cis_ext2_itf_ops.set_previous_dm = set_previous_dm;
 	itf->cis_ext2_itf_ops.set_hdr_mode = set_hdr_mode;
 	itf->cis_ext_itf_ops.set_adjust_sync = set_adjust_sync;
 	itf->cis_ext_itf_ops.request_sensitivity = request_sensitivity;
@@ -4233,7 +4222,7 @@ int init_sensor_interface(struct is_sensor_interface *itf)
 	itf->cis_ext2_itf_ops.request_direct_flash = request_direct_flash;
 	itf->cis_ext2_itf_ops.set_lte_multi_capture_mode = set_lte_multi_capture_mode;
 	itf->cis_ext2_itf_ops.get_delayed_preflash_time = get_delayed_preflash_time;
-	itf->cis_ext2_itf_ops.set_cropped_remosaic = set_cropped_remosaic;
+	itf->cis_ext2_itf_ops.set_remosaic_zoom_ratio = set_remosaic_zoom_ratio;
 	itf->cis_ext2_itf_ops.get_sensor_min_frame_duration = get_sensor_min_frame_duration;
 
 	/*

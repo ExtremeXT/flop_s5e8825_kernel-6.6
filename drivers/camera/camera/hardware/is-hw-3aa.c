@@ -25,7 +25,7 @@ static int __nocfi is_hw_3aa_open(struct is_hw_ip *hw_ip, u32 instance,
 	frame_manager_probe(hw_ip->framemgr, hw_ip->id, "HW3AA");
 	frame_manager_open(hw_ip->framemgr, IS_MAX_HW_FRAME);
 
-	hw_ip->priv_info = vzalloc(sizeof(struct is_hw_3aa));
+	hw_ip->priv_info = pablo_zalloc(sizeof(struct is_hw_3aa), GFP_KERNEL);
 	if(!hw_ip->priv_info) {
 		mserr_hw("hw_ip->priv_info(null)", instance, hw_ip);
 		ret = -ENOMEM;
@@ -64,7 +64,7 @@ static int __nocfi is_hw_3aa_open(struct is_hw_ip *hw_ip, u32 instance,
 
 err_chain_create:
 err_lib_func:
-	vfree(hw_ip->priv_info);
+	pablo_free(hw_ip->priv_info);
 	hw_ip->priv_info = NULL;
 err_alloc:
 	frame_manager_close(hw_ip->framemgr);
@@ -113,6 +113,7 @@ static int is_hw_3aa_init(struct is_hw_ip *hw_ip, u32 instance,
 		}
 	}
 
+	hw_ip->frame_type = f_type;
 	group->hw_ip = hw_ip;
 	msinfo_hw("[%s] Binding\n", instance, hw_ip, group_id_name[group->id]);
 
@@ -151,7 +152,7 @@ static int is_hw_3aa_close(struct is_hw_ip *hw_ip, u32 instance)
 	FIMC_BUG(!hw_3aa->lib_support);
 
 	is_lib_isp_chain_destroy(hw_ip, &hw_3aa->lib[instance], instance);
-	vfree(hw_ip->priv_info);
+	pablo_free(hw_ip->priv_info);
 	hw_ip->priv_info = NULL;
 	frame_manager_close(hw_ip->framemgr);
 
@@ -952,7 +953,7 @@ static int is_hw_3aa_frame_ndone(struct is_hw_ip *hw_ip, struct is_frame *frame,
 	if (test_bit(hw_ip->id, &frame->core_flag))
 		output_id = IS_HW_CORE_END;
 
-	ret = is_hardware_frame_done(hw_ip, frame, -1,
+	ret = CALL_HW_OPS(hw_ip, frame_done, hw_ip, frame, -1,
 			output_id, done_type, false);
 
 	return ret;
@@ -1242,7 +1243,7 @@ static int is_hw_3aa_change_chain(struct is_hw_ip *hw_ip, u32 instance,
 	group = hw_ip->group[instance];
 	group->hw_ip = next_hw_ip;
 
-	msinfo_hw("change_chain done (state: curr(0x%lx) next(0x%lx))", instance, hw_ip,
+	msinfo_hw("change_chain done (state: curr(0x%lx) next(0x%lx))\n", instance, hw_ip,
 		hw_ip->state, next_hw_ip->state);
 p_err:
 	return ret;

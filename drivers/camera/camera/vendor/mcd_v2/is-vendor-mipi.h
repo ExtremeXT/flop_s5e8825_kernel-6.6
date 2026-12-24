@@ -49,12 +49,6 @@ struct cam_mipi_sensor_mode {
 	const u32 sensor_setting_size;
 };
 
-struct cam_cp_ril_bridge_msg {
-	unsigned int dev_id;
-	unsigned int data_len;
-	void *data;
-};
-
 /* RAT */
 enum {
 	CAM_RAT_1_GSM = 1,

@@ -119,8 +119,10 @@ struct is_dvfs_scenario_param {
 	int ultrawide_mask;
 	int macro_mask;
 	int front_sensor_mask;
+	unsigned long sensor_map;
 	unsigned long sensor_active_map;
 	u32 sensor_mode;
+	int dual_mode;
 	int sensor_fps;
 	int setfile;
 	int scen;
@@ -143,6 +145,7 @@ int is_hw_dvfs_get_mode(struct is_device_ischain *device, int flag_capture, stru
 int is_hw_dvfs_get_resol(struct is_device_ischain *device, struct is_dvfs_scenario_param *param);
 int is_hw_dvfs_get_fps(struct is_device_ischain *device, struct is_dvfs_scenario_param *param);
 int is_hw_dvfs_get_scenario(struct is_device_ischain *device, int flag_capture);
+int is_hw_dvfs_get_ext_scenario(struct is_device_ischain *device, int flag_capture);
 int is_hw_dvfs_get_rear_single_wide_scenario(struct is_device_ischain *device, struct is_dvfs_scenario_param *param);
 int is_hw_dvfs_get_rear_single_wide_remosaic_scenario(struct is_device_ischain *device, struct is_dvfs_scenario_param *param);
 int is_hw_dvfs_get_rear_single_tele_scenario(struct is_device_ischain *device, struct is_dvfs_scenario_param *param);

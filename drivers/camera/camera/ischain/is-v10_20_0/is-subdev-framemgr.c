@@ -33,7 +33,7 @@ void is_subdev_internal_get_sbwc_type(const struct is_subdev *subdev,
 		*sbwc_type = NONE;
 		break;
 	case ENTRY_IXV:
-		*sbwc_type = COMP_LOSS;
+		*sbwc_type = COMP;
 		break;
 	case ENTRY_IXW:
 		*sbwc_type = NONE;

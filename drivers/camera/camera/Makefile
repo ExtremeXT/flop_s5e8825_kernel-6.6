@@ -95,47 +95,21 @@ endif
 fimc-is-$(CONFIG_PABLO_OBTE_SUPPORT) += lib/pablo-obte.o
 
 obj-$(CONFIG_VIDEO_EXYNOS_PABLO_ISP) += fimc-is.o
+obj-$(CONFIG_VIDEO_EXYNOS_PABLO_ISP) += camera-pp/
 obj-$(CONFIG_VIDEO_EXYNOS_PABLO_ISP) += sensor/
 obj-$(CONFIG_VIDEO_EXYNOS_PABLO_ISP) += ischain/
-obj-$(CONFIG_VIDEO_EXYNOS_PABLO_ISP) += camera-pp/
 
 pablo-smc-objs := lib/pablo-smc.o
 obj-$(CONFIG_VIDEO_EXYNOS_PABLO_ISP) += pablo-smc.o
 
-ifeq ($(CONFIG_PABLO_KUNIT_TEST),m)
-pablo-kunit-test-objs := testing/pablo-kunit-test.o
-pablo-kunit-test-objs += testing/pablo-subdev-ctrl-kunit-test.o
-pablo-kunit-test-objs += testing/pablo-core-kunit-test.o
-pablo-kunit-test-objs += testing/pablo-device-csi-v4-kunit-test.o
-pablo-kunit-test-objs += testing/pablo-device-sensor-v2-kunit-test.o
-pablo-kunit-test-objs += testing/pablo-video-kunit-test.o
-pablo-kunit-test-objs += testing/pablo-interface-ischain-kunit-test.o
-pablo-kunit-test-objs += testing/pablo-time-kunit-test.o
-pablo-kunit-test-objs += testing/pablo-interface-library-kunit-test.o
-pablo-kunit-test-objs += testing/pablo-interface-sensor-kunit-test.o
-pablo-kunit-test-objs += testing/pablo-hw-api-mcscaler-v10_0-kunit-test.o
-pablo-kunit-test-objs += testing/pablo-hw-mcscaler-v3-kunit-test.o
-pablo-kunit-test-objs += testing/pablo-hw-api-rgbp-v1_0-kunit-test.o
-pablo-kunit-test-objs += testing/pablo-hw-api-pdp-v4_0-kunit-test.o
-pablo-kunit-test-objs += testing/pablo-hw-api-byrp-v1_0-kunit-test.o
-pablo-kunit-test-objs += testing/pablo-hw-api-yuvp-v1_0-kunit-test.o
-pablo-kunit-test-objs += testing/pablo-hw-api-cstat-v1_0-kunit-test.o
-pablo-kunit-test-$(CONFIG_DRCP_V1_0) += testing/pablo-hw-api-drcp-v1_0-kunit-test.o
-
-pablo-kunit-test-$(CONFIG_VIDEO_EXYNOS_PABLO_ISP) += testing/pablo-hw-api-common-dma-kunit-test.o
-
-pablo-kunit-test-$(CONFIG_PABLO_OBTE_SUPPORT) += testing/pablo-lib-pablo-obte-kunit-test.o
-
-pablo-kunit-test-$(CONFIG_CSIS_V8_0) += testing/pablo-hw-csi-v8_0-kunit-test.o
-
-obj-$(CONFIG_PABLO_KUNIT_TEST) += pablo-kunit-test.o
-endif
-
 obj-$(CONFIG_VIDEO_EXYNOS_PABLO_ISP) += vendor/
+
+obj-$(CONFIG_PABLO_KUNIT_TEST) += testing/kunit/
 
 # hardware
 fimc-is-$(CONFIG_VIDEO_EXYNOS_PABLO_ISP) += hardware/is-hw-control.o \
-		hardware/is-hw-dm.o
+					hardware/is-hw-control-m2m.o \
+					hardware/is-hw-dm.o
 
 fimc-is-$(CONFIG_PABLO_V8_1_0) += hardware/is-hw-3aa.o \
 		hardware/is-hw-isp.o \
@@ -415,52 +389,47 @@ fimc-is-$(CONFIG_CAMERA_CIS_ZEBU_OBJ)		+= sensor/module_framework/modules/is-dev
 fimc-is-$(CONFIG_CAMERA_VENDER_DEFAULT) += vendor/default/is-vender.o \
 				    vendor/default/is-sysfs.o
 
-FULL_CAM_PATH=$(srctree)/$(src)/..
-
-subdir-ccflags-y := -I$(FULL_CAM_PATH)/camera
-subdir-ccflags-y := -I$(FULL_CAM_PATH)/camera
-subdir-ccflags-y += -I$(FULL_CAM_PATH)/camera/include
-subdir-ccflags-y += -I$(FULL_CAM_PATH)/camera/interface
-subdir-ccflags-y += -I$(FULL_CAM_PATH)/camera/hardware
-subdir-ccflags-y += -I$(FULL_CAM_PATH)/camera/hardware/api
-subdir-ccflags-y += -I$(FULL_CAM_PATH)/camera/hardware/include
-subdir-ccflags-y += -I$(FULL_CAM_PATH)/camera/vendor
-subdir-ccflags-y += -I$(FULL_CAM_PATH)/camera/sensor/module_framework
-subdir-ccflags-y += -I$(FULL_CAM_PATH)/camera/camera-pp/gdc
-
-subdir-ccflags-$(CONFIG_PABLO_V8_1_0) += -I$(FULL_CAM_PATH)/camera/ischain/is-v8_1_0
-subdir-ccflags-$(CONFIG_PABLO_V8_10_0) += -I$(FULL_CAM_PATH)/camera/ischain/is-v8_10_0
-subdir-ccflags-$(CONFIG_PABLO_V8_20_0) += -I$(FULL_CAM_PATH)/camera/ischain/is-v8_20_0
-subdir-ccflags-$(CONFIG_PABLO_V9_1_0) += -I$(FULL_CAM_PATH)/camera/ischain/is-v9_1_0
-subdir-ccflags-$(CONFIG_PABLO_V9_10_0) += -I$(FULL_CAM_PATH)/camera/ischain/is-v9_10_0
-subdir-ccflags-$(CONFIG_PABLO_V10_0_0) += -I$(FULL_CAM_PATH)/camera/ischain/is-v10_0_0
-subdir-ccflags-$(CONFIG_PABLO_V10_1_0) += -I$(FULL_CAM_PATH)/camera/ischain/is-v10_1_0
-subdir-ccflags-$(CONFIG_PABLO_V10_20_0) += -I$(FULL_CAM_PATH)/camera/ischain/is-v10_20_0
-subdir-ccflags-$(CONFIG_PABLO_V8_1_0) += -I$(FULL_CAM_PATH)/camera/include/v8_1_0
-subdir-ccflags-$(CONFIG_PABLO_V8_10_0) += -I$(FULL_CAM_PATH)/camera/include/v8_10_0
-subdir-ccflags-$(CONFIG_PABLO_V8_20_0) += -I$(FULL_CAM_PATH)/camera/include/v8_20_0
-subdir-ccflags-$(CONFIG_PABLO_V9_1_0) += -I$(FULL_CAM_PATH)/camera/include/v9_1_0
-subdir-ccflags-$(CONFIG_PABLO_V9_10_0) += -I$(FULL_CAM_PATH)/camera/include/v9_10_0
-subdir-ccflags-$(CONFIG_PABLO_V10_0_0) += -I$(FULL_CAM_PATH)/camera/include/v10_0_0
-subdir-ccflags-$(CONFIG_PABLO_V10_1_0) += -I$(FULL_CAM_PATH)/camera/include/v10_1_0
-subdir-ccflags-$(CONFIG_PABLO_V10_20_0) += -I$(FULL_CAM_PATH)/camera/include/v10_20_0
-
+subdir-ccflags-y := -I$(srctree)/drivers/camera/camera
+subdir-ccflags-y += -I$(srctree)/drivers/camera/camera/include
+subdir-ccflags-y += -I$(srctree)/drivers/camera/camera/interface
+subdir-ccflags-y += -I$(srctree)/drivers/camera/camera/hardware
+subdir-ccflags-y += -I$(srctree)/drivers/camera/camera/hardware/api
+subdir-ccflags-y += -I$(srctree)/drivers/camera/camera/hardware/include
+subdir-ccflags-y += -I$(srctree)/drivers/camera/camera/vendor
+subdir-ccflags-y += -I$(srctree)/drivers/camera/camera/sensor/module_framework
+subdir-ccflags-$(CONFIG_PABLO_V8_1_0) += -I$(srctree)/drivers/camera/camera/ischain/is-v8_1_0
+subdir-ccflags-$(CONFIG_PABLO_V8_10_0) += -I$(srctree)/drivers/camera/camera/ischain/is-v8_10_0
+subdir-ccflags-$(CONFIG_PABLO_V8_20_0) += -I$(srctree)/drivers/camera/camera/ischain/is-v8_20_0
+subdir-ccflags-$(CONFIG_PABLO_V9_1_0) += -I$(srctree)/drivers/camera/camera/ischain/is-v9_1_0
+subdir-ccflags-$(CONFIG_PABLO_V9_10_0) += -I$(srctree)/drivers/camera/camera/ischain/is-v9_10_0
+subdir-ccflags-$(CONFIG_PABLO_V10_0_0) += -I$(srctree)/drivers/camera/camera/ischain/is-v10_0_0
+subdir-ccflags-$(CONFIG_PABLO_V10_1_0) += -I$(srctree)/drivers/camera/camera/ischain/is-v10_1_0
+subdir-ccflags-$(CONFIG_PABLO_V10_20_0) += -I$(srctree)/drivers/camera/camera/ischain/is-v10_20_0
+subdir-ccflags-$(CONFIG_PABLO_V8_1_0) += -I$(srctree)/drivers/camera/camera/include/v8_1_0
+subdir-ccflags-$(CONFIG_PABLO_V8_10_0) += -I$(srctree)/drivers/camera/camera/include/v8_10_0
+subdir-ccflags-$(CONFIG_PABLO_V8_20_0) += -I$(srctree)/drivers/camera/camera/include/v8_20_0
+subdir-ccflags-$(CONFIG_PABLO_V9_1_0) += -I$(srctree)/drivers/camera/camera/include/v9_1_0
+subdir-ccflags-$(CONFIG_PABLO_V9_10_0) += -I$(srctree)/drivers/camera/camera/include/v9_10_0
+subdir-ccflags-$(CONFIG_PABLO_V10_0_0) += -I$(srctree)/drivers/camera/camera/include/v10_0_0
+subdir-ccflags-$(CONFIG_PABLO_V10_1_0) += -I$(srctree)/drivers/camera/camera/include/v10_1_0
+subdir-ccflags-$(CONFIG_PABLO_V10_20_0) += -I$(srctree)/drivers/camera/camera/include/v10_20_0
 # For using vendor specific code, please rename default to xxx.
-subdir-ccflags-$(CONFIG_CAMERA_VENDER_DEFAULT) += -I$(FULL_CAM_PATH)/camera/vendor/default
+subdir-ccflags-$(CONFIG_CAMERA_VENDER_DEFAULT) += -I$(srctree)/drivers/camera/camera/vendor/default
 ifeq ($(CONFIG_CAMERA_VENDER_DEFAULT),y)
-#subdir-ccflags-$(CONFIG_PABLO_V8_1_0) += -I$(FULL_CAM_PATH)/camera/vendor/default/v8_1_0
-#subdir-ccflags-$(CONFIG_PABLO_V8_10_0) += -I$(FULL_CAM_PATH)/camera/vendor/default/v8_10_0
-#subdir-ccflags-$(CONFIG_PABLO_V8_20_0) += -I$(FULL_CAM_PATH)/camera/vendor/default/v8_20_0
-#subdir-ccflags-$(CONFIG_PABLO_V9_1_0) += -I$(FULL_CAM_PATH)/camera/vendor/default/v9_1_0
-#subdir-ccflags-$(CONFIG_PABLO_V9_10_0) += -I$(FULL_CAM_PATH)/camera/vendor/default/v9_10_0
-#subdir-ccflags-$(CONFIG_PABLO_V10_0_0) += -I$(FULL_CAM_PATH)/camera/vendor/default/v10_0_0
-#subdir-ccflags-$(CONFIG_PABLO_V10_1_0) += -I$(FULL_CAM_PATH)/camera/vendor/default/v10_1_0
-#subdir-ccflags-$(CONFIG_PABLO_V10_20_0) += -I$(FULL_CAM_PATH)/camera/vendor/default/v10_20_0
+#subdir-ccflags-$(CONFIG_PABLO_V8_1_0) += -I$(srctree)/drivers/camera/camera/vendor/default/v8_1_0
+#subdir-ccflags-$(CONFIG_PABLO_V8_10_0) += -I$(srctree)/drivers/camera/camera/vendor/default/v8_10_0
+#subdir-ccflags-$(CONFIG_PABLO_V8_20_0) += -I$(srctree)/drivers/camera/camera/vendor/default/v8_20_0
+#subdir-ccflags-$(CONFIG_PABLO_V9_1_0) += -I$(srctree)/drivers/camera/camera/vendor/default/v9_1_0
+#subdir-ccflags-$(CONFIG_PABLO_V9_10_0) += -I$(srctree)/drivers/camera/camera/vendor/default/v9_10_0
+#subdir-ccflags-$(CONFIG_PABLO_V10_0_0) += -I$(srctree)/drivers/camera/camera/vendor/default/v10_0_0
+#subdir-ccflags-$(CONFIG_PABLO_V10_1_0) += -I$(srctree)/drivers/camera/camera/vendor/default/v10_1_0
+#subdir-ccflags-$(CONFIG_PABLO_V10_20_0) += -I$(srctree)/drivers/camera/camera/vendor/default/v10_20_0
 endif
 
 ifeq ($(CONFIG_CAMERA_VENDER_MCD),y)
 fimc-is-$(CONFIG_CAMERA_VENDER_MCD) += vendor/mcd/is-vender.o \
 				vendor/mcd/is-vender-caminfo.o \
+				vendor/mcd/is-vender-test-sensor.o \
 				vendor/mcd/is-sec-define.o \
 				vendor/mcd/is-notifier.o \
 				vendor/mcd/crc32.o \
@@ -483,19 +452,19 @@ fimc-is-$(CONFIG_AF_HOST_CONTROL)		+= vendor/mcd_v2/is-device-af.o
 fimc-is-$(CONFIG_CAMERA_USE_INTERNAL_MCU) 	+= vendor/mcd_v2/is-ois-mcu.o \
 						vendor/mcd_v2/is-hw-api-ois-mcu-v1_1_1.o
 fimc-is-$(CONFIG_CAMERA_USE_MCU)		+= vendor/mcd_v2/is-device-ois-mcu.o
-fimc-is-$(CONFIG_CAMERA_USE_AOIS)		+= vendor/mcd_v2/is-aois-if.o
 endif
 
 ifeq ($(CONFIG_CAMERA_VENDER_MCD),y)
-subdir-ccflags-y += -I$(FULL_CAM_PATH)/camera/vendor/mcd
-#subdir-ccflags-$(CONFIG_PABLO_V8_1_0) += -I$(FULL_CAM_PATH)/camera/vendor/mcd/v8_1_0
-#subdir-ccflags-$(CONFIG_PABLO_V8_10_0) += -I$(FULL_CAM_PATH)/camera/vendor/mcd/v8_10_0
-#subdir-ccflags-$(CONFIG_PABLO_V8_20_0) += -I$(FULL_CAM_PATH)/camera/vendor/mcd/v8_20_0
-#subdir-ccflags-$(CONFIG_PABLO_V9_1_0) += -I$(FULL_CAM_PATH)/camera/vendor/mcd/v9_1_0
-#subdir-ccflags-$(CONFIG_PABLO_V9_10_0) += -I$(FULL_CAM_PATH)/camera/vendor/mcd/v9_10_0
-#subdir-ccflags-$(CONFIG_PABLO_V10_0_0) += -I$(FULL_CAM_PATH)/camera/vendor/mcd/v10_0_0
+subdir-ccflags-y += -I$(srctree)/drivers/camera/camera/vendor/mcd
+#subdir-ccflags-$(CONFIG_PABLO_V8_1_0) += -I$(srctree)/drivers/camera/camera/vendor/mcd/v8_1_0
+#subdir-ccflags-$(CONFIG_PABLO_V8_10_0) += -I$(srctree)/drivers/camera/camera/vendor/mcd/v8_10_0
+#subdir-ccflags-$(CONFIG_PABLO_V8_20_0) += -I$(srctree)/drivers/camera/camera/vendor/mcd/v8_20_0
+#subdir-ccflags-$(CONFIG_PABLO_V9_1_0) += -I$(srctree)/drivers/camera/camera/vendor/mcd/v9_1_0
+#subdir-ccflags-$(CONFIG_PABLO_V9_10_0) += -I$(srctree)/drivers/camera/camera/vendor/mcd/v9_10_0
+#subdir-ccflags-$(CONFIG_PABLO_V10_0_0) += -I$(srctree)/drivers/camera/camera/vendor/mcd/v10_0_0
 else ifeq ($(CONFIG_CAMERA_VENDER_MCD_V2),y)
-subdir-ccflags-y += -I$(FULL_CAM_PATH)/camera/vendor/mcd_v2
+subdir-ccflags-y += -I$(srctree)/drivers/camera/camera/vendor/mcd_v2
 endif
 
-subdir-ccflags-y += -I$(FULL_CAM_PATH)/camera/camera-pp
+subdir-ccflags-y += -I$(srctree)/drivers/camera/camera/camera-pp
+subdir-ccflags-y += -I$(srctree)/drivers/camera/camera/camera-pp/gdc

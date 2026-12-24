@@ -160,7 +160,7 @@
 					<0x0 0x10960000 0x10000>,	/* SPI: USI10_USI */
 					<0x0 0x10730000 0x1000>;	/* PERI setting */
 				reg-names = "core", "i2c", "spi", "peri";
-				interrupts = <0 INTREQ__OIS_MCU_CSIS IRQ_TYPE_LEVEL_HIGH>;
+				interrupts = <0 INTREQ__OIS_MCU_CSIS IRQ_TYPE_LEVEL_HIGH 0>;
 				id = <0 2 3>;
 				mcu_ctrl_actuator = <0 0 1>;
 				mcu_skip_video_fastae;
@@ -183,7 +183,7 @@
 				status = "okay";
 				use_cphy = <1>;
 
-				interrupts = <0 INTREQ__CSIS1 IRQ_TYPE_LEVEL_HIGH>;
+				interrupts = <0 INTREQ__CSIS1 IRQ_TYPE_LEVEL_HIGH 0>;
 				phys = <&mipi_phy_csis1_m0s4s4s4s4s4s4_s22 0>;
 				phy_setfile = <&cphy_setfile>;
 			};
@@ -200,7 +200,7 @@
 				status = "okay";
 				use_cphy = <1>;
 
-				interrupts = <0 INTREQ__CSIS0 IRQ_TYPE_LEVEL_HIGH>;
+				interrupts = <0 INTREQ__CSIS0 IRQ_TYPE_LEVEL_HIGH 0>;
 				phys = <&mipi_phy_csis0_m0s4s4s4s4s4s4_s22 0>;
 				phy_setfile = <&cphy_setfile>;
 			};
@@ -217,7 +217,7 @@
 				status = "okay";
 				use_cphy = <1>;
 
-				interrupts = <0 INTREQ__CSIS2 IRQ_TYPE_LEVEL_HIGH>; /* MIPI-CSI2 */
+				interrupts = <0 INTREQ__CSIS2 IRQ_TYPE_LEVEL_HIGH 0>; /* MIPI-CSI2 */
 				phys = <&mipi_phy_csis2_m0s4s4s4s4s4s4_s22 0>;
 				phy_setfile = <&cphy_setfile>;
 			};
@@ -234,7 +234,7 @@
 				status = "okay";
 				use_cphy = <1>;
 
-				interrupts = <0 INTREQ__CSIS4 IRQ_TYPE_LEVEL_HIGH>; /* MIPI-CSI4 */
+				interrupts = <0 INTREQ__CSIS4 IRQ_TYPE_LEVEL_HIGH 0>; /* MIPI-CSI4 */
 				phys = <&mipi_phy_csis4_m0s4s4s4s4s4s4_s22 0>;
 				phy_setfile = <&cphy_setfile>;
 
@@ -252,7 +252,7 @@
 				status = "okay";
 				use_cphy = <1>;
 
-				interrupts = <0 INTREQ__CSIS3 IRQ_TYPE_LEVEL_HIGH>;
+				interrupts = <0 INTREQ__CSIS3 IRQ_TYPE_LEVEL_HIGH 0>;
 				phys = <&mipi_phy_csis3_m0s4s4s4s4s4s4_s22 0>;
 				phy_setfile = <&cphy_imx563_setfile>;
 			};
@@ -495,7 +495,7 @@
 		reg = <0x10>; /* 1 bit right shift */
 		id = <0>; /* matching is_sensor id */
 		setfile = "default";
-		rev_reg = <0x0002 2 0xA301>;
+		rev_reg = <0x0002 2 0xB000>;
 		vendor_use_adaptive_mipi;
 	};
 };
@@ -520,7 +520,7 @@
 		reg = <0x1A>; /* 1 bit right shift */
 		id = <2>; /* matching is_sensor id */
 		setfile = "setA";
-		rev_reg = <0x0A04 1 0x01>;
+		rev_reg = <0x0018 1 0x30>;
 		vendor_use_adaptive_mipi;
 	};
 };
@@ -545,7 +545,7 @@
 		reg = <0x1A>; /* 1 bit right shift */
 		id = <3>; /* matching is_sensor id */
 		setfile = "setB";
-		rev_reg = <0x0A04 1 0x00>;
+		rev_reg = <0x0018 1 0x30>;
 		multicam_slave = <1>;
 		vendor_use_adaptive_mipi;
 	};
@@ -786,7 +786,7 @@
 		id = <4>; /* matching fimc_is_sensor id */
 		setfile = "setB";
 		status = "okay";
-		rev_reg = <0x0018 1 0xA3>;
+		rev_reg = <0x0018 1 0x21>;
 		vendor_use_adaptive_mipi;
 	};
 };

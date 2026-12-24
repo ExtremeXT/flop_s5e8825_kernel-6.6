@@ -221,11 +221,11 @@ static int is_hw_drcp_handle_interrupt0(u32 id, void *context)
 				YUVP_EVENT_FRAME_START, strip_index, NULL);
 		} else {
 			atomic_add((hw_ip->num_buffers & 0xffff), &hw_ip->count.fs);
-			_is_hw_frame_dbg_trace(hw_ip, hw_fcount, DEBUG_POINT_FRAME_START);
+			CALL_HW_OPS(hw_ip, dbg_trace, hw_ip, hw_fcount, DEBUG_POINT_FRAME_START);
 			if (!atomic_read(&hardware->streaming[hardware->sensor_position[instance]]))
 				msinfo_hw("[F:%d]F.S\n", instance, hw_ip, hw_fcount);
 
-			is_hardware_frame_start(hw_ip, instance);
+			CALL_HW_OPS(hw_ip, frame_start, hw_ip, instance);
 		}
 	}
 
@@ -234,10 +234,10 @@ static int is_hw_drcp_handle_interrupt0(u32 id, void *context)
 			is_lib_isp_event_notifier(hw_ip, &hw_yuvp->lib[instance], instance, hw_fcount,
 				YUVP_EVENT_FRAME_END, strip_index, NULL);
 		} else {
-			_is_hw_frame_dbg_trace(hw_ip, hw_fcount, DEBUG_POINT_FRAME_END);
+			CALL_HW_OPS(hw_ip, dbg_trace, hw_ip, hw_fcount, DEBUG_POINT_FRAME_END);
 			atomic_add((hw_ip->num_buffers & 0xffff), &hw_ip->count.fe);
 
-			is_hardware_frame_done(hw_ip, NULL, -1, IS_HW_CORE_END,
+			CALL_HW_OPS(hw_ip, frame_done, hw_ip, NULL, -1, IS_HW_CORE_END,
 					IS_SHOT_SUCCESS, true);
 
 			if (!atomic_read(&hardware->streaming[hardware->sensor_position[instance]]))
@@ -462,24 +462,24 @@ static void is_hw_yuvp_free_iqset(struct is_hw_ip *hw_ip)
 
 	for (set_i = 0; set_i < COREX_MAX; set_i++) {
 		if (hw->cur_hw_iq_set[set_i].regs_yuvp) {
-			vfree(hw->cur_hw_iq_set[set_i].regs_yuvp);
+			pablo_free(hw->cur_hw_iq_set[set_i].regs_yuvp);
 			hw->cur_hw_iq_set[set_i].regs_yuvp = NULL;
 		}
 
 		if (hw->cur_hw_iq_set[set_i].regs_drcp) {
-			vfree(hw->cur_hw_iq_set[set_i].regs_drcp);
+			pablo_free(hw->cur_hw_iq_set[set_i].regs_drcp);
 			hw->cur_hw_iq_set[set_i].regs_drcp = NULL;
 		}
 	}
 
 	for (set_i = 0; set_i < IS_STREAM_COUNT; set_i++) {
 		if (hw->iq_set[set_i].regs_yuvp) {
-			vfree(hw->iq_set[set_i].regs_yuvp);
+			pablo_free(hw->iq_set[set_i].regs_yuvp);
 			hw->iq_set[set_i].regs_yuvp = NULL;
 		}
 
 		if (hw->iq_set[set_i].regs_drcp) {
-			vfree(hw->iq_set[set_i].regs_drcp);
+			pablo_free(hw->iq_set[set_i].regs_drcp);
 			hw->iq_set[set_i].regs_drcp = NULL;
 		}
 	}
@@ -495,14 +495,14 @@ static int is_hw_yuvp_alloc_iqset(struct is_hw_ip *hw_ip)
 	u32 set_i;
 
 	for (set_i = 0; set_i < IS_STREAM_COUNT; set_i++) {
-		hw->iq_set[set_i].regs_yuvp = vzalloc(sizeof(struct cr_set) * yuvp_reg_cnt);
+		hw->iq_set[set_i].regs_yuvp = pablo_zalloc(sizeof(struct cr_set) * yuvp_reg_cnt, GFP_KERNEL);
 		if (!hw->iq_set[set_i].regs_yuvp) {
 			mserr_hw("failed to alloc iq_set[%d].regs_yuvp", instance, hw_ip, set_i);
 			ret = -ENOMEM;
 			goto err_alloc;
 		}
 
-		hw->iq_set[set_i].regs_drcp = vzalloc(sizeof(struct cr_set) * drcp_reg_cnt);
+		hw->iq_set[set_i].regs_drcp = pablo_zalloc(sizeof(struct cr_set) * drcp_reg_cnt, GFP_KERNEL);
 		if (!hw->iq_set[set_i].regs_drcp) {
 			mserr_hw("failed to alloc iq_set[%d].regs_drcp", instance, hw_ip, set_i);
 			ret = -ENOMEM;
@@ -511,14 +511,14 @@ static int is_hw_yuvp_alloc_iqset(struct is_hw_ip *hw_ip)
 	}
 
 	for (set_i = 0; set_i < COREX_MAX; set_i++) {
-		hw->cur_hw_iq_set[set_i].regs_yuvp = vzalloc(sizeof(struct cr_set) * yuvp_reg_cnt);
+		hw->cur_hw_iq_set[set_i].regs_yuvp = pablo_zalloc(sizeof(struct cr_set) * yuvp_reg_cnt, GFP_KERNEL);
 		if (!hw->cur_hw_iq_set[set_i].regs_yuvp) {
 			mserr_hw("failed to alloc cur_hw_iq_set[%d].regs_yuvp", instance, hw_ip, set_i);
 			ret = -ENOMEM;
 			goto err_alloc;
 		}
 
-		hw->cur_hw_iq_set[set_i].regs_drcp = vzalloc(sizeof(struct cr_set) * drcp_reg_cnt);
+		hw->cur_hw_iq_set[set_i].regs_drcp = pablo_zalloc(sizeof(struct cr_set) * drcp_reg_cnt, GFP_KERNEL);
 		if (!hw->cur_hw_iq_set[set_i].regs_drcp) {
 			mserr_hw("failed to alloc cur_hw_iq_set[%d].regs_drcp", instance, hw_ip, set_i);
 			ret = -ENOMEM;
@@ -546,7 +546,7 @@ static int __nocfi is_hw_yuvp_open(struct is_hw_ip *hw_ip, u32 instance,
 	frame_manager_probe(hw_ip->framemgr, hw_ip->id, "HWYUVP");
 	frame_manager_open(hw_ip->framemgr, IS_MAX_HW_FRAME);
 
-	hw_ip->priv_info = vzalloc(sizeof(struct is_hw_yuvp));
+	hw_ip->priv_info = pablo_zalloc(sizeof(struct is_hw_yuvp), GFP_KERNEL);
 	if (!hw_ip->priv_info) {
 		mserr_hw("hw_ip->priv_info(null)", instance, hw_ip);
 		ret = -ENOMEM;
@@ -610,7 +610,7 @@ err_iqset_alloc:
 
 err_chain_create:
 err_lib_func:
-	vfree(hw_ip->priv_info);
+	pablo_free(hw_ip->priv_info);
 	hw_ip->priv_info = NULL;
 err_alloc:
 	frame_manager_close(hw_ip->framemgr);
@@ -662,6 +662,7 @@ static int is_hw_yuvp_init(struct is_hw_ip *hw_ip, u32 instance,
 			}
 		}
 	}
+	hw_ip->frame_type = f_type;
 
 	for (input_id = YUVP_RDMA_Y; input_id < DRCP_RDMA_DRC0; input_id++) {
 		ret = yuvp_hw_dma_create(&hw_yuvp->rdma[input_id], hw_ip->regs[REG_SETA], input_id);
@@ -721,7 +722,7 @@ static int is_hw_yuvp_close(struct is_hw_ip *hw_ip, u32 instance)
 
 	is_hw_yuvp_free_iqset(hw_ip);
 
-	vfree(hw_ip->priv_info);
+	pablo_free(hw_ip->priv_info);
 	hw_ip->priv_info = NULL;
 
 	frame_manager_close(hw_ip->framemgr);
@@ -1457,9 +1458,9 @@ static int is_hw_yuvp_shot(struct is_hw_ip *hw_ip, struct is_frame *frame,
 				return ret;
 
 			if (likely(!test_bit(hw_ip->id, &debug_iq))) {
-				_is_hw_frame_dbg_trace(hw_ip, fcount, DEBUG_POINT_RTA_REGS_E);
+				CALL_HW_OPS(hw_ip, dbg_trace, hw_ip, fcount, DEBUG_POINT_RTA_REGS_E);
 				ret = __is_hw_yuvp_set_rta_regs_yuvp(hw_ip, set_id, instance);
-				_is_hw_frame_dbg_trace(hw_ip, fcount, DEBUG_POINT_RTA_REGS_X);
+				CALL_HW_OPS(hw_ip, dbg_trace, hw_ip, fcount, DEBUG_POINT_RTA_REGS_X);
 
 				if (ret)
 					mserr_hw("__is_hw_yuvp_set_rta_regs_yuvp is fail",
@@ -1578,7 +1579,7 @@ static int is_hw_yuvp_frame_ndone(struct is_hw_ip *hw_ip, struct is_frame *frame
 	sdbg_hw(4, "%s\n", hw_ip, __func__);
 
 	if (test_bit(hw_ip->id, &frame->core_flag)) {
-		ret = is_hardware_frame_done(hw_ip, frame, -1,
+		ret = CALL_HW_OPS(hw_ip, frame_done, hw_ip, frame, -1,
 			IS_HW_CORE_END, done_type, false);
 	}
 

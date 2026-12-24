@@ -65,7 +65,7 @@ int is_sec_get_sysfs_finfo(struct is_rom_info **finfo, int rom_id)
 	if (rom_id < ROM_ID_MAX)
 		*finfo = &sysfs_finfo[rom_id];
 	else
-		*finfo = 0;
+		*finfo = NULL;
 
 	return 0;
 }
@@ -300,7 +300,7 @@ bool is_sec_check_cal_crc32(char *buf, int rom_id)
 
 		checksum = (u32)getCRC((u16 *)&buf8[check_base], check_length, NULL, NULL);
 		if (checksum != *((u32 *)&buf8[checksum_base])) {
-			err("[rom%d/main cal:%d] CRC32 error (0x%08X != 0x%08X), base[0x%X] len[0x%X] checksum[0x%X]",
+			err("[rom%d/dual cal:%d] CRC32 error (0x%08X != 0x%08X), base[0x%X] len[0x%X] checksum[0x%X]",
 				rom_id, i, checksum, *((u32 *)&buf8[checksum_base]), check_base, check_length, checksum_base);
 			crc32_temp = false;
 			crc32_dual_temp = false;
@@ -693,7 +693,7 @@ int is_sec_rom_power_on(struct is_core *core, int position)
 	struct is_module_enum *module = NULL;
 	int i = 0;
 
-	info("%s: Sensor position = %d.", __func__, position);
+	info("%s: Sensor position = %d.\n", __func__, position);
 
 	for (i = 0; i < IS_SENSOR_COUNT; i++) {
 		is_search_sensor_module_with_position(&core->sensor[i], position, &module);
@@ -732,7 +732,7 @@ int is_sec_rom_power_off(struct is_core *core, int position)
 	struct is_module_enum *module = NULL;
 	int i = 0;
 
-	info("%s: Sensor position = %d.", __func__, position);
+	info("%s: Sensor position = %d.\n", __func__, position);
 
 	for (i = 0; i < IS_SENSOR_COUNT; i++) {
 		is_search_sensor_module_with_position(&core->sensor[i], position, &module);
@@ -857,7 +857,7 @@ int is_i2c_write(struct i2c_client *client, u16 addr, u8 data)
 	int ret = 0;
 
 	if (!client) {
-		pr_info("%s: client is null\n", __func__);
+		info("%s: client is null\n", __func__);
 		return -ENODEV;
 	}
 
@@ -872,7 +872,7 @@ int is_i2c_write(struct i2c_client *client, u16 addr, u8 data)
 		if (likely(WRITE_BUF_SIZE == ret))
 			break;
 
-		pr_info("%s: i2c_master_send failed(%d), try %d\n", __func__, ret, retries);
+		info("%s: i2c_master_send failed(%d), try %d\n", __func__, ret, retries);
 		usleep_range(1000, 1000);
 	}
 
@@ -1425,7 +1425,7 @@ crc_retry:
 	is_i2c_write(client, 0xA00, 0x01);
 
 	/* read cal data */
-	pr_info("Camera: I2C read cal data\n\n");
+	info("Camera: I2C read cal data\n");
 	is_i2c_read(client, buf, 0xA15, cal_size);
 
 	is_i2c_write(client, 0xA00, 0x04);
@@ -1449,7 +1449,7 @@ crc_retry:
 	snprintf(file_path, sizeof(file_path), "%s1q2w3e4r.key", IS_FW_DUMP_PATH);
 	key_fp = filp_open(file_path, O_RDONLY, 0);
 	if (IS_ERR(key_fp)) {
-		pr_info("KEY does not exist.\n");
+		info("KEY does not exist.\n");
 		key_fp = NULL;
 		goto key_err;
 	} else {
@@ -1457,19 +1457,19 @@ crc_retry:
 		snprintf(file_path, sizeof(file_path), "%sdump", IS_FW_DUMP_PATH);
 		dump_fp = filp_open(file_path, O_RDONLY, 0);
 		if (IS_ERR(dump_fp)) {
-			pr_info("dump folder does not exist.\n");
+			info("dump folder does not exist.\n");
 			dump_fp = NULL;
 			goto key_err;
 		} else {
-			pr_info("dump folder exist, Dump OTPROM cal data.\n");
+			info("dump folder exist, Dump OTPROM cal data.\n");
 			if (rom_id == ROM_ID_FRONT) {
 				if (write_data_to_file(IS_CAL_DUMP_FRONT, buf, IS_DUMP_CAL_SIZE, &pos) < 0) {
-					pr_info("Failed to dump cal data.\n");
+					info("Failed to dump cal data.\n");
 					goto dump_err;
 				}
 			} else {
 				if (write_data_to_file(IS_CAL_DUMP, buf, IS_DUMP_CAL_SIZE, &pos) < 0) {
-					pr_info("Failed to dump cal data.\n");
+					info("Failed to dump cal data.\n");
 					goto dump_err;
 				}
 			}
@@ -2600,7 +2600,7 @@ int is_sec_inflate_fw(u8 **buf, unsigned long *size)
 	int ret = 0;
 	char *unzip_buf;
 
-	unzip_buf = vmalloc(IS_MAX_FW_BUFFER_SIZE);
+	unzip_buf = pablo_malloc(IS_MAX_FW_BUFFER_SIZE, GFP_KERNEL);
 	if (!unzip_buf) {
 		err("failed to allocate memory\n");
 		ret = -ENOMEM;
@@ -2608,7 +2608,7 @@ int is_sec_inflate_fw(u8 **buf, unsigned long *size)
 	}
 	memset(unzip_buf, 0x0, IS_MAX_FW_BUFFER_SIZE);
 
-	zs_inflate.workspace = vmalloc(zlib_inflate_workspacesize());
+	zs_inflate.workspace = pablo_malloc(zlib_inflate_workspacesize(), GFP_KERNEL);
 	ret = zlib_inflateInit2(&zs_inflate, -MAX_WBITS);
 	if (ret != Z_OK) {
 		err("Camera : inflateInit error\n");
@@ -2625,12 +2625,12 @@ int is_sec_inflate_fw(u8 **buf, unsigned long *size)
 	}
 
 	zlib_inflateEnd(&zs_inflate);
-	vfree(zs_inflate.workspace);
+	pablo_free(zs_inflate.workspace);
 
 	*size = IS_MAX_FW_BUFFER_SIZE - zs_inflate.avail_out;
 	memset(*buf, 0x0, IS_MAX_FW_BUFFER_SIZE);
 	memcpy(*buf, unzip_buf, *size);
-	vfree(unzip_buf);
+	pablo_free(unzip_buf);
 
 exit:
 	return ret;
@@ -3387,7 +3387,7 @@ int is_sec_fw_sel_eeprom(int rom_id, bool headerOnly)
 #endif
 	{
 		info("Phone FW size is larger than FW buffer. Use vmalloc.\n");
-		read_buf = vmalloc(fsize);
+		read_buf = pablo_malloc(fsize, GFP_KERNEL);
 		if (!read_buf) {
 			err("failed to allocate memory");
 			ret = -ENOMEM;
@@ -3408,7 +3408,7 @@ int is_sec_fw_sel_eeprom(int rom_id, bool headerOnly)
 
 read_phone_fw_exit:
 	if (read_buf) {
-		vfree(read_buf);
+		pablo_free(read_buf);
 		read_buf = NULL;
 		temp_buf = NULL;
 	}

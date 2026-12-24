@@ -17,7 +17,7 @@
 #include <linux/of_gpio.h>
 
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 
 #ifndef CONFIG_LEDS_KTD2692
 #include "is-flash.h"
@@ -238,7 +238,7 @@ static int __init flash_ktd2692_probe(struct device *dev, struct i2c_client *cli
 		goto p_err;
 	}
 
-	subdev_flash = kzalloc(sizeof(struct v4l2_subdev), GFP_KERNEL);
+	subdev_flash = pablo_zalloc(sizeof(struct v4l2_subdev), GFP_KERNEL);
 	if (!subdev_flash) {
 		err("subdev_flash is NULL");
 		ret = -ENOMEM;

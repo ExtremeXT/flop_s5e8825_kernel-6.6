@@ -23,7 +23,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/scatterlist.h>
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 #include <linux/vmalloc.h>
 #include <linux/interrupt.h>
 #include <linux/of.h>
@@ -49,11 +49,6 @@
 #include "is-cmd.h"
 #include "is-err.h"
 #include <linux/iommu.h>
-
-enum dma_sync_target {
-	SYNC_FOR_CPU = 0,
-	SYNC_FOR_DEVICE = 1,
-};
 
 struct is_vfree_deferred {
 	struct llist_head list;
@@ -124,7 +119,7 @@ static void is_free_work(struct work_struct *w)
 	struct llist_node *t, *llnode;
 
 	llist_for_each_safe(llnode, t, llist_del_all(&p->list))
-		vfree((void *)llnode);
+		pablo_free((void *)llnode);
 }
 
 /* is vb2 buffer operations */
@@ -151,8 +146,6 @@ static inline ulong is_vb2_dma_sg_plane_kmap(
 	unsigned int num_i_planes = vb->num_planes - NUM_OF_META_PLANE;
 	struct dma_buf *dbuf;
 	u32 adj_plane = plane;
-	struct iosys_map map = { 0, };
-	int ret;
 
 	if (IS_ENABLED(DMABUF_CONTAINER) && vbuf->num_merged_dbufs) {
 		/* Is a non-image plane? */
@@ -185,13 +178,7 @@ static inline ulong is_vb2_dma_sg_plane_kmap(
 		return 0;
 	}
 
-	ret = dma_buf_vmap_unlocked(dbuf, &map);
-	if (ret) {
-		pr_err("failed to dma_buf_vmap(ret:%d)\n", ret);
-		return 0;
-	}
-
-	vbuf->kva[adj_plane] = (ulong)map.vaddr + buf->offset;
+	vbuf->kva[adj_plane] = (ulong)dma_buf_vmap(dbuf) + buf->offset;
 	if (!vbuf->kva[adj_plane]) {
 		dma_buf_end_cpu_access(dbuf, buf->dma_dir);
 		dma_buf_put(dbuf);
@@ -217,7 +204,6 @@ static inline void is_vb2_dma_sg_plane_kunmap(
 	unsigned int num_i_planes = vb->num_planes - NUM_OF_META_PLANE;
 	struct dma_buf *dbuf;
 	u32 adj_plane = plane;
-	struct iosys_map map = { 0, };
 
 	if (IS_ENABLED(DMABUF_CONTAINER) && vbuf->num_merged_dbufs) {
 		if (plane >= num_i_planes)
@@ -230,9 +216,7 @@ static inline void is_vb2_dma_sg_plane_kunmap(
 	if (vbuf->kva[adj_plane]) {
 		dbuf = vbuf->dbuf[adj_plane];
 
-		iosys_map_set_vaddr(&map, (void *)(void *)vbuf->kva[adj_plane]);
-
-		dma_buf_vunmap_unlocked(dbuf, &map);
+		dma_buf_vunmap(dbuf, (void *)vbuf->kva[adj_plane]);
 		dma_buf_end_cpu_access(dbuf, 0);
 		dma_buf_put(dbuf);
 
@@ -253,7 +237,7 @@ static long is_vb2_dma_sg_remap_attr(struct is_vb2_buf *vbuf, int attr)
 
 	for (plane = 0; plane < vb->num_planes; ++plane) {
 		buf = vb->planes[plane].mem_priv;
-		vbuf->sgt[plane] = dma_buf_map_attachment_unlocked(buf->db_attach, buf->dma_dir);
+		vbuf->sgt[plane] = dma_buf_map_attachment(buf->db_attach, buf->dma_dir);
 
 		if (IS_ERR(vbuf->sgt[plane])) {
 			ret = PTR_ERR(vbuf->sgt[plane]);
@@ -279,14 +263,14 @@ static long is_vb2_dma_sg_remap_attr(struct is_vb2_buf *vbuf, int attr)
 	return 0;
 
 err_map_remap:
-	dma_buf_unmap_attachment_unlocked(buf->db_attach, vbuf->sgt[plane], buf->dma_dir);
+	dma_buf_unmap_attachment(buf->db_attach, vbuf->sgt[plane], buf->dma_dir);
 	vbuf->dva[plane] = 0;
 
 err_get_sgt:
 	while (plane-- > 0) {
 		buf = vb->planes[plane].mem_priv;
 
-		dma_buf_unmap_attachment_unlocked(buf->db_attach, vbuf->sgt[plane], buf->dma_dir);
+		dma_buf_unmap_attachment(buf->db_attach, vbuf->sgt[plane], buf->dma_dir);
 		vbuf->dva[plane] = 0;
 	}
 
@@ -302,7 +286,7 @@ void is_vb2_dma_sg_unremap_attr(struct is_vb2_buf *vbuf, int attr)
 	for (plane = 0; plane < vb->num_planes; ++plane) {
 		buf = vb->planes[plane].mem_priv;
 
-		dma_buf_unmap_attachment_unlocked(buf->db_attach, vbuf->sgt[plane], buf->dma_dir);
+		dma_buf_unmap_attachment(buf->db_attach, vbuf->sgt[plane], buf->dma_dir);
 		vbuf->dva[plane] = 0;
 	}
 
@@ -365,7 +349,7 @@ static long is_dbufcon_prepare(struct is_vb2_buf *vbuf, struct device *dev)
 				goto err_attach_dbuf;
 			}
 
-			vbuf->sgt[i] = dma_buf_map_attachment_unlocked(vbuf->atch[i],
+			vbuf->sgt[i] = dma_buf_map_attachment(vbuf->atch[i],
 							DMA_BIDIRECTIONAL);
 			if (IS_ERR(vbuf->sgt[i])) {
 				err("failed to get dmabuf's sgt: %d", b);
@@ -395,7 +379,7 @@ err_attach_dbuf:
 err_get_dbuf:
 	while (b-- > 0) {
 		i = (b * num_i_planes) + p;
-		dma_buf_unmap_attachment_unlocked(vbuf->atch[i], vbuf->sgt[i],
+		dma_buf_unmap_attachment(vbuf->atch[i], vbuf->sgt[i],
 				DMA_BIDIRECTIONAL);
 		dma_buf_detach(vbuf->dbuf[i], vbuf->atch[i]);
 		dma_buf_put(vbuf->dbuf[i]);
@@ -418,7 +402,7 @@ err_get_dbufcon:
 		dma_buf_put(dbufcon);
 
 		for (b = 0, i = p; b < count; b++, i = (b * num_i_planes) + p) {
-			dma_buf_unmap_attachment_unlocked(vbuf->atch[i], vbuf->sgt[i],
+			dma_buf_unmap_attachment(vbuf->atch[i], vbuf->sgt[i],
 					DMA_BIDIRECTIONAL);
 			dma_buf_detach(vbuf->dbuf[i], vbuf->atch[i]);
 			dma_buf_put(vbuf->dbuf[i]);
@@ -439,7 +423,7 @@ static void is_dbufcon_finish(struct is_vb2_buf *vbuf)
 		* (vb->num_planes - NUM_OF_META_PLANE);
 
 	for (i = 0; i < num_i_planes; i++) {
-		dma_buf_unmap_attachment_unlocked(vbuf->atch[i], vbuf->sgt[i],
+		dma_buf_unmap_attachment(vbuf->atch[i], vbuf->sgt[i],
 				DMA_BIDIRECTIONAL);
 		dma_buf_detach(vbuf->dbuf[i], vbuf->atch[i]);
 		dma_buf_put(vbuf->dbuf[i]);
@@ -461,7 +445,7 @@ static long is_dbufcon_map(struct is_vb2_buf *vbuf)
 		* (vb->num_planes - NUM_OF_META_PLANE);
 
 	for (i = 0; i < num_i_planes; i++) {
-		vbuf->sgt[i] = dma_buf_map_attachment_unlocked(vbuf->atch[i], DMA_BIDIRECTIONAL);
+		vbuf->sgt[i] = dma_buf_map_attachment(vbuf->atch[i], DMA_BIDIRECTIONAL);
 		if (IS_ERR(vbuf->sgt[i])) {
 			ret = PTR_ERR(vbuf->atch[i]);
 			pr_err("Error getting dmabuf scatterlist\n");
@@ -483,7 +467,7 @@ err_map_dbuf:
 	vbuf->dva[i] = 0;
 
 	while (i-- > 0) {
-		dma_buf_unmap_attachment_unlocked(vbuf->atch[i], vbuf->sgt[i],
+		dma_buf_unmap_attachment(vbuf->atch[i], vbuf->sgt[i],
 				DMA_BIDIRECTIONAL);
 		vbuf->dva[i] = 0;
 	}
@@ -499,7 +483,7 @@ static void is_dbufcon_unmap(struct is_vb2_buf *vbuf)
 		* (vb->num_planes - NUM_OF_META_PLANE);
 
 	for (i = 0; i < num_i_planes; i++) {
-		dma_buf_unmap_attachment_unlocked(vbuf->atch[i], vbuf->sgt[i],
+		dma_buf_unmap_attachment(vbuf->atch[i], vbuf->sgt[i],
 				DMA_BIDIRECTIONAL);
 		vbuf->dva[i] = 0;
 	}
@@ -517,7 +501,6 @@ static int is_dbufcon_kmap(struct is_vb2_buf *vbuf, u32 plane)
 	u32 num_planes, b, p;
 	int count = 0, total_planes;
 	bool is_dbuf = (plane < num_i_planes);
-	struct iosys_map map = { 0, };
 
 	if (is_dbuf) {
 		/* DMA buffers */
@@ -582,11 +565,8 @@ skip_dbufcon_release:
 			goto err_get_dbuf;
 		}
 
-		ret = dma_buf_vmap_unlocked(vbuf->dbuf[p], &map);
-		if (ret)
-			pr_err("failed to dma_buf_vmap(ret:%d)\n", ret);
 
-		vbuf->kva[p] = (ulong)map.vaddr;
+		vbuf->kva[p] = (ulong) dma_buf_vmap(vbuf->dbuf[p]);
 		if (IS_ERR_OR_NULL((void *) vbuf->kva[p])) {
 			err("[P%d]Failed to get kva %ld",
 				p, vbuf->kva[p]);
@@ -609,8 +589,7 @@ err_kmap:
 err_get_dbuf:
 	for (b = 0, p = adj_plane; b < count; b++, p += num_planes) {
 		if (!IS_ERR_OR_NULL((void *) vbuf->kva[p])) {
-			iosys_map_set_vaddr(&map, (void *)vbuf->kva[p]);
-			dma_buf_vunmap_unlocked(vbuf->dbuf[p], &map);
+			dma_buf_vunmap(vbuf->dbuf[p], (void *)vbuf->kva[p]);
 			vbuf->kva[p] = 0;
 		}
 
@@ -638,7 +617,6 @@ static void is_dbufcon_kunmap(struct is_vb2_buf *vbuf, u32 plane)
 	u32 adj_plane = plane;
 	u32 num_planes, num_merged, b, p;
 	bool is_dbuf = (plane < num_i_planes);
-	struct iosys_map map = { 0, };
 
 	if (is_dbuf) {
 		/* DMA buffers */
@@ -654,8 +632,7 @@ static void is_dbufcon_kunmap(struct is_vb2_buf *vbuf, u32 plane)
 
 	for (b = 0, p = adj_plane; b < num_merged; b++, p += num_planes) {
 		if (!IS_ERR_OR_NULL((void *) vbuf->kva[p])) {
-			iosys_map_set_vaddr(&map, (void *)vbuf->kva[p]);
-			dma_buf_vunmap_unlocked(vbuf->dbuf[p], &map);
+			dma_buf_vunmap(vbuf->dbuf[p], (void *)vbuf->kva[p]);
 			vbuf->kva[p] = 0;
 		}
 
@@ -773,10 +750,10 @@ void is_subbuf_prepare(struct is_sub_dma_buf *buf, struct v4l2_plane *plane,
 			}
 
 			do {
-				buf->sgt[i] = dma_buf_map_attachment_unlocked(buf->atch[i],
+				buf->sgt[i] = dma_buf_map_attachment(buf->atch[i],
 					DMA_BIDIRECTIONAL);
 				if (IS_ERR(buf->sgt[i])) {
-					err("[V%d][P%d]Failed to get sgt. ret %ld (retry:%u)",
+					err("[V%d][P%d]Failed to get sgt. ret %d (retry:%ld)",
 						buf->vid, i,  PTR_ERR(buf->sgt[i]), retry);
 					retry++;
 					if (retry >= retry_max)
@@ -809,7 +786,7 @@ err_get_dbufcon:
 
 	while (p-- > 0) {
 		for (b = 0, i = p; b < cnt; b++, i = (b * num_p) + p) {
-			dma_buf_unmap_attachment_unlocked(buf->atch[i], buf->sgt[i],
+			dma_buf_unmap_attachment(buf->atch[i], buf->sgt[i],
 					DMA_BIDIRECTIONAL);
 			dma_buf_detach(buf->dbuf[i], buf->atch[i]);
 			dma_buf_put(buf->dbuf[i]);
@@ -830,7 +807,7 @@ long is_subbuf_dvmap(struct is_sub_dma_buf *buf)
 		if (!buf->sgt[p]) {
 			err("[N%d][P%d]Invalid sgt 0x%llx fd %d",
 				buf->vid, p,
-				(unsigned long long)buf->sgt[p],
+				buf->sgt[p],
 				buf->buf_fd[p]);
 			/* critical error!! will be die */
 			return -ENOMEM;
@@ -849,7 +826,7 @@ long is_subbuf_dvmap(struct is_sub_dma_buf *buf)
 
 err_map_dbuf:
 	while (p-- > 0) {
-		dma_buf_unmap_attachment_unlocked(buf->atch[p], buf->sgt[p],
+		dma_buf_unmap_attachment(buf->atch[p], buf->sgt[p],
 				DMA_BIDIRECTIONAL);
 		buf->dva[p] = 0;
 	}
@@ -862,11 +839,9 @@ ulong is_subbuf_kvmap(struct is_sub_dma_buf *buf)
 	long ret;
 	u32 num_planes = buf->num_plane * buf->num_buffer;
 	u32 p;
-	struct iosys_map map = { 0, };
 
 	for (p = 0; p < num_planes; p++) {
-		dma_buf_vmap_unlocked(buf->dbuf[p], &map);
-		buf->kva[p] = (ulong)map.vaddr;
+		buf->kva[p] = (ulong)dma_buf_vmap(buf->dbuf[p]);
 		if (IS_ERR_OR_NULL((void *)buf->kva[p])) {
 			err("[N%d][P%d]Failed to get kva",
 				buf->vid, p);
@@ -881,8 +856,7 @@ ulong is_subbuf_kvmap(struct is_sub_dma_buf *buf)
 
 err_vmap:
 	while (p-- > 0) {
-		iosys_map_set_vaddr(&map, (void *)buf->kva[p]);
-		dma_buf_vunmap_unlocked(buf->dbuf[p], &map);
+		dma_buf_vunmap(buf->dbuf[p], (void *)buf->kva[p]);
 		buf->kva[p] = 0;
 	}
 
@@ -893,12 +867,10 @@ void is_subbuf_kunmap(struct is_sub_dma_buf *buf)
 {
 	u32 num_planes = buf->num_plane * buf->num_buffer;
 	u32 p;
-	struct iosys_map map = { 0, };
 
 	for (p = 0; p < num_planes; p++) {
 		if (buf->kva[p]) {
-			iosys_map_set_vaddr(&map, (void *)buf->kva[p]);
-			dma_buf_vunmap_unlocked(buf->dbuf[p], &map);
+			dma_buf_vunmap(buf->dbuf[p], (void *)buf->kva[p]);
 			buf->kva[p] = 0;
 		}
 	}
@@ -912,7 +884,7 @@ void is_subbuf_finish(struct is_sub_dma_buf *buf)
 	u32 p;
 
 	for (p = 0; p < num_planes; p++) {
-		dma_buf_unmap_attachment_unlocked(buf->atch[p], buf->sgt[p],
+		dma_buf_unmap_attachment(buf->atch[p], buf->sgt[p],
 				DMA_BIDIRECTIONAL);
 		dma_buf_detach(buf->dbuf[p], buf->atch[p]);
 		dma_buf_put(buf->dbuf[p]);
@@ -956,14 +928,10 @@ const struct is_vb2_buf_ops is_vb2_buf_ops_dma_sg = {
 #if IS_ENABLED(CONFIG_DMA_SHARED_BUFFER)
 static void pablo_dma_buf_free(struct is_priv_buf *pbuf)
 {
-	struct iosys_map map = { 0, };
+	if (pbuf->kva)
+		dma_buf_vunmap(pbuf->dma_buf, pbuf->kva);
 
-	if (pbuf->kva) {
-		iosys_map_set_vaddr(&map, (void *)pbuf->kva);
-		dma_buf_vunmap_unlocked(pbuf->dma_buf, &map);
-	}
-
-	dma_buf_unmap_attachment_unlocked(pbuf->attachment, pbuf->sgt,
+	dma_buf_unmap_attachment(pbuf->attachment, pbuf->sgt,
 				DMA_BIDIRECTIONAL);
 	dma_buf_detach(pbuf->dma_buf, pbuf->attachment);
 	dma_buf_put(pbuf->dma_buf);
@@ -971,28 +939,16 @@ static void pablo_dma_buf_free(struct is_priv_buf *pbuf)
 	dbg_mem(1, "%s: size(%zu)\n", __func__, pbuf->size);
 	atomic_sub(pbuf->size, &mem_stats_sz_active);
 
-	vfree(pbuf);
+	pablo_free(pbuf);
 }
 
 static ulong pablo_dma_buf_kvaddr(struct is_priv_buf *pbuf)
 {
-	struct iosys_map map = { 0, };
-	int ret = 0;
-
 	if (!pbuf)
 		return 0;
 
 	if (!pbuf->kva)
-		ret = dma_buf_vmap_unlocked(pbuf->dma_buf, &map);
-
-	if (ret) {
-			pr_err("%s: dma_buf_vmap_unlocked failed (err=%d)\n",
-				   __func__, ret);
-			pbuf->kva = NULL;
-			return ret;
-	}
-
-	pbuf->kva = (void *)((unsigned long)map.vaddr);
+		pbuf->kva = dma_buf_vmap(pbuf->dma_buf);
 
 	return (ulong)pbuf->kva;
 }
@@ -1040,7 +996,7 @@ static void pablo_mem_sync(struct is_priv_buf *pbuf, off_t offset, size_t size,
 			&pbuf->iova, offset, size, sg_dma_len(pbuf->sgt->sgl));
 
 	for_each_sg(pbuf->sgt->sgl, sg, pbuf->sgt->orig_nents, i) {
-		dbg_mem(2, "[I:%d] size_offset: %lu, sg->length:%d",
+		dbg_mem(2, "[I:%d] size_offset: %d, sg->length:%d",
 					i, size_offset, sg->length);
 
 		if (size_offset + sg->length >= offset) {
@@ -1065,13 +1021,13 @@ static void pablo_mem_sync(struct is_priv_buf *pbuf, off_t offset, size_t size,
 			remained_size -= actual_size;
 
 			if (actual_size > sg->length) {
-				warn("%s, actual_size %zu > sg->length %d", __func__,
+				warn("%s, actual_size %d > sg->length %d", __func__,
 								actual_size, sg->length);
 				actual_offset = size_offset;
 				actual_size = sg->length;
 			}
 
-			dbg_mem(2, "[I:%d] do cache ops(actual_offset:%lu, actual_size:%zu)",
+			dbg_mem(2, "[I:%d] do cache ops(actual_offset:%d, actual_size:%d)",
 					i, actual_offset, actual_size);
 
 			if (target == SYNC_FOR_DEVICE)
@@ -1149,7 +1105,7 @@ static void *is_ion_init(struct platform_device *pdev)
 	struct is_ion_ctx *ctx;
 	const char *heapname =
 		IS_ENABLED(CONFIG_ION_EXYNOS) ? "vendor_system_heap" : "ion_system_heap";
-	ctx = vzalloc(sizeof(*ctx));
+	ctx = pablo_zalloc(sizeof(*ctx), GFP_KERNEL);
 	if (!ctx)
 		return ERR_PTR(-ENOMEM);
 
@@ -1171,7 +1127,7 @@ static void is_ion_deinit(void *ctx)
 	struct is_ion_ctx *alloc_ctx = ctx;
 
 	mutex_destroy(&alloc_ctx->lock);
-	vfree(alloc_ctx);
+	pablo_free(alloc_ctx);
 }
 
 static struct is_priv_buf *is_ion_alloc(void *ctx,
@@ -1185,7 +1141,7 @@ static struct is_priv_buf *is_ion_alloc(void *ctx,
 #endif
 	int ret = 0;
 
-	buf = vzalloc(sizeof(*buf));
+	buf = pablo_zalloc(sizeof(*buf), GFP_KERNEL);
 	if (!buf)
 		return ERR_PTR(-ENOMEM);
 
@@ -1215,7 +1171,7 @@ static struct is_priv_buf *is_ion_alloc(void *ctx,
 		goto err_attach;
 	}
 
-	buf->sgt = dma_buf_map_attachment_unlocked(
+	buf->sgt = dma_buf_map_attachment(
 				buf->attachment, DMA_BIDIRECTIONAL);
 	if (IS_ERR(buf->sgt)) {
 		ret = PTR_ERR(buf->sgt);
@@ -1242,14 +1198,14 @@ static struct is_priv_buf *is_ion_alloc(void *ctx,
 	return buf;
 
 err_ion_map_io:
-	dma_buf_unmap_attachment_unlocked(buf->attachment, buf->sgt,
+	dma_buf_unmap_attachment(buf->attachment, buf->sgt,
 				DMA_BIDIRECTIONAL);
 err_map_dmabuf:
 	dma_buf_detach(buf->dma_buf, buf->attachment);
 err_attach:
 	dma_buf_put(buf->dma_buf);
 err_alloc:
-	vfree(buf);
+	pablo_free(buf);
 
 	pr_err("%s: Error occurred while allocating\n", __func__);
 	return ERR_PTR(ret);
@@ -1302,7 +1258,7 @@ static void *pablo_dmabuf_heap_init(struct platform_device *pdev)
 {
 	struct pablo_dmabuf_heap_ctx *pdhc;
 
-	pdhc = vzalloc(sizeof(*pdhc));
+	pdhc = pablo_zalloc(sizeof(*pdhc), GFP_KERNEL);
 	if (!pdhc)
 		return ERR_PTR(-ENOMEM);
 
@@ -1347,7 +1303,7 @@ static void pablo_dmabuf_heap_cleanup(void *ctx)
 		dma_heap_put(pdhc->dh_camera_uncached);
 #endif
 
-	vfree(pdhc);
+	pablo_free(pdhc);
 }
 
 static struct dma_heap *pablo_dmabuf_heap_find(void *ctx, const char *heapname)
@@ -1378,7 +1334,7 @@ static struct is_priv_buf *pablo_dmabuf_heap_alloc(void *ctx,
 	struct is_priv_buf *buf;
 	int ret;
 
-	buf = vzalloc(sizeof(*buf));
+	buf = pablo_zalloc(sizeof(*buf), GFP_KERNEL);
 	if (!buf)
 		return ERR_PTR(-ENOMEM);
 
@@ -1394,13 +1350,13 @@ static struct is_priv_buf *pablo_dmabuf_heap_alloc(void *ctx,
 		(pdhc->dh_camera_uncached && dh == pdhc->dh_camera_uncached)) {
 		buf->dma_buf = dma_heap_buffer_alloc(dh, size, 0, 0);
 		if (IS_ERR(buf->dma_buf)) {
-			info("not enough camera heap, use system heap, size = %zu", size);
+			info("not enough camera heap, use system heap, size = %d\n", size);
 			if (dh == pdhc->dh_camera_uncached)
 				dh = pdhc->dh_system_uncached;
 			else
 				dh = pdhc->dh_system;
 		} else {
-			info("success to alloc camera heap, size = %zu", size);
+			info("success to alloc camera heap, size = %d\n", size);
 			goto camera_heap_alloc_success;
 		}
 	}
@@ -1420,7 +1376,7 @@ camera_heap_alloc_success:
 		goto err_attach;
 	}
 
-	buf->sgt = dma_buf_map_attachment_unlocked(
+	buf->sgt = dma_buf_map_attachment(
 				buf->attachment, DMA_BIDIRECTIONAL);
 	if (IS_ERR(buf->sgt)) {
 		ret = PTR_ERR(buf->sgt);
@@ -1447,14 +1403,14 @@ camera_heap_alloc_success:
 	return buf;
 
 err_ion_map_io:
-	dma_buf_unmap_attachment_unlocked(buf->attachment, buf->sgt,
+	dma_buf_unmap_attachment(buf->attachment, buf->sgt,
 				DMA_BIDIRECTIONAL);
 err_map_dmabuf:
 	dma_buf_detach(buf->dma_buf, buf->attachment);
 err_attach:
 	dma_buf_put(buf->dma_buf);
 err_alloc:
-	vfree(buf);
+	pablo_free(buf);
 
 	pr_err("%s: Error occurred while allocating\n", __func__);
 	return ERR_PTR(ret);
@@ -1472,10 +1428,10 @@ const struct is_mem_ops pablo_mem_ops_dmabuf_heap = { NULL, };
 /* pablo private buffer operations for 'contig mem' */
 static void pablo_contig_free(struct is_priv_buf *pbuf)
 {
-	kfree(pbuf->kvaddr);
+	pablo_free(pbuf->kvaddr);
 	pbuf->kvaddr = NULL;
 
-	kfree(pbuf);
+	pablo_free(pbuf);
 	pbuf = NULL;
 }
 
@@ -1505,13 +1461,13 @@ static struct is_priv_buf *pablo_contig_alloc(size_t size)
 {
 	struct is_priv_buf *buf;
 
-	buf = kzalloc(sizeof(*buf), GFP_KERNEL);
+	buf = pablo_zalloc(sizeof(*buf), GFP_KERNEL);
 	if (!buf)
 		return ERR_PTR(-ENOMEM);
 
-	buf->kvaddr = kzalloc(size, GFP_KERNEL);
+	buf->kvaddr = pablo_zalloc(size, GFP_KERNEL);
 	if (!buf->kvaddr) {
-		kfree(buf);
+		pablo_free(buf);
 		return ERR_PTR(-ENOMEM);
 	}
 
@@ -1577,31 +1533,31 @@ void is_mem_check_stats(struct is_mem *mem)
 		dev_err(mem->dev,
 			"counters for memory OPs unbalanced!\n");
 		dev_err(mem->dev,
-			"\tplane_kmap: %d, plane_kunmap: %d\n",
+			"\tplane_kmap: %ld, plane_kunmap: %ld\n",
 			atomic_read(&mem->stats->cnt_plane_kmap),
 			atomic_read(&mem->stats->cnt_plane_kunmap));
 		dev_err(mem->dev,
-			"\tbuf_remap: %d, buf_unremap: %d\n",
+			"\tbuf_remap: %ld, buf_unremap: %ld\n",
 			atomic_read(&mem->stats->cnt_buf_remap),
 			atomic_read(&mem->stats->cnt_buf_unremap));
 		dev_err(mem->dev,
-			"\tdbuf_prepare: %d, dbuf_finish: %d\n",
+			"\tdbuf_prepare: %ld, dbuf_finish: %ld\n",
 			atomic_read(&mem->stats->cnt_dbuf_prepare),
 			atomic_read(&mem->stats->cnt_dbuf_finish));
 		dev_err(mem->dev,
-			"\tdbuf_map: %d, dbuf_unmap: %d\n",
+			"\tdbuf_map: %ld, dbuf_unmap: %ld\n",
 			atomic_read(&mem->stats->cnt_dbuf_map),
 			atomic_read(&mem->stats->cnt_dbuf_unmap));
 		dev_err(mem->dev,
-			"\tdbuf_kmap: %d, dbuf_kunmap: %d\n",
+			"\tdbuf_kmap: %ld, dbuf_kunmap: %ld\n",
 			atomic_read(&mem->stats->cnt_dbuf_kmap),
 			atomic_read(&mem->stats->cnt_dbuf_kunmap));
 		dev_err(mem->dev,
-			"\tsubbuf_prepare: %d, subbuf_finish: %d\n",
+			"\tsubbuf_prepare: %ld, subbuf_finish: %ld\n",
 			atomic_read(&mem->stats->cnt_subbuf_prepare),
 			atomic_read(&mem->stats->cnt_subbuf_finish));
 		dev_err(mem->dev,
-			"\tsubbuf_kvmap: %d, subbuf_kunmap: %d\n",
+			"\tsubbuf_kvmap: %ld, subbuf_kunmap: %ld\n",
 			atomic_read(&mem->stats->cnt_subbuf_kvmap),
 			atomic_read(&mem->stats->cnt_subbuf_kunmap));
 	}

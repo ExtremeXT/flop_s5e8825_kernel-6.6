@@ -19,7 +19,7 @@
 #include <linux/clk.h>
 #include <linux/regulator/consumer.h>
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 #include <linux/module.h>
 #include <linux/moduleparam.h>
 #include <linux/platform_device.h>
@@ -229,6 +229,21 @@ p_err:
 }
 EXPORT_SYMBOL_GPL(sensor_cis_set_registers_addr8);
 
+struct is_cis *sensor_cis_get_cis(struct v4l2_subdev *subdev)
+{
+	struct is_cis *cis;
+
+	WARN_ON(!subdev);
+
+	cis = (struct is_cis *)v4l2_get_subdevdata(subdev);
+	WARN_ON(!cis);
+	WARN_ON(!cis->cis_data);
+	WARN_ON(!cis->client);
+
+	return cis;
+}
+EXPORT_SYMBOL_GPL(sensor_cis_get_cis);
+
 int sensor_cis_check_rev_on_init(struct v4l2_subdev *subdev)
 {
 	int ret = 0;
@@ -300,21 +315,21 @@ int sensor_cis_check_rev(struct is_cis *cis)
 	if (cis->rev_valid_count) {
 		for (i = 0; i < cis->rev_valid_count; i++) {
 			if (cis->cis_data->cis_rev == cis->rev_valid_values[i]) {
-				pr_info("%s : [%d] Sensor version. Rev(addr:0x%X). 0x%X\n",
+				info("%s : [%d] Sensor version. Rev(addr:0x%X). 0x%X\n",
 					__func__, cis->id, cis->rev_addr, cis->cis_data->cis_rev);
 				break;
 			}
 		}
 
 		if (i == cis->rev_valid_count) {
-			pr_info("%s : [%d] Wrong sensor version. Rev(addr:0x%X). 0x%X\n",
+			info("%s : [%d] Wrong sensor version. Rev(addr:0x%X). 0x%X\n",
 				__func__, cis->id, cis->rev_addr, cis->cis_data->cis_rev);
 #if defined(USE_CAMERA_CHECK_SENSOR_REV)
 			ret = -EINVAL;
 #endif
 		}
 	} else {
-		pr_info("%s : [%d] Skip rev checking. Rev. 0x%X\n",
+		info("%s : [%d] Skip rev checking. Rev. 0x%X\n",
 			__func__, cis->id, cis->cis_data->cis_rev);
 	}
 
@@ -350,6 +365,27 @@ u32 sensor_cis_calc_dgain_permile(u32 code)
 	return (((code & 0xFF00) >> 8) * 1000) + ((code & 0xFF) * 1000 / 256);
 }
 EXPORT_SYMBOL_GPL(sensor_cis_calc_dgain_permile);
+
+u8 sensor_cis_get_duration_shifter(struct is_cis *cis, u32 input_duration)
+{
+	u8 shifter = 0;
+	u32 shifted_val = input_duration;
+	u64 max_duration_16bit = (u64)0xFF00 * 1000000 * cis->cis_data->line_length_pck / cis->cis_data->pclk;
+
+	if (input_duration > max_duration_16bit) {
+		shifted_val /=  max_duration_16bit;
+		while (shifted_val) {
+			shifted_val >>= 1;
+			shifter++;
+		}
+	}
+
+	dbg_sensor(1, "%s [%d] input_duration(%d), max_duration(%d), shifter(%d)\n",
+		__func__, cis->id, input_duration, max_duration_16bit, shifter);
+
+	return shifter;
+}
+EXPORT_SYMBOL_GPL(sensor_cis_get_duration_shifter);
 
 int sensor_cis_compensate_gain_for_extremely_br(struct v4l2_subdev *subdev, u32 expo, u32 *again, u32 *dgain)
 {
@@ -525,13 +561,6 @@ int sensor_cis_parse_dt(struct device *dev, struct v4l2_subdev *subdev)
 		cis->aperture_num = F2_4;
 	}
 	probe_info("%s f-number %d\n", __func__, cis->aperture_num);
-
-	ret = of_property_read_u32(dnode, "orientation", &cis->orientation);
-	if (ret) {
-		warn("orientation read is fail(%d), use default value", ret);
-		cis->orientation = 0;
-	}
-	probe_info("%s orientation %d\n", __func__, cis->orientation);
 
 	cis->use_initial_ae = of_property_read_bool(dnode, "use_initial_ae");
 	probe_info("%s use initial_ae(%d)\n", __func__, cis->use_initial_ae);
@@ -810,6 +839,41 @@ p_err:
 }
 EXPORT_SYMBOL_GPL(sensor_cis_wait_streamon);
 
+int sensor_cis_update_latest_seamless_state(struct v4l2_subdev *subdev)
+{
+	struct is_cis *cis;
+	struct is_device_sensor_peri *sensor_peri;
+	cis_shared_data *cis_data;
+	int ret = 0;
+
+	FIMC_BUG(!subdev);
+
+	cis = (struct is_cis *)v4l2_get_subdevdata(subdev);
+	if (unlikely(!cis)) {
+		err("cis is NULL");
+		return -EINVAL;
+	}
+
+	sensor_peri = container_of(cis, struct is_device_sensor_peri, cis);
+
+	cis_data = cis->cis_data;
+	FIMC_BUG(!cis_data);
+
+	if (cis_data->is_writing_sensor_mode)
+		return ret;
+
+	cis_data->pre_lownoise_mode = cis_data->cur_lownoise_mode;
+	cis_data->pre_12bit_mode = cis_data->cur_12bit_mode;
+	cis_data->pre_remosaic_zoom_ratio = cis_data->cur_remosaic_zoom_ratio;
+
+	dbg_sensor(1, "[%d][%s] pre_ln(%d) pre_12bit(%d), pre_rms(%d)\n",
+		sensor_peri->cis.id, __func__,
+		cis_data->pre_lownoise_mode, cis_data->pre_12bit_mode, cis_data->pre_remosaic_zoom_ratio);
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(sensor_cis_update_latest_seamless_state);
+
 int sensor_cis_set_initial_exposure(struct v4l2_subdev *subdev)
 {
 	struct is_cis *cis;
@@ -914,7 +978,7 @@ void sensor_cis_log_status(struct is_cis *cis, struct i2c_client *client,
 	int i;
 	u16 data;
 
-	info("[%s] *******************************\n", fn);
+	warn("[%s] *******************************", fn);
 
 	I2C_MUTEX_LOCK(cis->i2c_lock);
 
@@ -927,7 +991,7 @@ void sensor_cis_log_status(struct is_cis *cis, struct i2c_client *client,
 				ret = is_sensor_write16(client, log[i].addr, log[i].data);
 
 			if (!ret && log[i].name)
-				info("%s\n", log[i].name);
+				warn("%s", log[i].name);
 		} else {
 			if  (log[i].size == 8)
 				ret = is_sensor_read8(client, log[i].addr, (u8 *)&data);
@@ -935,11 +999,11 @@ void sensor_cis_log_status(struct is_cis *cis, struct i2c_client *client,
 				ret = is_sensor_read16(client, log[i].addr, &data);
 
 			if (!ret)
-				info("%s(0x%x)\n", log[i].name, data);
+				warn("%s(0x%x)", log[i].name, data);
 		}
 
 		if (ret) {
-			err("%s: i2c %s fail\n", log[i].name,
+			err("%s: i2c %s fail", log[i].name,
 				(log[i].type == I2C_WRITE) ? "write" : "read");
 			goto i2c_err;
 		}
@@ -948,7 +1012,7 @@ void sensor_cis_log_status(struct is_cis *cis, struct i2c_client *client,
 i2c_err:
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
-	info("[%s] *******************************\n", fn);
+	warn("[%s] *******************************", fn);
 }
 EXPORT_SYMBOL_GPL(sensor_cis_log_status);
 
@@ -1071,7 +1135,7 @@ int sensor_cis_probe(struct i2c_client *client, const struct i2c_device_id *id,
 	device = &core->sensor[sensor_dev_id];
 
 	cis = &sp->cis;
-	subdev_cis = kzalloc(sizeof(struct v4l2_subdev), GFP_KERNEL);
+	subdev_cis = pablo_zalloc(sizeof(struct v4l2_subdev), GFP_KERNEL);
 	if (!subdev_cis) {
 		probe_err("subdev_cis is NULL");
 		return -ENOMEM;
@@ -1083,7 +1147,7 @@ int sensor_cis_probe(struct i2c_client *client, const struct i2c_device_id *id,
 	cis->i2c_lock = NULL;
 	cis->mipi_clock_index_cur = CAM_MIPI_NOT_INITIALIZED;
 	cis->mipi_clock_index_new = CAM_MIPI_NOT_INITIALIZED;
-	cis->cis_data = kzalloc(sizeof(cis_shared_data), GFP_KERNEL);
+	cis->cis_data = pablo_zalloc(sizeof(cis_shared_data), GFP_KERNEL);
 	if (!cis->cis_data) {
 		err("cis_data is NULL");
 		ret = -ENOMEM;
@@ -1105,7 +1169,7 @@ int sensor_cis_probe(struct i2c_client *client, const struct i2c_device_id *id,
 	return 0;
 
 err_alloc_cis_data:
-	kfree(subdev_cis);
+	pablo_free(subdev_cis);
 
 	return ret;
 }

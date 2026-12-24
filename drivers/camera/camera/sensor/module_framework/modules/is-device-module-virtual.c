@@ -19,7 +19,7 @@
 #include <linux/clk.h>
 #include <linux/regulator/consumer.h>
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 #include <linux/module.h>
 #include <linux/moduleparam.h>
 #include <linux/platform_device.h>
@@ -363,7 +363,7 @@ static int __init sensor_module_virtual_probe(struct platform_device *pdev)
 	pdata = dev_get_platdata(dev);
 	device = &core->sensor[pdata->id];
 
-	subdev_module = kzalloc(sizeof(struct v4l2_subdev), GFP_KERNEL);
+	subdev_module = pablo_zalloc(sizeof(struct v4l2_subdev), GFP_KERNEL);
 	if (!subdev_module) {
 		err("subdev_module is NULL");
 		ret = -ENOMEM;

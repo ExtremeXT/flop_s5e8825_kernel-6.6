@@ -23,7 +23,6 @@
 #ifdef CONFIG_OF
 #include <linux/of_gpio.h>
 #endif
-#include <linux/pinctrl/consumer.h>
 
 #include <exynos-is-module.h>
 #include "is-i2c-config.h"
@@ -85,10 +84,11 @@ static int is_module_regulator_ctrl(struct is_module_regulator *imr,
 				struct device *dev)
 {
 	char* name = pin_ctrls->name;
-	u32 delay = pin_ctrls->delay;
 	u32 value = pin_ctrls->value;
 	u32 vol = pin_ctrls->voltage;
-	int ret;
+	int ret = 0;
+
+	mutex_lock(&imr->regulator_lock);
 
 	if (value) {
 		if (!imr->regulator)
@@ -100,14 +100,13 @@ static int is_module_regulator_ctrl(struct is_module_regulator *imr,
 
 			ret = PTR_ERR(imr->regulator);
 			imr->regulator = NULL;
-			return ret;
+			goto regulator_err;
 		}
 
 		if (regulator_is_enabled(imr->regulator)) {
 			mwarn("[%s] regulator(%s) is already enabled\n",
 					module, module->sensor_name, name);
-			udelay(delay);
-			return 0;
+			goto regulator_err;
 		}
 
 		if (vol > 0) {
@@ -132,13 +131,14 @@ static int is_module_regulator_ctrl(struct is_module_regulator *imr,
 					module, module->sensor_name, name);
 			regulator_put(imr->regulator);
 			imr->regulator = NULL;
-			return ret;
+			goto regulator_err;
 		}
 	} else {
 		if (IS_ERR_OR_NULL(imr->regulator)) {
 			merr("[%s] regulator(%s) get failed\n",
 					module, module->sensor_name, name);
-			return PTR_ERR(imr->regulator);
+			ret = PTR_ERR(imr->regulator);
+			goto regulator_err;
 		}
 
 #ifdef CAMERA_RETENTION_SHARE_POWER
@@ -148,8 +148,7 @@ static int is_module_regulator_ctrl(struct is_module_regulator *imr,
 			mwarn("[%s] regulator(%s) is retention IO pin\n",
 						module, module->sensor_name, name);
 			imr->regulator = NULL;
-			udelay(delay);
-			return 0;
+			goto regulator_err;
 		}
 #endif
 
@@ -158,8 +157,7 @@ static int is_module_regulator_ctrl(struct is_module_regulator *imr,
 					module, module->sensor_name, name);
 			regulator_put(imr->regulator);
 			imr->regulator = NULL;
-			udelay(delay);
-			return 0;
+			goto regulator_err;
 		}
 
 		ret = regulator_disable(imr->regulator);
@@ -168,76 +166,17 @@ static int is_module_regulator_ctrl(struct is_module_regulator *imr,
 					module, module->sensor_name, name);
 			regulator_put(imr->regulator);
 			imr->regulator = NULL;
-			return ret;
+			goto regulator_err;
 		}
 
 		regulator_put(imr->regulator);
 		imr->regulator = NULL;
 	}
 
-	udelay(delay);
+regulator_err:
+	mutex_unlock(&imr->regulator_lock);
 
-	return 0;
-}
-
-static int is_module_regulator_ctrl_range(struct is_module_regulator *imr,
-				struct exynos_sensor_pin *pin_ctrls,
-				struct is_module_enum *module,
-				struct device *dev)
-{
-	char *name = pin_ctrls->name;
-	u32 delay = pin_ctrls->delay;
-	u32 value = pin_ctrls->value;
-	u32 vol = pin_ctrls->voltage;
-	u32 vol_max = pin_ctrls->voltage_max;
-	int ret;
-
-	if (value) {
-		if (!imr->regulator)
-			imr->regulator = devm_regulator_get(dev, name);
-
-		if (IS_ERR_OR_NULL(imr->regulator)) {
-			merr("regulator_get(%s) fail", module, name);
-
-			ret = PTR_ERR(imr->regulator);
-			imr->regulator = NULL;
-			return ret;
-		}
-
-		if (vol > 0) {
-			minfo("regulator_set_voltage(%d, %d)", module, vol, vol_max);
-			ret = regulator_set_voltage(imr->regulator, vol, vol_max);
-			if (ret)
-				merr("regulator_set_voltage(%d) fail", module, ret);
-		}
-
-		if (pin_ctrls->actuator_i2c_delay > 0)
-			module->act_available_time = ktime_add_us(ktime_get_boottime(),
-				pin_ctrls->actuator_i2c_delay);
-	} else {
-		if (IS_ERR_OR_NULL(imr->regulator)) {
-			merr("regulator(%s) get failed", module, name);
-			return PTR_ERR(imr->regulator);
-		}
-
-		if (vol > 0) {
-			minfo("regulator_set_voltage(%d, %d)", module, vol, vol_max);
-			ret = regulator_set_voltage(imr->regulator, vol, vol_max);
-			if (ret)
-				merr("regulator_set_voltage(%d) fail", module, ret);
-		}
-
-		if (pin_ctrls->actuator_i2c_delay > 0)
-			module->act_available_time = ktime_add_us(ktime_get_boottime(),
-				pin_ctrls->actuator_i2c_delay);
-
-		devm_regulator_put(imr->regulator);
-		imr->regulator = NULL;
-	}
-
-	udelay(delay);
-
-	return 0;
+	return ret;
 }
 
 static int is_module_regulator_opt(struct exynos_sensor_pin *pin_ctrls,
@@ -245,7 +184,6 @@ static int is_module_regulator_opt(struct exynos_sensor_pin *pin_ctrls,
 				struct device *dev)
 {
 	char* name = pin_ctrls->name;
-	u32 delay = pin_ctrls->delay;
 	u32 value = pin_ctrls->value;
 	struct regulator *regulator;
 	int ret;
@@ -273,7 +211,6 @@ static int is_module_regulator_opt(struct exynos_sensor_pin *pin_ctrls,
 		}
 	}
 
-	udelay(delay);
 	regulator_put(regulator);
 
 	return 0;
@@ -284,7 +221,6 @@ static int is_module_mclk_ctrl(struct exynos_sensor_pin *pin_ctrls,
 				struct is_device_sensor *ids,
 				u32 scenario)
 {
-	u32 delay = pin_ctrls->delay;
 	u32 value = pin_ctrls->value;
 	int ret;
 
@@ -331,8 +267,6 @@ static int is_module_mclk_ctrl(struct exynos_sensor_pin *pin_ctrls,
 		return ret;
 	}
 
-	udelay(delay);
-
 	return 0;
 }
 
@@ -353,9 +287,6 @@ static int exynos_is_module_pin_control(struct is_module_enum *module,
 	if (pin_ctrls->shared_rsc_type &&
 			!need_to_control_shared_rsc(pin_ctrls, module))
 		return 0;
-
-	minfo("[%s] pin_ctrl(%s, val(%d), delay(%d), act(%d), pin(%ld))\n", module,
-		module->sensor_name, name, value, delay, act, (act == PIN_FUNCTION) ? 0 : pin);
 
 	subdev_module = module->subdev;
 	if (!subdev_module) {
@@ -378,7 +309,6 @@ static int exynos_is_module_pin_control(struct is_module_enum *module,
 
 	switch (act) {
 	case PIN_NONE:
-		udelay(delay);
 		break;
 	case PIN_OUTPUT:
 		if (gpio_is_valid(pin)) {
@@ -386,7 +316,6 @@ static int exynos_is_module_pin_control(struct is_module_enum *module,
 				gpio_request_one(pin, GPIOF_OUT_INIT_HIGH, "CAM_GPIO_OUTPUT_HIGH");
 			else
 				gpio_request_one(pin, GPIOF_OUT_INIT_LOW, "CAM_GPIO_OUTPUT_LOW");
-			udelay(delay);
 			gpio_free(pin);
 		}
 		break;
@@ -400,9 +329,9 @@ static int exynos_is_module_pin_control(struct is_module_enum *module,
 		if (gpio_is_valid(pin)) {
 			gpio_request_one(pin, GPIOF_OUT_INIT_HIGH, "CAM_GPIO_RESET");
 			udelay(1000);
-			gpio_set_value(pin, 0);
+			__gpio_set_value(pin, 0);
 			udelay(1000);
-			gpio_set_value(pin, 1);
+			__gpio_set_value(pin, 1);
 			udelay(1000);
 			gpio_free(pin);
 		}
@@ -415,9 +344,7 @@ static int exynos_is_module_pin_control(struct is_module_enum *module,
 			if (ret < 0) {
 				merr("[%s] pinctrl_select_state(%s) is fail(%d)\n",
 					module, module->sensor_name, name, ret);
-				return ret;
 			}
-			udelay(delay);
 		}
 		break;
 	case PIN_REGULATOR:
@@ -431,35 +358,28 @@ static int exynos_is_module_pin_control(struct is_module_enum *module,
 			if (IS_ERR_OR_NULL(imr)) {
 				merr("[%s] failed to get is_module_regulator",
 					module, module->sensor_name);
-				return -EINVAL;
+				ret = -EINVAL;
+				break;
 			}
 
-			return is_module_regulator_ctrl(imr, pin_ctrls, module, dev);
-		}
-		break;
-	case PIN_REGULATOR_RANGE:
-		{
-			struct is_module_regulator *imr = NULL;
-			list_for_each_entry(imr, &resourcemgr->regulator_list, list) {
-				if (!strcmp(imr->name, name))
-					break;
-			}
-
-			return is_module_regulator_ctrl_range(imr, pin_ctrls, module, dev);
+			ret = is_module_regulator_ctrl(imr, pin_ctrls, module, dev);
 		}
 		break;
 	case PIN_REGULATOR_OPTION:
-		return is_module_regulator_opt(pin_ctrls, module, dev);
+		ret = is_module_regulator_opt(pin_ctrls, module, dev);
+		break;
 	case PIN_I2C:
 		ret = is_i2c_pin_control(module, scenario, value);
-		udelay(delay);
 		break;
 	case PIN_MCLK:
-		return is_module_mclk_ctrl(pin_ctrls, module, sensor, scenario);
+		ret = is_module_mclk_ctrl(pin_ctrls, module, sensor, scenario);
+		break;
 	default:
 		merr("[%s] unknown act for pin\n", module, module->sensor_name);
 		break;
 	}
+
+	udelay(delay);
 
 	return ret;
 }
@@ -488,6 +408,16 @@ int exynos_is_module_pins_cfg(struct is_module_enum *module,
 		err("There is no such a scenario(scen:%d, on:%d)", scenario, gpio_scenario);
 		ret = -EINVAL;
 		goto p_err;
+	}
+
+	/* print configs */
+	for (idx = 0; idx < idx_max; ++idx) {
+		minfo("[%s] pin_ctrl(act(%d), pin(%ld), val(%d), nm(%s)\n", module,
+			module->sensor_name,
+			pin_ctrls[scenario][gpio_scenario][idx].act,
+			(pin_ctrls[scenario][gpio_scenario][idx].act == PIN_FUNCTION) ? 0 : pin_ctrls[scenario][gpio_scenario][idx].pin,
+			pin_ctrls[scenario][gpio_scenario][idx].value,
+			pin_ctrls[scenario][gpio_scenario][idx].name);
 	}
 
 	minfo("[%s][P%d:S%d:GS%d]: pin_ctrl start\n", module,

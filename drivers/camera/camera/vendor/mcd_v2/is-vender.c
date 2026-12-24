@@ -26,9 +26,6 @@
 #include <linux/firmware.h>
 #include <linux/miscdevice.h>
 
-#if IS_ENABLED(CONFIG_LEDS_SM5714)
-#include <linux/sm5714.h>
-#endif
 
 #include <linux/bsearch.h>
 #include "is-binary.h"
@@ -81,7 +78,6 @@ extern int sensor_cis_set_registers(struct v4l2_subdev *subdev, const u32 *regs,
 #ifdef USE_CAMERA_HW_BIG_DATA
 static struct cam_hw_param_collector cam_hwparam_collector;
 static bool mipi_err_check;
-static bool need_update_to_file;
 
 void is_sec_init_err_cnt(struct cam_hw_param *hw_param)
 {
@@ -109,10 +105,9 @@ void is_sec_get_hw_param(struct cam_hw_param **hw_param, u32 position)
 		*hw_param = &cam_hwparam_collector.front_hwparam;
 		break;
 	default:
-		need_update_to_file = false;
-		return;
+		*hw_param = NULL;
+		break;
 	}
-	need_update_to_file = true;
 }
 EXPORT_SYMBOL_GPL(is_sec_get_hw_param);
 
@@ -158,16 +153,13 @@ static bool g_init_notifier;
  * YY YY YY YY - BAND MODE
  * ZZ ZZ ZZ ZZ - FREQ INFO
  */
-
-#if defined (USE_CAMERA_ADAPTIVE_MIPI) && IS_ENABLED(CONFIG_DEV_RIL_BRIDGE)
+#ifdef USE_CAMERA_ADAPTIVE_MIPI
 static int is_vendor_ril_notifier(struct notifier_block *nb,
 				unsigned long size, void *buf)
 {
-	struct cam_cp_ril_bridge_msg *msg;
+	struct dev_ril_bridge_msg *msg;
 	struct cam_cp_noti_info *cp_noti_info;
-	int cp_adaptive_mipi_id;
-	struct is_core *core = is_get_is_core();
-	
+
 	if (!g_init_notifier) {
 		warn("%s: not init ril notifier\n", __func__);
 		return NOTIFY_DONE;
@@ -175,11 +167,10 @@ static int is_vendor_ril_notifier(struct notifier_block *nb,
 
 	info("%s: ril notification size [%ld]\n", __func__, size);
 
-	msg = (struct cam_cp_ril_bridge_msg *)buf;
-	cp_adaptive_mipi_id = CALL_VENDOR_INTERFACE_OPS(core->vender, get_cp_adaptive_mipi);
+	msg = (struct dev_ril_bridge_msg *)buf;
 
-	if (size == sizeof(struct cam_cp_ril_bridge_msg)
-			&& msg->dev_id == cp_adaptive_mipi_id
+	if (size == sizeof(struct dev_ril_bridge_msg)
+			&& msg->dev_id == IPC_SYSTEM_CP_CHANNEL_INFO
 			&& msg->data_len == sizeof(struct cam_cp_noti_info)) {
 		cp_noti_info = (struct cam_cp_noti_info *)msg->data;
 
@@ -204,7 +195,6 @@ static struct notifier_block g_ril_notifier_block = {
 
 static void is_vendor_register_ril_notifier(void)
 {
-	struct is_core *core = is_get_is_core();
 	if (!g_init_notifier) {
 		info("%s: register ril notifier\n", __func__);
 
@@ -212,8 +202,7 @@ static void is_vendor_register_ril_notifier(void)
 		memset(&g_cp_noti_info, 0, sizeof(struct cam_cp_noti_info));
 		memset(&g_cp_noti_legacy_info, 0, sizeof(struct cam_cp_noti_info));
 
-		CALL_VENDOR_INTERFACE_OPS(core->vender,
-			register_dev_ril_bridge_event_notifier, &g_ril_notifier_block);
+		register_dev_ril_bridge_event_notifier(&g_ril_notifier_block);
 		g_init_notifier = true;
 	}
 }
@@ -412,12 +401,12 @@ int is_vendor_update_mipi_info(struct is_device_sensor *device)
 	}
 
 	if (!cis->vendor_use_adaptive_mipi) {
-		info("[pos:%d] vendor_use_adaptive_mipi false", device->position);
+		info("[pos:%d]vendor_use_adaptive_mipi false", device->position);
 		return 0;
 	}
 
 	if (device->cfg->mode >= cis->mipi_sensor_mode_size) {
-		err("%s: sensor mode is out of bound for mode = %d", __func__, device->cfg->mode);
+		err("sensor mode is out of bound");
 		return -1;
 	}
 
@@ -435,9 +424,9 @@ int is_vendor_update_mipi_info(struct is_device_sensor *device)
 		if (found < cur_mipi_sensor_mode->sensor_setting_size) {
 			device->cfg->mipi_speed = cur_mipi_sensor_mode->sensor_setting[found].mipi_rate;
 			cis->mipi_clock_index_new = found;
-			info("%s - [pos:%d] update mipi rate : %d\n", __func__, device->position, device->cfg->mipi_speed);
+			info("%s - [pos:%d]update mipi rate : %d\n", __func__, device->position, device->cfg->mipi_speed);
 		} else {
-			err("[pos:%d] sensor setting size is out of bound", device->position);
+			err("[pos:%d]sensor setting size is out of bound", device->position);
 		}
 	}
 
@@ -470,12 +459,12 @@ int is_vendor_get_mipi_clock_string(struct is_device_sensor *device, char *cur_m
 	sensor_peri = (struct is_device_sensor_peri *)module->private_data;
 	cis = (struct is_cis *)v4l2_get_subdevdata(sensor_peri->subdev_cis);
 	if (cis == NULL) {
-		err("[pos:%d] cis is NULL", device->position);
+		err("[pos:%d]cis is NULL", device->position);
 		return -1;
 	}
 
 	if (!cis->vendor_use_adaptive_mipi) {
-		info("[pos:%d] vendor_use_adaptive_mipi false", device->position);
+		info("[pos:%d]vendor_use_adaptive_mipi false", device->position);
 		return 0;
 	}
 
@@ -483,7 +472,7 @@ int is_vendor_get_mipi_clock_string(struct is_device_sensor *device, char *cur_m
 		mode = cis->cis_data->sens_config_index_cur;
 
 		if (mode >= cis->mipi_sensor_mode_size) {
-			err("%s: [pos:%d] sensor mode is out of bound for %d", __func__, device->position, mode);
+			err("[pos:%d]sensor mode is out of bound", device->position);
 			return -1;
 		}
 
@@ -491,13 +480,13 @@ int is_vendor_get_mipi_clock_string(struct is_device_sensor *device, char *cur_m
 
 		if (cur_mipi_sensor_mode->sensor_setting_size == 0 ||
 			cur_mipi_sensor_mode->sensor_setting == NULL) {
-			err("[pos:%d] sensor_setting is not available", device->position);
+			err("[pos:%d]sensor_setting is not available", device->position);
 			return -1;
 		}
 
 		if (cis->mipi_clock_index_new < 0 ||
 			cur_mipi_sensor_mode->sensor_setting[cis->mipi_clock_index_new].str_mipi_clk == NULL) {
-			err("[pos:%d] mipi_clock_index_new is not available", device->position);
+			err("[pos:%d]mipi_clock_index_new is not available", device->position);
 			return -1;
 		}
 
@@ -536,17 +525,17 @@ int is_vendor_set_mipi_clock(struct is_device_sensor *device)
 	FIMC_BUG(!cis->cis_data);
 
 	if (!cis->vendor_use_adaptive_mipi) {
-		info("[pos:%d] vendor_use_adaptive_mipi false", device->position);
+		info("[pos:%d]vendor_use_adaptive_mipi false", device->position);
 		return 0;
 	}
 
 	mode = cis->cis_data->sens_config_index_cur;
 
-	dbg_sensor(1, "%s : [pos:%d] mipi_clock_index_cur(%d), new(%d)\n", __func__,
+	dbg_sensor(1, "%s : [pos:%d]mipi_clock_index_cur(%d), new(%d)\n", __func__,
 		device->position, cis->mipi_clock_index_cur, cis->mipi_clock_index_new);
 
 	if (mode >= cis->mipi_sensor_mode_size) {
-		err("%s: [pos:%d] sensor mode is out of bound for mode = %d", __func__, device->position, mode);
+		err("[pos:%d]sensor mode is out of bound", device->position);
 		return -1;
 	}
 
@@ -555,9 +544,9 @@ int is_vendor_set_mipi_clock(struct is_device_sensor *device)
 		cur_mipi_sensor_mode = &cis->mipi_sensor_mode[mode];
 
 		if (cur_mipi_sensor_mode->sensor_setting == NULL) {
-			dbg_sensor(1, "[pos:%d] no mipi setting for current sensor mode\n", device->position);
+			dbg_sensor(1, "[pos:%d]no mipi setting for current sensor mode\n", device->position);
 		} else if (cis->mipi_clock_index_new < cur_mipi_sensor_mode->sensor_setting_size) {
-			info("%s: [pos:%d] change mipi clock [%d %d]\n", __func__,
+			info("%s: [pos:%d]change mipi clock [%d %d]\n", __func__,
 				device->position, mode, cis->mipi_clock_index_new);
 			I2C_MUTEX_LOCK(cis->i2c_lock);
 			sensor_cis_set_registers(cis->subdev,
@@ -566,7 +555,7 @@ int is_vendor_set_mipi_clock(struct is_device_sensor *device)
 			I2C_MUTEX_UNLOCK(cis->i2c_lock);
 			cis->mipi_clock_index_cur = cis->mipi_clock_index_new;
 		} else {
-			err("[pos:%d] sensor setting index is out of bound %d %d",
+			err("[pos:%d]sensor setting index is out of bound %d %d",
 				device->position, cis->mipi_clock_index_new, cur_mipi_sensor_mode->sensor_setting_size);
 		}
 	}
@@ -944,7 +933,6 @@ int is_vendor_rom_parse_dt(struct device_node *dnode, int rom_id)
 	struct rom_standard_cal_data *standard_cal_data;
 #if defined (CONFIG_CAMERA_EEPROM_DUALIZED)
 	struct rom_standard_cal_data *standard_dualized_cal_data;
-	const u32 *rom_dualized_xtc_cal_data_addr_list_spec;
 #endif
 #endif
 
@@ -1112,15 +1100,6 @@ int is_vendor_rom_parse_dt(struct device_node *dnode, int rom_id)
 	DT_READ_U32_DEFAULT(dnode, "rom_xtc_cal_data_start_addr", finfo->rom_xtc_cal_data_start_addr, -1);
 	DT_READ_U32_DEFAULT(dnode, "rom_xtc_cal_data_size", finfo->rom_xtc_cal_data_size, -1);
 
-	DT_READ_U32_DEFAULT(dnode, "rear_remosaic_tetra_xtc_start_addr", finfo->rear_remosaic_tetra_xtc_start_addr, -1);
-	DT_READ_U32_DEFAULT(dnode, "rear_remosaic_tetra_xtc_size", finfo->rear_remosaic_tetra_xtc_size, -1);
-	DT_READ_U32_DEFAULT(dnode, "rear_remosaic_sensor_xtc_start_addr", finfo->rear_remosaic_sensor_xtc_start_addr, -1);
-	DT_READ_U32_DEFAULT(dnode, "rear_remosaic_sensor_xtc_size", finfo->rear_remosaic_sensor_xtc_size, -1);
-	DT_READ_U32_DEFAULT(dnode, "rear_remosaic_pdxtc_start_addr", finfo->rear_remosaic_pdxtc_start_addr, -1);
-	DT_READ_U32_DEFAULT(dnode, "rear_remosaic_pdxtc_size", finfo->rear_remosaic_pdxtc_size, -1);
-	DT_READ_U32_DEFAULT(dnode, "rear_remosaic_sw_ggc_start_addr", finfo->rear_remosaic_sw_ggc_start_addr, -1);
-	DT_READ_U32_DEFAULT(dnode, "rear_remosaic_sw_ggc_size", finfo->rear_remosaic_sw_ggc_size, -1);
-
 #ifdef CONFIG_SEC_CAL_ENABLE
 	finfo->use_standard_cal = of_property_read_bool(dnode, "use_standard_cal");
 
@@ -1276,28 +1255,6 @@ int is_vendor_rom_parse_dt(struct device_node *dnode, int rom_id)
 		}
 #endif
 	}
-
-#if defined (CONFIG_CAMERA_EEPROM_DUALIZED)
-	rom_dualized_xtc_cal_data_addr_list_spec = of_get_property(dnode, "rom_dualized_xtc_cal_data_addr_list", &finfo->rom_dualized_xtc_cal_data_addr_list_len);
-	if (rom_dualized_xtc_cal_data_addr_list_spec) {
-		finfo->rom_dualized_xtc_cal_data_addr_list_len /= (unsigned int)sizeof(*rom_dualized_xtc_cal_data_addr_list_spec);
-
-		BUG_ON(finfo->rom_dualized_xtc_cal_data_addr_list_len > CROSSTALK_CAL_MAX);
-
-		ret = of_property_read_u32_array(dnode, "rom_dualized_xtc_cal_data_addr_list", finfo->rom_dualized_xtc_cal_data_addr_list, finfo->rom_dualized_xtc_cal_data_addr_list_len);
-		if (ret)
-			err("rom_dualized_xtc_cal_data_addr_list read is fail(%d)", ret);
-#ifdef IS_DEVICE_ROM_DEBUG
-		else {
-			info("rom_dualized_xtc_cal_data_addr_list :");
-			for (i = 0; i < finfo->rom_dualized_xtc_cal_data_addr_list_len; i++)
-				info(" %d ", finfo->rom_dualized_xtc_cal_data_addr_list[i]);
-			info("\n");
-		}
-#endif
-	}
-#endif
-
 	finfo->rom_xtc_cal_endian_check = of_property_read_bool(dnode, "rom_xtc_cal_endian_check");
 
 	return 0;
@@ -1309,24 +1266,19 @@ bool is_vender_check_sensor(struct is_core *core)
 	int i = 0;
 	bool ret = false;
 	int retry_count = 20;
-	int sensor_probe_done = 0;
 
 	do {
 		ret = false;
-		sensor_probe_done = 0;
-		for (i = 0; i < IS_SENSOR_COUNT; i++) {
-			if (test_bit(IS_SENSOR_PROBE, &core->sensor[i].state)) {
-				++sensor_probe_done;
+		for (i = 0; i < is_vendor_sensor_count; i++) {
+			if (!test_bit(IS_SENSOR_PROBE, &core->sensor[i].state)) {
+				ret = true;
+				break;
 			}
 		}
 
-		if (sensor_probe_done == is_vendor_sensor_count) {
+		if (i == is_vendor_sensor_count && ret == false) {
 			info("Retry count = %d\n", retry_count);
 			break;
-		}
-		else {
-			info("sensor: not probed\n");
-			ret = true;
 		}
 
 		mdelay(100);
@@ -1541,13 +1493,6 @@ int is_vender_hw_init(struct is_vender *vender)
 						err("is_sec_run_fw_sel for dualized ROM_ID(%d) is fail(%d)", i, ret);
 					}
 				}
-#elif defined(FRONT_OTPROM_EEPROM)
-				if(i == ROM_ID_FRONT) {
-					ret = is_sec_run_fw_sel(i);
-					if (ret) {
-						err("is_sec_run_fw_sel for dualized ROM_ID(%d) is fail(%d)", i, ret);
-					}
-				}
 #endif
 			}
 		}
@@ -1582,7 +1527,7 @@ int is_vender_hw_init(struct is_vender *vender)
 		err("is_load_bin_on_boot is fail(%d)", ret);
 	}
 
-#if defined (USE_CAMERA_ADAPTIVE_MIPI) && IS_ENABLED(CONFIG_DEV_RIL_BRIDGE)
+#ifdef USE_CAMERA_ADAPTIVE_MIPI
 	is_vendor_register_ril_notifier();
 #endif
 	is_hw_init_running = false;
@@ -2147,9 +2092,7 @@ extern int s2mpb02_set_torch_current(enum s2mpb02_torch_mode torch_mode, unsigne
 int is_vender_set_torch(struct camera2_shot *shot)
 {
 	u32 aeflashMode = shot->ctl.aa.vendor_aeflashMode;
-#if IS_ENABLED(CONFIG_LEDS_SM5714)
-	struct is_core *core = is_get_is_core();
-#endif	
+
 	switch (aeflashMode) {
 	case AA_FLASHMODE_ON_ALWAYS: /*TORCH mode*/
 #ifdef CONFIG_LEDS_LM3560
@@ -2169,13 +2112,6 @@ int is_vender_set_torch(struct camera2_shot *shot)
 #endif
 		break;
 	case AA_FLASHMODE_START: /*Pre flash mode*/
-#if IS_ENABLED(CONFIG_LEDS_SM5714)
-		if (shot->uctl.masterCamera == AA_SENSORPLACE_REAR) {
-			info("is_vender_set_torch sm5714_fled_mode_ctrl:(%d)\n", aeflashMode);
-			CALL_VENDOR_INTERFACE_OPS(core->vender, sm5714_fled_mode_ctrl, SM5714_FLED_MODE_PRE_FLASH, 0);
-		}
-#endif
-
 #ifdef CONFIG_LEDS_LM3560
 		lm3560_reg_update_export(0xE0, 0xFF, 0xEF);
 #elif defined(CONFIG_LEDS_SKY81296)
@@ -2257,8 +2193,6 @@ int is_vender_vidioc_s_ctrl(struct is_video_ctx *vctx, struct v4l2_control *ctrl
 		case AA_CAPTURE_INTENT_STILL_CAPTURE_SUPER_NIGHT_SHOT_TRIPOD_FAST:
 		case AA_CAPTURE_INTENT_STILL_CAPTURE_SUPER_NIGHT_SHOT_TRIPOD_LE_FAST:
 		case AA_CAPTURE_INTENT_STILL_CAPTURE_SHORT_REF_LLHDR_DYNAMIC_SHOT:
-		case AA_CAPTURE_INTENT_STILL_CAPTURE_REMOSAIC_MFHDR_DYNAMIC_SHOT:
-		case AA_CAPTURE_INTENT_STILL_CAPTURE_REMOSAIC_SINGLE:
 			captureCount = value & 0x0000FFFF;
 			break;
 		default:
@@ -2684,7 +2618,7 @@ EXPORT_SYMBOL_GPL(is_vender_wdr_mode_on);
 
 bool is_vender_aeb_mode_on(void *cis_data)
 {
-	return ((int)((cis_shared_data *)cis_data)->is_data.sensor_hdr_mode == (int)SENSOR_HDR_MODE_2AEB ? true : false);
+	return (((cis_shared_data *)cis_data)->is_data.sensor_hdr_mode == SENSOR_HDR_MODE_2AEB_2VC ? true : false);
 }
 EXPORT_SYMBOL_GPL(is_vender_aeb_mode_on);
 
@@ -2732,18 +2666,3 @@ int is_vender_get_dualized_sensorid(int position) {
 	}
 	return ret;
 }
-
-int is_vendor_register_ops(struct is_vendor_interface_ops *ops)
-{
-	struct is_core *core = is_get_is_core();
-
-	if (!core) {
-		err("is_core is not yet initialized");
-		return -EFAULT;
-	}
-
-	core->vender.is_vendor_interface_ops = ops;
-
-	return 0;
-}
-EXPORT_SYMBOL_GPL(is_vendor_register_ops);

@@ -41,7 +41,7 @@ int is_itf_s_param_wrap(struct is_device_ischain *device,
 	return ret;
 }
 
-int is_itf_a_param_wrap(struct is_device_ischain *device, u64 group)
+int is_itf_chg_setfile_wrap(struct is_device_ischain *device, u64 group)
 {
 	struct is_hardware *hardware = NULL;
 	u32 instance, ginstance;
@@ -67,6 +67,7 @@ int is_itf_a_param_wrap(struct is_device_ischain *device, u64 group)
 			return ret;
 		}
 	}
+	minfo("[ISC:D] %s(%d)\n", device, __func__, device->setfile & IS_SETFILE_MASK);
 
 	return 0;
 }
@@ -135,7 +136,7 @@ int is_itf_open_wrap(struct is_device_ischain *device, u32 flag)
 	u32 rsccount;
 	u32 ginstance = 0, ginstance_c = 0;
 
-	info_hw("%s: flag(%d)\n", __func__, flag);
+	info_hw("%s: flag(%d) sen(%d)\n", __func__, flag);
 
 	sensor   = device->sensor;
 	instance = device->instance;
@@ -167,6 +168,8 @@ int is_itf_open_wrap(struct is_device_ischain *device, u32 flag)
 		if (!test_bit(ginstance, &device->ginstance_map))
 			continue;
 
+		hardware->sensor_position[ginstance] = sensor->position;
+
 		for (group_slot = GROUP_SLOT_PAF; group_slot < GROUP_SLOT_MAX; group_slot++) {
 			group = groupmgr->group[ginstance][group_slot];
 
@@ -187,8 +190,6 @@ int is_itf_open_wrap(struct is_device_ischain *device, u32 flag)
 			}
 
 		}
-
-		hardware->sensor_position[ginstance] = sensor->position;
 	}
 
 	atomic_inc(&hardware->rsccount);
@@ -463,7 +464,7 @@ int is_itf_process_on_wrap(struct is_device_ischain *device, u64 group_ids)
 	groupmgr = device->groupmgr;
 	path = &device->path;
 
-	minfo_hw("itf_process_on_wrap: [G:0x%llx]\n", instance, group_ids);
+	minfo_hw("itf_process_on_wrap: [G:0x%lx]\n", instance, group_ids);
 
 	mutex_lock(&hardware->itf_lock);
 
@@ -510,7 +511,7 @@ int is_itf_process_off_wrap(struct is_device_ischain *device, u64 group_ids,
 	groupmgr = device->groupmgr;
 	path = &device->path;
 
-	minfo_hw("itf_process_off_wrap: [G:0x%llx](%d)\n", instance, group_ids, fstop);
+	minfo_hw("itf_process_off_wrap: [G:0x%lx](%d)\n", instance, group_ids, fstop);
 
 	mutex_lock(&hardware->itf_lock);
 
@@ -755,8 +756,8 @@ int is_itf_shot_wrap(struct is_device_ischain *device,
 		}
 	}
 
-	ret = is_hardware_grp_shot(hardware, instance, group, frame,
-					hardware->hw_map[instance]);
+	ret = CALL_HW_GRP_OPS(group, shot, hardware, instance, group, frame,
+						hardware->hw_map[instance]);
 	if (ret) {
 		merr("is_hardware_grp_shot is fail(%d)", device, ret);
 		return ret;

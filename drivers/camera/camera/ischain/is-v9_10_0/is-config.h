@@ -227,8 +227,8 @@
 
 #define HW_TIMEOUT_PANIC_ENABLE
 #ifdef HW_TIMEOUT_PANIC_ENABLE
-#define CHECK_TIMEOUT_PANIC_GROUP(gid)	((gid == GROUP_ID_ISP0) || \
-				(gid == GROUP_ID_LME0))
+#define CHECK_TIMEOUT_PANIC_HW(id)	((id == DEV_HW_ISP0) || \
+				(id == DEV_HW_LME0))
 #endif
 #if defined(CONFIG_ARM_EXYNOS_DEVFREQ)
 #define CONFIG_IS_BUS_DEVFREQ
@@ -350,8 +350,6 @@
 #define VOTF_BACK_FIRST_OFF	0	/* This is only for v8.1. next AP don't have to use thie. */
 #define USE_VOTF_AXI_APB
 
-/* #define SDC_HEADER_GEN */
-
 /* BTS */
 /* #define DISABLE_BTS_CALC	*/ /* This is only for v8.1. next AP don't have to use this */
 
@@ -389,6 +387,7 @@
 		(exynos_soc_info.main_rev >= 0 && exynos_soc_info.sub_rev >= 1)
 
 #define CLOGGING		1
+
 /*
  * ======================================================
  * CONFIG - Interface version configs

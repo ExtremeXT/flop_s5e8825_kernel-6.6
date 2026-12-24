@@ -32,13 +32,6 @@
 #define IS_CIS_REV_MAX_LIST		3
 #define VENDOR_SOFT_LANDING_STEP_MAX	2
 
-#ifdef USE_CAMERA_ACT_DRIVER_SOFT_LANDING
-enum HW_SOFTLANDING_STATE {
-	HW_SOFTLANDING_PASS = 0,
-	HW_SOFTLANDING_FAIL = -200,
-};
-#endif
-
 enum cis_dual_sync_mode {
 	DUAL_SYNC_NONE = 0,
 	DUAL_SYNC_MASTER,
@@ -53,7 +46,15 @@ enum cis_dual_sync_mode {
 
 /* used for SW frame sync */
 #define SW_SYNC_ADJUST_INTERVAL		(5)
+#ifdef USE_CAMERA_MCD_SW_DUAL_SYNC
+#define SW_SYNC_ADJUST_CRITERIA		(1 * 1000 * 1000) /* 1ms */
+#define SW_SYNC_ADJUST_MAX_CRITERIA	(10 * 1000 * 1000) /* 10ms */
+#define SW_SYNC_24FPS_DURATION		(41666666)
+#define SW_SYNC_10FPS_DURATION		(100000000)
+#define SW_SYNC_MAX_DURATION		(150000000)
+#else
 #define SW_SYNC_ADJUST_CRITERIA		(1000 * 1000) /* 1ms */
+#endif
 
 enum cis_dual_sync_type {
 	DUAL_SYNC_TYPE_HW = 0,
@@ -75,13 +76,6 @@ enum cis_off_work_state {
 	CIS_OFF_WORK_MAX,
 };
 
-enum is_actuator_init_status {
-	ACTUATOR_NOT_INITIALIZED = 0,
-	ACTUATOR_INIT_INPROGRESS,
-	ACTUATOR_INIT_DONE,
-	ACTUATOR_INIT_FAILED,
-};
-
 struct seamless_mode_change_info {
 	int	width;
 	int	height;
@@ -95,6 +89,11 @@ struct freeform_sensor_crop_info {
 	u32	y_start;
 };
 
+struct sensor_shift_info {
+	s32 offsetX;
+	s32 offsetY;
+};
+
 struct is_cis {
 	u32				id; /* connected sensor device */
 	struct v4l2_subdev		*subdev; /* connected module subdevice */
@@ -104,13 +103,11 @@ struct is_cis {
 	struct is_cis_ops		*cis_ops;
 	enum otf_input_order		bayer_order;
 	u32				aperture_num;
-	u32				orientation;
 	bool				use_dgain;
 	bool				hdr_ctrl_by_again;
 	bool				use_wb_gain;
 	bool				use_3hdr;
 	bool				use_seamless_mode;
-	bool				use_vendor_total_gain;
 
 	struct is_sensor_ctl	sensor_ctls[CAM2P0_UCTL_LIST_SIZE];
 
@@ -201,9 +198,6 @@ struct is_cis {
 
 	struct work_struct		global_setting_work;
 	struct work_struct		mode_setting_work;
-#if defined(CONFIG_CAMERA_USE_MCU)
-	struct work_struct		ois_init_work;
-#endif
 
 	/* cis_off work for streaming off onto vsync */
 	struct work_struct		cis_off_work;
@@ -215,6 +209,8 @@ struct is_cis {
 struct is_actuator_data {
 	struct timer_list		timer_wait;
 	u32				check_time_out;
+
+	bool				actuator_init;
 
 	/* M2M AF */
 	struct hrtimer              	afwindow_timer;
@@ -259,9 +255,7 @@ struct is_actuator {
 	struct mutex            *i2c_lock;
 	struct work_struct			actuator_active_on;
 	struct work_struct			actuator_active_off;
-	struct work_struct			actuator_init_work;
-	struct mutex				control_init_lock;
-	enum is_actuator_init_status		actuator_init_state;
+
 	u32				vendor_product_id;
 	u32				vendor_sleep_to_standby_delay;
 	u32				vendor_active_to_standby_delay;
@@ -330,9 +324,6 @@ struct is_flash_data {
 	struct work_struct		flash_fire_work;
 	struct timer_list		flash_expire_timer;
 	struct work_struct		flash_expire_work;
-#ifdef USE_LEDS_FLASH_CHARGING_VOLTAGE_CONTROL
-	struct work_struct		muic_ctrl_and_flash_fire_work;
-#endif
 
 	/* used for LED calibration */
 	u32				cal_input_curr[FLASH_LED_CH_MAX];
@@ -554,10 +545,6 @@ int is_sensor_peri_s_exposure_time(struct is_device_sensor *device,
 int is_sensor_peri_s_analog_gain(struct is_device_sensor *device,
 				struct ae_param again);
 int is_sensor_peri_s_digital_gain(struct is_device_sensor *device,
-				struct ae_param dgain);
-int is_sensor_peri_s_totalgain(struct is_device_sensor *device,
-				struct ae_param expo,
-				struct ae_param again,
 				struct ae_param dgain);
 int is_sensor_peri_s_wb_gains(struct is_device_sensor *device,
 				struct wb_gains wb_gains);

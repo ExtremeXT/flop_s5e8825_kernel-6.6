@@ -18,7 +18,7 @@
 #include <linux/of_gpio.h>
 
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 
 #include "is-device-sensor.h"
 #include "is-device-sensor-peri.h"
@@ -121,7 +121,7 @@ static int laser_af_vl53l5_get_distance(struct v4l2_subdev *subdev, void *data, 
 		if (current_time < laser_af_start_time + VL53L5_FIRST_DELAY) {
 			first_delay = (unsigned int)((laser_af_start_time + VL53L5_FIRST_DELAY - current_time) / 1000000L);
 			msleep(first_delay);
-			info("%s, first delay %d", __func__, first_delay);
+			info("%s, first delay %d\n", __func__, first_delay);
 		}
 
 		laser_af_start_time = 0;
@@ -130,7 +130,7 @@ static int laser_af_vl53l5_get_distance(struct v4l2_subdev *subdev, void *data, 
 	ret = vl53l5_ext_control(VL53L5_EXT_GET_RANGE, data, size);
 	mutex_unlock(laser_af->laser_lock);
 
-	dbg_sensor(3, "ret(%d) size(%d)", ret, *size);
+	dbg_actuator("%s : ret(%d) size(%d)\n", __func__, ret, *size);
 
 	return ret;
 }
@@ -167,7 +167,7 @@ static int laser_af_vl53l5_probe(struct device *dev)
 
 	core = is_get_is_core();
 	if (!core) {
-		probe_info("core device is not yet probed");
+		probe_info("core device is not yet probed\n");
 		ret = -EPROBE_DEFER;
 		goto p_err;
 	}
@@ -195,18 +195,18 @@ static int laser_af_vl53l5_probe(struct device *dev)
 		}
 	}
 
-	laser_af = kzalloc(sizeof(struct is_laser_af) * sensor_id_len, GFP_KERNEL);
+	laser_af = pablo_zalloc(sizeof(struct is_laser_af) * sensor_id_len, GFP_KERNEL);
 	if (!laser_af) {
 		err("laser_af is NULL");
 		ret = -ENOMEM;
 		goto p_err;
 	}
 
-	subdev_laser_af = kzalloc(sizeof(struct v4l2_subdev) * sensor_id_len, GFP_KERNEL);
+	subdev_laser_af = pablo_zalloc(sizeof(struct v4l2_subdev) * sensor_id_len, GFP_KERNEL);
 	if (!subdev_laser_af) {
 		err("subdev_laser_af is NULL");
 		ret = -ENOMEM;
-		kfree(laser_af);
+		pablo_free(laser_af);
 		goto p_err;
 	}
 
@@ -234,10 +234,10 @@ static int laser_af_vl53l5_probe(struct device *dev)
 
 p_err:
 	if (laser_af)
-		kfree(laser_af);
+		pablo_free(laser_af);
 
 	if (subdev_laser_af)
-		kfree(subdev_laser_af);
+		pablo_free(subdev_laser_af);
 
 	return ret;
 }
@@ -253,7 +253,7 @@ static int laser_af_vl53l5_platform_probe(struct platform_device *pdev)
 
 	ret = laser_af_vl53l5_probe(dev);
 	if (ret < 0) {
-		probe_err("laser_af vl53l5 probe fail(%d)\n", ret);
+		probe_err("laser_af vl53l5 probe fail(%d)", ret);
 		goto p_err;
 	}
 
@@ -309,7 +309,7 @@ static int __init _laser_af_vl53l5_init(void)
 	ret = platform_driver_probe(&sensor_laser_af_vl53l5_platform_driver,
 				laser_af_vl53l5_platform_probe);
 	if (ret)
-		err("failed to probe %s driver: %d\n",
+		err("failed to probe %s driver: %d",
 			sensor_laser_af_vl53l5_platform_driver.driver.name, ret);
 
 	return ret;

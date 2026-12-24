@@ -291,6 +291,7 @@ int csi_hw_s_config_dma(u32 __iomem *ctl_reg, u32 __iomem *vc_reg,
 		break;
 	case HW_FORMAT_RAW10:
 	case HW_FORMAT_RAW10_POTF:
+	case HW_FORMAT_RAW10_POTF_PACK:
 		if (hw_format == DMA_INOUT_FORMAT_BAYER_PACKED) {
 			dma_format = CSIS_DMA_FMT_U10BIT_PACK;
 			bitwidth = 10;
@@ -611,43 +612,6 @@ const char *csi_hw_g_dma_sbwc_name(u32 __iomem *ctl_reg)
 		return sbwc_type_names[type];
 	else
 		return NULL;
-}
-
-void csi_hw_s_multibuf_dma_fcntseq(u32 __iomem *vc_reg, u32 buffer_num, dma_addr_t addr, bool clear)
-{
-	u32 val;
-	unsigned long tmp;
-	int i;
-	int bit = 0;
-
-	/* find buffer index */
-	for (i = 0; i < buffer_num; i++) {
-		val = is_hw_get_reg(vc_reg, &csi_dmax_chx_regs[CSIS_DMAX_CHX_R_ADDR1+i]);
-		if ((u32)addr == val) {
-			bit = i;
-			break;
-		}
-	}
-
-	if (i == buffer_num) {
-		err("Cannot find buffer addr:%x", addr);
-		for (i = 0; i < buffer_num ; i++)
-			err("[%d]:0x%x", i,
-				is_hw_get_reg(vc_reg, &csi_dmax_chx_regs[CSIS_DMAX_CHX_R_ADDR1+i]));
-		return;
-	}
-
-	val = is_hw_get_reg(vc_reg, &csi_dmax_chx_regs[CSIS_DMAX_CHX_R_FCNTSEQ]);
-	tmp = val;
-	if (clear) {
-		if (!test_and_clear_bit(bit, &tmp))
-			err("Already using buffer:%d FCNTSEQ:%d", bit, val);
-	} else {
-		if (test_and_set_bit(bit, &tmp))
-			err("Already free buffer:%d FCNTSEQ:%d", bit, val);
-	}
-	val = tmp;
-	is_hw_set_reg(vc_reg, &csi_dmax_chx_regs[CSIS_DMAX_CHX_R_FCNTSEQ], val);
 }
 
 void csi_hw_s_dma_addr(u32 __iomem *ctl_reg, u32 __iomem *vc_reg,
@@ -1006,7 +970,7 @@ int csi_hw_g_dma_common_frame_id(u32 __iomem *base_reg, u32 batch_num, u32 *fram
 	frame_id[1] = merge_f_id >> 32;
 
 	dbg_common(is_get_debug_param(IS_DEBUG_PARAM_CSI),
-		"[CSI]", " f_id_dec: cnt(%d), prev(%x, %x), cur(%x, %x), merge(%llx)\n",
+		"[CSI]", " f_id_dec: cnt(%d), prev(%x, %x), cur(%x, %x), merge(%lx)\n",
 		cnt, prev_f_id_0, prev_f_id_1, cur_f_id_0, cur_f_id_1, merge_f_id);
 
 	return 0;
@@ -1403,11 +1367,11 @@ void csi_hw_s_mcb_qch(u32 __iomem *base_reg, bool on)
 }
 
 void csi_hw_s_ebuf_enable(u32 __iomem *base_reg, bool on, u32 ebuf_ch, int mode,
-			u32 num_of_ebuf)
+			u32 num_of_ebuf, u32 offset_fake_frame_done)
 {
 	int ebuf_bypass;
 	u32 mask;
-	u32 hblank = 10; /* us, sensor H blank */
+	u32 hblank = 5; /* us, sensor H blank */
 	u32 clk = 663; /* MHz, MAX clock */
 	u32 hblank_cnt = hblank * clk; /* hblank / (1 / clk) */
 
@@ -1444,11 +1408,11 @@ void csi_hw_s_ebuf_enable(u32 __iomem *base_reg, bool on, u32 ebuf_ch, int mode,
 			&csi_ebuf_regs[CSIS_EBUF_R_EBUF0_CTRL_EN + (6 * ebuf_ch)],
 			&csi_ebuf_fields[CSIS_EBUF_F_EBUFX_ABORT_AUTO_GEN_FAKE], mode);
 
-		mask |= (BIT(ebuf_ch) | BIT(ebuf_ch + num_of_ebuf));
+		mask |= (BIT(ebuf_ch) | BIT(ebuf_ch + offset_fake_frame_done));
 		is_hw_set_field(base_reg, &csi_ebuf_regs[CSIS_EBUF_R_EBUF_INTR_ENABLE],
 				&csi_ebuf_fields[CSIS_EBUF_F_EBUF_INTR_ENABLE], mask);
 	} else {
-		mask &= ~(BIT(ebuf_ch) | BIT(ebuf_ch + num_of_ebuf));
+		mask &= ~(BIT(ebuf_ch) | BIT(ebuf_ch + offset_fake_frame_done));
 		is_hw_set_field(base_reg, &csi_ebuf_regs[CSIS_EBUF_R_EBUF_INTR_ENABLE],
 				&csi_ebuf_fields[CSIS_EBUF_F_EBUF_INTR_ENABLE], mask);
 
@@ -1466,12 +1430,13 @@ void csi_hw_s_ebuf_enable(u32 __iomem *base_reg, bool on, u32 ebuf_ch, int mode,
 	}
 }
 
-void csi_hw_s_cfg_ebuf(u32 __iomem *base_reg, u32 ebuf_ch, u32 vc, u32 width,
+int csi_hw_s_cfg_ebuf(u32 __iomem *base_reg, u32 ebuf_ch, u32 vc, u32 width,
 		u32 height)
 {
 	u32 offset;
 
 	offset = CSIS_EBUF_R_EBUF0_CHID0_SIZE + (6 * ebuf_ch) + vc;
+	width = ALIGN(width, 8); /* Align with 8px for 8PPC */
 
 	is_hw_set_field(base_reg, &csi_ebuf_regs[offset],
 			&csi_ebuf_fields[CSIS_EBUF_F_EBUFX_CHIDX_SIZE_V],
@@ -1479,18 +1444,20 @@ void csi_hw_s_cfg_ebuf(u32 __iomem *base_reg, u32 ebuf_ch, u32 vc, u32 width,
 
 	is_hw_set_field(base_reg, &csi_ebuf_regs[offset],
 			&csi_ebuf_fields[CSIS_EBUF_F_EBUFX_CHIDX_SIZE_H],
-			width / 8); /* 8PPC */
+			width / 8); /* cyles */
+
+	return 0;
 }
 
 void csi_hw_g_ebuf_irq_src(u32 __iomem *base_reg, struct csis_irq_src *src, int ebuf_ch,
-			unsigned int num_of_ebuf)
+			unsigned int offset_fake_frame_done)
 {
 	u32 status;
 
 	status = is_hw_get_field(base_reg,
 				&csi_ebuf_regs[CSIS_EBUF_R_EBUF_INTR_STATUS],
 				&csi_ebuf_fields[CSIS_EBUF_F_EBUF_INTR_STATUS]);
-	status = status & (BIT(ebuf_ch) | BIT(ebuf_ch + num_of_ebuf));
+	status = status & (BIT(ebuf_ch) | BIT(ebuf_ch + offset_fake_frame_done));
 
 	if (status) {
 		is_hw_set_field(base_reg,

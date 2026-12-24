@@ -19,7 +19,7 @@
 #include <linux/clk.h>
 #include <linux/regulator/consumer.h>
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 #include <linux/module.h>
 #include <linux/moduleparam.h>
 #include <linux/platform_device.h>
@@ -780,6 +780,7 @@ static int sensor_module_zebu_probe(struct platform_device *pdev)
 	struct v4l2_subdev *subdev_module;
 	struct is_module_enum *module;
 	struct is_device_sensor *device;
+	struct sensor_open_extended *ext;
 	struct exynos_platform_is_module *pdata;
 	struct device *dev;
 	int mc;
@@ -803,7 +804,7 @@ static int sensor_module_zebu_probe(struct platform_device *pdev)
 	pdata = dev_get_platdata(dev);
 	device = &core->sensor[pdata->id];
 
-	subdev_module = kzalloc(sizeof(struct v4l2_subdev), GFP_KERNEL);
+	subdev_module = pablo_zalloc(sizeof(struct v4l2_subdev), GFP_KERNEL);
 	if (!subdev_module) {
 		err("subdev_module is NULL");
 		ret = -ENOMEM;
@@ -857,7 +858,15 @@ static int sensor_module_zebu_probe(struct platform_device *pdev)
 	is_sensor_peri_probe((struct is_device_sensor_peri *)module->private_data);
 	PERI_SET_MODULE(module);
 
-	platform_set_drvdata(pdev, module->private_data);
+	ext = &module->ext;
+
+	ext->sensor_con.product_name = module->sensor_id;
+	ext->sensor_con.peri_setting.i2c.channel = pdata->sensor_i2c_ch;
+
+	ext->actuator_con.product_name = ACTUATOR_NAME_NOTHING;
+	ext->flash_con.product_name = FLADRV_NAME_NOTHING;
+	ext->from_con.product_name = FROMDRV_NAME_NOTHING;
+	ext->ois_con.product_name = OIS_NAME_NOTHING;
 
 	v4l2_subdev_init(subdev_module, &subdev_ops);
 

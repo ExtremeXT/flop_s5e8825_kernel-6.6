@@ -19,7 +19,7 @@
 #include <linux/clk.h>
 #include <linux/regulator/consumer.h>
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 #include <linux/module.h>
 #include <linux/moduleparam.h>
 #include <linux/platform_device.h>
@@ -42,6 +42,10 @@
 #include "is-vender.h"
 #include "is-helper-i2c.h"
 #include "is-sec-define.h"
+
+#ifdef USE_SENSOR_TEST_SETTING
+#include "is-vender-test-sensor.h"
+#endif
 
 #define SENSOR_NAME "S5KGH1"
 //#define GLOBAL_TIME_CAL_WRITE
@@ -164,7 +168,7 @@ static int sensor_gh1_wait_stream_off_status(cis_shared_data *cis_data)
 	}
 
 	if (timeout == STREAM_OFF_WAIT_TIME) {
-		pr_err("actual stream off wait timeout\n");
+		err("actual stream off wait timeout");
 		ret = -1;
 	}
 
@@ -212,6 +216,18 @@ int sensor_gh1_cis_init(struct v4l2_subdev *subdev)
 	cis->mipi_clock_index_cur = CAM_MIPI_NOT_INITIALIZED;
 	cis->mipi_clock_index_new = CAM_MIPI_NOT_INITIALIZED;
 	cis->cis_data->sens_config_index_pre = SENSOR_GH1_MODE_MAX;
+	cis->long_term_mode.sen_strm_off_on_step = 0;
+	cis->long_term_mode.sen_strm_off_on_enable = false;
+
+#ifdef USE_SENSOR_TEST_SETTING
+	if (is_vener_ts_get_sensor_test_flag(SENSOR_NAME_S5KGH1))
+		is_vender_ts_get_setting_for_test(SENSOR_NAME_S5KGH1,
+			&sensor_gh1_global,
+			&sensor_gh1_global_size,
+			&sensor_gh1_setfiles,
+			&sensor_gh1_setfile_sizes,
+			&sensor_gh1_pllinfos);
+#endif
 
 	sensor_gh1_cis_data_calculation(sensor_gh1_pllinfos[setfile_index], cis->cis_data);
 
@@ -282,7 +298,7 @@ int sensor_gh1_cis_log_status(struct v4l2_subdev *subdev)
 			ARRAY_SIZE(log_gh1), (char *)__func__);
 
 	// pamir_bringup ->
-	I2C_MUTEX_LOCK(cis->i2c_lock);  
+	I2C_MUTEX_LOCK(cis->i2c_lock);
 	ret = is_sensor_write16(cis->client, 0xFCFC, 0x2001);
 	info("------------ GH1P Sensor dump start ------------\n");
 	for (i = start_addr; i <= end_addr; i += 2) {
@@ -376,20 +392,20 @@ int sensor_gh1_write16_burst(struct i2c_client *client,
 	u8 *wbuf;
 
 	if (val == NULL) {
-		pr_err("val array is null\n");
+		err("val array is null");
 		ret = -ENODEV;
 		goto p_err;
 	}
 
 	if (!client->adapter) {
-		pr_err("Could not find adapter!\n");
+		err("Could not find adapter!");
 		ret = -ENODEV;
 		goto p_err;
 	}
 
-	wbuf = kmalloc((2 + (num * 2)), GFP_KERNEL);
+	wbuf = pablo_malloc((2 + (num * 2)), GFP_KERNEL);
 	if (!wbuf) {
-		pr_err("failed to alloc buffer for burst i2c\n");
+		err("failed to alloc buffer for burst i2c");
 		ret = -ENODEV;
 		goto p_err;
 	}
@@ -414,15 +430,15 @@ int sensor_gh1_write16_burst(struct i2c_client *client,
 
 	ret = is_i2c_transfer(client->adapter, msg, 1);
 	if (ret < 0) {
-		pr_err("i2c transfer fail(%d)", ret);
+		err("i2c transfer fail(%d)", ret);
 		goto p_err_free;
 	}
 
-	kfree(wbuf);
+	pablo_free(wbuf);
 	return 0;
 
 p_err_free:
-	kfree(wbuf);
+	pablo_free(wbuf);
 p_err:
 	return ret;
 }
@@ -438,15 +454,15 @@ int sensor_gh1_cis_set_pdxtc_calibration(struct is_cis *cis)
 	is_sec_get_sysfs_finfo(&finfo, ROM_ID_FRONT);
 
 #ifdef CAMERA_GH1_CAL_MODULE_VERSION
-	info("[%s] cur_header : %s", __func__, finfo->header_ver);
+	info("[%s] cur_header : %s\n", __func__, finfo->header_ver);
 	if (finfo->header_ver[10] < CAMERA_GH1_CAL_MODULE_VERSION) {
-		info("[%s] skip calibration, cal value not valid", __func__);
+		info("[%s] skip calibration, cal value not valid\n", __func__);
 		return 0;
 	}
 #endif
 
 	if (finfo->rom_pdxtc_cal_data_start_addr == -1) {
-		err("[%s] cal addr empty");
+		err("cal addr empty");
 		goto p_err;
 	} else {
 		cal_data = &cal_buf[finfo->rom_pdxtc_cal_data_start_addr];
@@ -454,7 +470,7 @@ int sensor_gh1_cis_set_pdxtc_calibration(struct is_cis *cis)
 
 	cal_size = finfo->rom_pdxtc_cal_data_0_size;
 	if (cal_size == -1) {
-		err("[%s] cal_size0 empty");
+		err("cal_size0 empty");
 		goto p_err;
 	}
 
@@ -482,7 +498,7 @@ int sensor_gh1_cis_set_pdxtc_calibration(struct is_cis *cis)
 		err("pdxtc_calibration fail!");
 		goto p_err;
 	}
-	info("[%s] cal done", __func__);
+	info("[%s] cal done\n", __func__);
 p_err:
 	return ret;
 }
@@ -501,16 +517,16 @@ int sensor_gh1_cis_set_xtc_calibration(struct is_cis *cis)
 	is_sec_get_sysfs_finfo(&finfo, ROM_ID_FRONT);
 
 #ifdef CAMERA_GH1_CAL_MODULE_VERSION
-	info("[%s] cur_header : %s", __func__, finfo->header_ver);
+	info("[%s] cur_header : %s\n", __func__, finfo->header_ver);
 	if (finfo->header_ver[10] < CAMERA_GH1_CAL_MODULE_VERSION) {
-		info("[%s] skip calibration, cal value not valid", __func__);
+		info("[%s] skip calibration, cal value not valid\n", __func__);
 		xtc_skip = true;
 		return 0;
 	}
 #endif
 
 	if (finfo->rom_xtc_cal_data_start_addr == -1) {
-		err("[%s] cal_addr empty");
+		err("cal_addr empty");
 		goto p_err;
 	} else {
 		cal_data = &cal_buf[finfo->rom_xtc_cal_data_start_addr];
@@ -518,7 +534,7 @@ int sensor_gh1_cis_set_xtc_calibration(struct is_cis *cis)
 
 	cal_size = finfo->rom_xtc_cal_data_size;
 	if (cal_size == -1) {
-		err("[%s] cal_size empty");
+		err("cal_size empty");
 		goto p_err;
 	}
 
@@ -551,7 +567,7 @@ int sensor_gh1_cis_set_xtc_calibration(struct is_cis *cis)
 		err("tetra xtc_calibration fail!");
 		goto p_err;
 	}
-	info("[%s] cal done", __func__);
+	info("[%s] cal done\n", __func__);
 p_err:
 	return ret;
 }
@@ -691,7 +707,7 @@ int sensor_gh1_cis_mode_change(struct v4l2_subdev *subdev, u32 mode)
 			}
 			xtc_cal_first = false;
 		}
-		if (mode == SENSOR_GH1_7296X5472_15FPS) {
+		if (mode == SENSOR_GH1_7296X5472_15FPS || mode == SENSOR_GH1_7936x4464_15FPS) {
 			ret = is_sensor_write16(cis->client, 0x6028, 0x2000); /* cal page */
 			ret |= is_sensor_write16(cis->client, 0x602A, 0x4330); /* cal addr */
 			if (xtc_skip)
@@ -765,7 +781,7 @@ int sensor_gh1_cis_set_size(struct v4l2_subdev *subdev, cis_shared_data *cis_dat
 	/* Wait actual stream off */
 	ret = sensor_gh1_wait_stream_off_status(cis_data);
 	if (ret) {
-		err("Must stream off\n");
+		err("Must stream off");
 		ret = -EINVAL;
 		goto p_err;
 	}
@@ -781,7 +797,7 @@ int sensor_gh1_cis_set_size(struct v4l2_subdev *subdev, cis_shared_data *cis_dat
 
 	if (((cis_data->cur_width * ratio_w) > SENSOR_GH1_MAX_WIDTH) ||
 		((cis_data->cur_height * ratio_h) > SENSOR_GH1_MAX_HEIGHT)) {
-		err("Config max sensor size over~!!\n");
+		err("Config max sensor size over~!!");
 		ret = -EINVAL;
 		goto p_err;
 	}
@@ -799,7 +815,7 @@ int sensor_gh1_cis_set_size(struct v4l2_subdev *subdev, cis_shared_data *cis_dat
 	end_y = start_y + (cis_data->cur_height * ratio_h - 1);
 
 	if (!(end_x & (0x1)) || !(end_y & (0x1))) {
-		err("Sensor pixel end address must odd\n");
+		err("Sensor pixel end address must odd");
 		ret = -EINVAL;
 		goto p_err_i2c_unlock;
 	}
@@ -881,6 +897,48 @@ p_err_i2c_unlock:
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
 p_err:
+	return ret;
+}
+
+int sensor_gh1_cis_long_term_exposure(struct v4l2_subdev *subdev)
+{
+	int ret = 0;
+	struct is_cis *cis;
+	struct is_long_term_expo_mode *lte_mode;
+	unsigned char shift_count = 0;
+
+	FIMC_BUG(!subdev);
+
+	cis = (struct is_cis *)v4l2_get_subdevdata(subdev);
+	lte_mode = &cis->long_term_mode;
+
+	I2C_MUTEX_LOCK(cis->i2c_lock);
+	/* LTE mode or normal mode set */
+	if (lte_mode->sen_strm_off_on_enable) {
+		shift_count = sensor_cis_get_duration_shifter(cis, lte_mode->expo[0]);
+		if (shift_count > 0) {
+			lte_mode->expo[0] >>= shift_count;
+
+			ret |= is_sensor_write16(cis->client, 0xFCFC, 0x4000);
+			ret |= is_sensor_write8(cis->client, 0x0702, shift_count);
+			ret |= is_sensor_write8(cis->client, 0x0704, shift_count);
+		}
+	} else {
+		ret |= is_sensor_write16(cis->client, 0xFCFC, 0x4000);
+		ret |= is_sensor_write8(cis->client, 0x0702, 0x00);
+		ret |= is_sensor_write8(cis->client, 0x0704, 0x00);
+	}
+
+	I2C_MUTEX_UNLOCK(cis->i2c_lock);
+
+	info("%s enable(%d) shift_count(%d) exp(%d)",
+		__func__, lte_mode->sen_strm_off_on_enable, shift_count, lte_mode->expo[0]);
+
+	if (ret < 0) {
+		pr_err("ERR[%s]: LTE register setting fail\n", __func__);
+		return ret;
+	}
+
 	return ret;
 }
 
@@ -997,11 +1055,14 @@ int sensor_gh1_cis_set_exposure_time(struct v4l2_subdev *subdev, struct ae_param
 	struct i2c_client *client;
 	cis_shared_data *cis_data;
 
+	unsigned int mode = 0;
 	u64 vt_pic_clk_freq_khz = 0;
 	u16 long_coarse_int = 0;
 	u16 short_coarse_int = 0;
 	u32 line_length_pck = 0;
 	u32 min_fine_int = 0;
+	u32 input_duration;
+	u8 cit_shifter = 0;
 	ktime_t st = ktime_get();
 
 	FIMC_BUG(!subdev);
@@ -1020,13 +1081,22 @@ int sensor_gh1_cis_set_exposure_time(struct v4l2_subdev *subdev, struct ae_param
 	}
 
 	if ((target_exposure->long_val <= 0) || (target_exposure->short_val <= 0)) {
-		err("[%s] invalid target exposure(%d, %d)\n", __func__,
-				target_exposure->long_val, target_exposure->short_val);
+		err("invalid target exposure(%d, %d)", target_exposure->long_val, target_exposure->short_val);
 		ret = -EINVAL;
 		goto p_err;
 	}
 
 	cis_data = cis->cis_data;
+	mode = cis_data->sens_config_index_cur;
+
+	if (cis->long_term_mode.sen_strm_off_on_enable == false) {
+		input_duration = MAX(target_exposure->long_val, target_exposure->short_val);
+		cit_shifter = sensor_cis_get_duration_shifter(cis, input_duration);
+
+		cit_shifter = MAX(cit_shifter, cis_data->frame_length_lines_shifter);
+		target_exposure->long_val >>= cit_shifter;
+		target_exposure->short_val >>= cit_shifter;
+	}
 
 	dbg_sensor(1, "[MOD:D:%d] %s, vsync_cnt(%d), target long(%d), short(%d)\n", cis->id, __func__,
 			cis_data->sen_vsync_count, target_exposure->long_val, target_exposure->short_val);
@@ -1035,11 +1105,12 @@ int sensor_gh1_cis_set_exposure_time(struct v4l2_subdev *subdev, struct ae_param
 	line_length_pck = cis_data->line_length_pck;
 	min_fine_int = cis_data->min_fine_integration_time;
 
-	dbg_sensor(1, "[MOD:D:%d] %s, vt_pic_clk_freq_khz (%d), line_length_pck(%d), min_fine_int (%d)\n",
-		cis->id, __func__, vt_pic_clk_freq_khz, line_length_pck, min_fine_int);
-
 	long_coarse_int = ((target_exposure->long_val * vt_pic_clk_freq_khz) / 1000 - min_fine_int) / line_length_pck;
 	short_coarse_int = ((target_exposure->short_val * vt_pic_clk_freq_khz) / 1000 - min_fine_int) / line_length_pck;
+	if (mode != SENSOR_GH1_7296X5472_15FPS && mode != SENSOR_GH1_7936x4464_15FPS) {
+		long_coarse_int = ALIGN_DOWN(long_coarse_int, 2);
+		short_coarse_int = ALIGN_DOWN(short_coarse_int, 2);
+	}
 
 	if (long_coarse_int > cis_data->max_coarse_integration_time) {
 		long_coarse_int = cis_data->max_coarse_integration_time;
@@ -1071,9 +1142,6 @@ int sensor_gh1_cis_set_exposure_time(struct v4l2_subdev *subdev, struct ae_param
 		long_coarse_int = short_coarse_int;
 	}
 
-	dbg_sensor(1, "[MOD:D:%d] %s, frame_length_lines(%#x), long_coarse_int %#x, short_coarse_int %#x\n",
-		cis->id, __func__, cis_data->frame_length_lines, long_coarse_int, short_coarse_int);
-
 	cis_data->cur_long_exposure_coarse = long_coarse_int;
 	cis_data->cur_short_exposure_coarse = short_coarse_int;
 
@@ -1088,6 +1156,21 @@ int sensor_gh1_cis_set_exposure_time(struct v4l2_subdev *subdev, struct ae_param
 	ret = is_sensor_write16(client, 0x0202, short_coarse_int);
 	if (ret < 0)
 		goto p_err_i2c_unlock;
+
+	/* CIT shifter */
+	if (cis->long_term_mode.sen_strm_off_on_enable == false) {
+		ret = is_sensor_write8(client, 0x0704, cit_shifter);
+		if (ret < 0)
+			goto p_err_i2c_unlock;
+	}
+
+	dbg_sensor(1, "[MOD:D:%d] %s, vsync_cnt(%d), vt_pic_clk_freq_khz (%llu),"
+		KERN_CONT "line_length_pck(%d), min_fine_int (%d)\n", cis->id, __func__,
+		cis_data->sen_vsync_count, vt_pic_clk_freq_khz, line_length_pck, min_fine_int);
+	dbg_sensor(1, "[MOD:D:%d] %s, vsync_cnt(%d), frame_length_lines(%#x),"
+		KERN_CONT "long_coarse_int %#x, short_coarse_int %#x cit_shifter %#x\n",
+		cis->id, __func__, cis_data->sen_vsync_count, cis_data->frame_length_lines,
+		long_coarse_int, short_coarse_int, cit_shifter);
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
 		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
@@ -1128,7 +1211,7 @@ int sensor_gh1_cis_get_min_exposure_time(struct v4l2_subdev *subdev, u32 *min_ex
 
 	vt_pic_clk_freq_khz = cis_data->pclk / 1000;
 	if (vt_pic_clk_freq_khz == 0) {
-		pr_err("[MOD:D:%d] %s, Invalid vt_pic_clk_freq_khz(%d)\n", cis->id, __func__, vt_pic_clk_freq_khz);
+		err("[MOD:D:%d] Invalid vt_pic_clk_freq_khz(%d)", cis->id, vt_pic_clk_freq_khz);
 		goto p_err;
 	}
 	line_length_pck = cis_data->line_length_pck;
@@ -1174,7 +1257,7 @@ int sensor_gh1_cis_get_max_exposure_time(struct v4l2_subdev *subdev, u32 *max_ex
 
 	vt_pic_clk_freq_khz = cis_data->pclk / 1000;
 	if (vt_pic_clk_freq_khz == 0) {
-		pr_err("[MOD:D:%d] %s, Invalid vt_pic_clk_freq_khz(%d)\n", cis->id, __func__, vt_pic_clk_freq_khz);
+		err("[MOD:D:%d] Invalid vt_pic_clk_freq_khz(%d)", cis->id, vt_pic_clk_freq_khz);
 		goto p_err;
 	}
 	line_length_pck = cis_data->line_length_pck;
@@ -1198,6 +1281,71 @@ int sensor_gh1_cis_get_max_exposure_time(struct v4l2_subdev *subdev, u32 *max_ex
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
 		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+
+p_err:
+	return ret;
+}
+
+int sensor_gh1_cis_compensate_gain_for_extremely_br(struct v4l2_subdev *subdev, u32 expo, u32 *again, u32 *dgain)
+{
+	int ret = 0;
+	struct is_cis *cis;
+	cis_shared_data *cis_data;
+	unsigned int mode = 0;
+	u64 vt_pic_clk_freq_khz = 0;
+	u32 line_length_pck = 0;
+	u32 min_fine_int = 0;
+	u32 coarse_int = 0;
+	u32 compensated_again = 0;
+
+	FIMC_BUG(!subdev);
+	FIMC_BUG(!again);
+	FIMC_BUG(!dgain);
+
+	cis = (struct is_cis *)v4l2_get_subdevdata(subdev);
+	if (!cis) {
+		err("cis is NULL");
+		ret = -EINVAL;
+		goto p_err;
+	}
+
+	cis_data = cis->cis_data;
+	mode = cis_data->sens_config_index_cur;
+
+	vt_pic_clk_freq_khz = cis_data->pclk / (1000);
+	line_length_pck = cis_data->line_length_pck;
+	min_fine_int = cis_data->min_fine_integration_time;
+
+	if (line_length_pck <= 0) {
+		err("invalid line_length_pck(%d)", line_length_pck);
+		goto p_err;
+	}
+
+	coarse_int = ((expo * vt_pic_clk_freq_khz) / 1000 - min_fine_int) / line_length_pck;
+	if (mode != SENSOR_GH1_7296X5472_15FPS && mode != SENSOR_GH1_7936x4464_15FPS)
+		coarse_int = ALIGN_DOWN(coarse_int, 2);
+
+	if (coarse_int < cis_data->min_coarse_integration_time) {
+		dbg_sensor(1, "[MOD:D:%d] %s, vsync_cnt(%d), long coarse(%d) min(%d)\n", cis->id, __func__,
+			cis_data->sen_vsync_count, coarse_int, cis_data->min_coarse_integration_time);
+		coarse_int = cis_data->min_coarse_integration_time;
+	}
+
+	if (coarse_int <= 1024) {
+		compensated_again = (*again * ((expo * vt_pic_clk_freq_khz) / 1000 - min_fine_int)) / (line_length_pck * coarse_int);
+
+		if (compensated_again < cis_data->min_analog_gain[1]) {
+			*again = cis_data->min_analog_gain[1];
+		} else if (*again >= cis_data->max_analog_gain[1]) {
+			*dgain = (*dgain * ((expo * vt_pic_clk_freq_khz) / 1000 - min_fine_int)) / (line_length_pck * coarse_int);
+		} else {
+			//*again = compensated_again;
+			*dgain = (*dgain * ((expo * vt_pic_clk_freq_khz) / 1000 - min_fine_int)) / (line_length_pck * coarse_int);
+		}
+
+		dbg_sensor(1, "[%s] exp(%d), again(%d), dgain(%d), coarse_int(%d), compensated_again(%d)\n",
+			__func__, expo, *again, *dgain, coarse_int, compensated_again);
+	}
 
 p_err:
 	return ret;
@@ -1264,6 +1412,7 @@ int sensor_gh1_cis_set_frame_duration(struct v4l2_subdev *subdev, u32 frame_dura
 	u64 vt_pic_clk_freq_khz = 0;
 	u32 line_length_pck = 0;
 	u16 frame_length_lines = 0;
+	u8 fll_shifter = 0;
 	ktime_t st = ktime_get();
 
 	FIMC_BUG(!subdev);
@@ -1287,15 +1436,20 @@ int sensor_gh1_cis_set_frame_duration(struct v4l2_subdev *subdev, u32 frame_dura
 		frame_duration = cis_data->min_frame_us_time;
 	}
 
+	if (cis->long_term_mode.sen_strm_off_on_enable == false) {
+		fll_shifter = sensor_cis_get_duration_shifter(cis, frame_duration);
+		frame_duration >>= fll_shifter;
+	}
 	vt_pic_clk_freq_khz = cis_data->pclk / 1000;
 	line_length_pck = cis_data->line_length_pck;
 
 	frame_length_lines = (u16)((vt_pic_clk_freq_khz * frame_duration) / (line_length_pck * 1000));
 
-	dbg_sensor(1, "[MOD:D:%d] %s, vt_pic_clk_freq_khz(%#x) frame_duration = %d us,"
-			KERN_CONT "(line_length_pck%#x), frame_length_lines(%#x)\n",
-			cis->id, __func__, vt_pic_clk_freq_khz, frame_duration,
-			line_length_pck, frame_length_lines);
+	dbg_sensor(1, "[MOD:D:%d] %s, vt_pic_clk_freq_khz(%llu)) frame_duration = %d us,"
+			KERN_CONT "(line_length_pck%#x), frame_length_lines(%#x), fll_shifter(%#x)\n",
+			cis->id, __func__, vt_pic_clk_freq_khz/1000, frame_duration,
+			line_length_pck, frame_length_lines, fll_shifter);
+
 
 	I2C_MUTEX_LOCK(cis->i2c_lock);
 	hold = sensor_gh1_cis_group_param_hold_func(subdev, 0x01);
@@ -1309,8 +1463,17 @@ int sensor_gh1_cis_set_frame_duration(struct v4l2_subdev *subdev, u32 frame_dura
 		goto p_err_i2c_unlock;
 
 	cis_data->cur_frame_us_time = frame_duration;
+
+	/* frame duration shifter */
+	if (cis->long_term_mode.sen_strm_off_on_enable == false) {
+		ret = is_sensor_write8(client, 0x0702, fll_shifter);
+		if (ret < 0)
+			goto p_err_i2c_unlock;
+	}
+
 	cis_data->frame_length_lines = frame_length_lines;
 	cis_data->max_coarse_integration_time = cis_data->frame_length_lines - cis_data->max_margin_coarse_integration_time;
+	cis_data->frame_length_lines_shifter = fll_shifter;
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
 		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
@@ -1346,14 +1509,13 @@ int sensor_gh1_cis_set_frame_rate(struct v4l2_subdev *subdev, u32 min_fps)
 	cis_data = cis->cis_data;
 
 	if (min_fps > cis_data->max_fps) {
-		err("[MOD:D:%d] %s, request FPS is too high(%d), set to max(%d)\n",
-			cis->id, __func__, min_fps, cis_data->max_fps);
+		err("[MOD:D:%d] request FPS is too high(%d), set to max(%d)",
+			cis->id, min_fps, cis_data->max_fps);
 		min_fps = cis_data->max_fps;
 	}
 
 	if (min_fps == 0) {
-		err("[MOD:D:%d] %s, request FPS is 0, set to min FPS(1)\n",
-			cis->id, __func__);
+		err("[MOD:D:%d] request FPS is 0, set to min FPS(1)", cis->id);
 		min_fps = 1;
 	}
 
@@ -1364,8 +1526,7 @@ int sensor_gh1_cis_set_frame_rate(struct v4l2_subdev *subdev, u32 min_fps)
 
 	ret = sensor_gh1_cis_set_frame_duration(subdev, frame_duration);
 	if (ret < 0) {
-		err("[MOD:D:%d] %s, set frame duration is fail(%d)\n",
-			cis->id, __func__, ret);
+		err("[MOD:D:%d] set frame duration is fail(%d)", cis->id, ret);
 		goto p_err;
 	}
 
@@ -1940,7 +2101,7 @@ static struct is_cis_ops cis_ops = {
 	.cis_get_digital_gain = sensor_gh1_cis_get_digital_gain,
 	.cis_get_min_digital_gain = sensor_gh1_cis_get_min_digital_gain,
 	.cis_get_max_digital_gain = sensor_gh1_cis_get_max_digital_gain,
-	.cis_compensate_gain_for_extremely_br = sensor_cis_compensate_gain_for_extremely_br,
+	.cis_compensate_gain_for_extremely_br = sensor_gh1_cis_compensate_gain_for_extremely_br,
 	.cis_set_wb_gains = sensor_gh1_cis_set_wb_gain,
 	.cis_data_calculation = sensor_gh1_cis_data_calc,
 	.cis_wait_streamoff = sensor_cis_wait_streamoff,
@@ -1948,6 +2109,7 @@ static struct is_cis_ops cis_ops = {
 	.cis_check_rev_on_init = sensor_cis_check_rev_on_init,
 	.cis_set_initial_exposure = sensor_cis_set_initial_exposure,
 	.cis_set_test_pattern = sensor_cis_set_test_pattern,
+	.cis_set_long_term_exposure = sensor_gh1_cis_long_term_exposure,
 };
 
 static int cis_gh1_probe(struct i2c_client *client,
@@ -1975,6 +2137,7 @@ static int cis_gh1_probe(struct i2c_client *client,
 	cis->cis_ops = &cis_ops;
 	/* belows are depend on sensor cis. MUST check sensor spec */
 	cis->bayer_order = OTF_INPUT_ORDER_BAYER_GR_BG;
+	cis->use_wb_gain = true;
 
 	if (of_property_read_string(dnode, "setfile", &setfile)) {
 		err("setfile index read fail(%d), take default setfile!!", ret);
@@ -1987,7 +2150,7 @@ static int cis_gh1_probe(struct i2c_client *client,
 		if (strcmp(setfile, "default") == 0 || strcmp(setfile, "setA") == 0)
 			probe_info("%s setfile_A mclk: 19.2MHz\n", __func__);
 		else
-			err("%s setfile index out of bound, take default (setfile_A mclk: 19.2MHz)", __func__);
+			err("setfile index out of bound, take default (setfile_A mclk: 19.2MHz)");
 
 		sensor_gh1_global = sensor_gh1_setfile_A_19p2_Global;
 		sensor_gh1_global_size = ARRAY_SIZE(sensor_gh1_setfile_A_19p2_Global);
@@ -2018,7 +2181,7 @@ static int cis_gh1_probe(struct i2c_client *client,
 			verify_sensor_mode = sensor_gh1_setfile_A_verify_sensor_mode;
 			verify_sensor_mode_size = ARRAY_SIZE(sensor_gh1_setfile_A_verify_sensor_mode);
 		} else {
-			err("%s setfile index out of bound, take default (setfile_A)", __func__);
+			err("setfile index out of bound, take default (setfile_A)");
 			sensor_gh1_global = sensor_gh1_setfile_A_Global;
 			sensor_gh1_global_size = ARRAY_SIZE(sensor_gh1_setfile_A_Global);
 			sensor_gh1_global_secure = sensor_gh1_setfile_A_Global_Secure;
@@ -2033,6 +2196,16 @@ static int cis_gh1_probe(struct i2c_client *client,
 			verify_sensor_mode_size = ARRAY_SIZE(sensor_gh1_setfile_A_verify_sensor_mode);
 		}
 	}
+
+#ifdef USE_SENSOR_TEST_SETTING
+	is_vender_ts_set_default_setting_for_test(SENSOR_NAME_S5KGH1,
+		sensor_gh1_global,
+		sensor_gh1_global_size,
+		sensor_gh1_setfiles,
+		sensor_gh1_setfile_sizes,
+		(void *)sensor_gh1_pllinfos,
+		sensor_gh1_max_setfile_num);
+#endif
 
 	if (cis->vendor_use_adaptive_mipi) {
 		for (i = 0; i < verify_sensor_mode_size; i++) {
@@ -2089,7 +2262,7 @@ static int __init sensor_cis_gh1_init(void)
 
 	ret = i2c_add_driver(&sensor_cis_gh1_driver);
 	if (ret)
-		err("failed to add %s driver: %d\n",
+		err("failed to add %s driver: %d",
 			sensor_cis_gh1_driver.driver.name, ret);
 
 	return ret;

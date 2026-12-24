@@ -1,3 +1,3 @@
 
-EXTRA_CFLAGS += -I$(srctree)/drivers/media/platform/exynos/camera
-EXTRA_CFLAGS += -I$(srctree)/drivers/media/platform/exynos/camera/include
+EXTRA_CFLAGS += -I$(srctree)/drivers/camera/camera
+EXTRA_CFLAGS += -I$(srctree)/drivers/camera/camera/include

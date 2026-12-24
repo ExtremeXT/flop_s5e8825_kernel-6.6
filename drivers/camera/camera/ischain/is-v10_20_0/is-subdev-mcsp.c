@@ -667,8 +667,6 @@ int __mcsc_dma_out_cfg(struct is_device_ischain *device,
 	mcs_output->width = otcrop->w;
 	mcs_output->height = otcrop->h;
 
-	mcs_output->cmd = 0;
-
 	set_bit(pindex, pmap);
 
 	if (!node->request)
@@ -762,15 +760,8 @@ int __mcsc_dma_out_cfg(struct is_device_ischain *device,
 	mcs_output->cmd = (use_out_crop & BIT(MCSC_OUT_CROP)); /* for stripe */
 	mcs_output->cmd |= (node->request & BIT(MCSC_CROP_TYPE)); /* 0: ceter crop, 1: freeform crop */
 
-	if ((int)node->bytesperline[0] < 0)
-		mcs_output->dma_stride_y = (otcrop->w * fmt->bitsperpixel[0]) / BITS_PER_BYTE;
-	else
-		mcs_output->dma_stride_y = max(node->bytesperline[0], (otcrop->w * fmt->bitsperpixel[0]) / BITS_PER_BYTE);
-
-	if ((int)node->bytesperline[1] < 0)
-		mcs_output->dma_stride_c = (otcrop->w * fmt->bitsperpixel[1]) / BITS_PER_BYTE;
-	else
-		mcs_output->dma_stride_c = max(node->bytesperline[1], (otcrop->w * fmt->bitsperpixel[1]) / BITS_PER_BYTE);
+	mcs_output->dma_stride_y = max(node->bytesperline[0], (otcrop->w * fmt->bitsperpixel[0]) / BITS_PER_BYTE);
+	mcs_output->dma_stride_c = max(node->bytesperline[1], (otcrop->w * fmt->bitsperpixel[1]) / BITS_PER_BYTE);
 
 	if ((pindex - PARAM_MCS_OUTPUT0) == MCSC_INPUT_HF && !node->bytesperline[0]) {
 		mcs_output->dma_stride_y = ALIGN(mcs_output->dma_stride_y, 16);

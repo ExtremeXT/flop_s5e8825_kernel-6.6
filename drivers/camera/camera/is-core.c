@@ -25,7 +25,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/scatterlist.h>
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 #include <linux/vmalloc.h>
 #include <linux/interrupt.h>
 #include <linux/pm_qos.h>
@@ -35,7 +35,6 @@
 #if IS_ENABLED(CONFIG_OF)
 #include <linux/of.h>
 #endif
-#include <linux/pinctrl/consumer.h>
 
 #include "is-core.h"
 #include "is-cmd.h"
@@ -56,7 +55,7 @@
 #include <linux/exynos_iovmm.h>
 #else
 #include <linux/iommu.h>
-/* #include <linux/dma-iommu.h> */
+#include <linux/dma-iommu.h>
 #endif
 #endif
 
@@ -237,7 +236,7 @@ static int is_secure_face(struct is_core *core,
 			if (ret != 0) {
 				err("[SMC] SMC_SECCAM_PREPARE fail(%d)", ret);
 			} else {
-				info("[SMC] Call SMC_SECCAM_PREPARE ret(%d) / state(%lu->%d)\n",
+				info("[SMC] Call SMC_SECCAM_PREPARE ret(%d) / state(%d->%d)\n",
 					ret, core->secure_state, IS_STATE_SECURED);
 				core->secure_state = IS_STATE_SECURED;
 			}
@@ -253,7 +252,7 @@ static int is_secure_face(struct is_core *core,
 			if (ret != 0) {
 				err("[SMC] SMC_SECCAM_UNPREPARE fail(%d)\n", ret);
 			} else {
-				info("[SMC] Call SMC_SECCAM_UNPREPARE ret(%d) / smc_state(%lu->%d)\n",
+				info("[SMC] Call SMC_SECCAM_UNPREPARE ret(%d) / smc_state(%d->%d)\n",
 					ret, core->secure_state, IS_STATE_UNSECURE);
 				core->secure_state = IS_STATE_UNSECURE;
 			}
@@ -290,8 +289,8 @@ KUNIT_EXPORT_SYMBOL(is_secure_func);
 #ifdef ENABLE_FAULT_HANDLER
 #define IS_PRINT_TARGET_DVA(TARGET) \
 	if (leader_frame->TARGET[i]) \
-		pr_err("[@][%d] %s[%d]: 0x%016llX\n", \
-			instance, #TARGET, i, (unsigned long long)leader_frame->TARGET[i]);
+		pr_err("[@][%d] %s[%d]: 0x%08X\n", \
+			instance, #TARGET, i, leader_frame->TARGET[i]);
 
 static void is_print_target_dva(struct is_frame *leader_frame, u32 instance)
 {
@@ -366,7 +365,8 @@ static void is_print_target_dva(struct is_frame *leader_frame, u32 instance)
 #if IS_ENABLED(ENABLE_BYRP_HDR)
 		IS_PRINT_TARGET_DVA(dva_byrp_hdr);
 #endif
-		IS_PRINT_TARGET_DVA(ixcTargetAddress);
+		IS_PRINT_TARGET_DVA(dva_byrp_byr);
+		IS_PRINT_TARGET_DVA(dva_byrp_byr_processed);
 		IS_PRINT_TARGET_DVA(ixpTargetAddress);
 		IS_PRINT_TARGET_DVA(ixtTargetAddress);
 		IS_PRINT_TARGET_DVA(ixgTargetAddress);
@@ -635,10 +635,8 @@ static ssize_t store_en_dvfs(struct device *dev,
 		/* update dvfs lever to max */
 		mutex_lock(&resourcemgr->dvfs_ctrl.lock);
 		for (i = 0; i < IS_STREAM_COUNT; i++) {
-			if (test_bit(IS_ISCHAIN_OPEN, &((core->ischain[i]).state))) {
-				is_set_dvfs_otf(&(core->ischain[i]), IS_SN_MAX);
-				is_set_dvfs_m2m(&(core->ischain[i]), IS_SN_MAX);
-			}
+			if (test_bit(IS_ISCHAIN_OPEN, &((core->ischain[i]).state)))
+				is_set_dvfs(core, &(core->ischain[i]), IS_SN_MAX);
 		}
 		is_dvfs_init(resourcemgr);
 		resourcemgr->dvfs_ctrl.static_ctrl->cur_scenario_id = IS_SN_MAX;
@@ -1312,7 +1310,7 @@ static int is_probe(struct platform_device *pdev)
 	probe_info("%s:start(%ld, %ld)\n", __func__,
 		sizeof(struct is_core), sizeof(struct is_video_ctx));
 
-	core = kzalloc(sizeof(struct is_core), GFP_KERNEL);
+	core = pablo_zalloc(sizeof(struct is_core), GFP_KERNEL);
 	if (!core) {
 		probe_err("core is NULL");
 		return -ENOMEM;
@@ -1408,6 +1406,7 @@ static int is_probe(struct platform_device *pdev)
 			&core->resourcemgr,
 			&core->groupmgr,
 			&core->devicemgr,
+			&core->resourcemgr.mem,
 			core->pdev,
 			stream);
 		if (ret) {
@@ -1475,8 +1474,7 @@ static int is_probe(struct platform_device *pdev)
 		probe_info("%s: call SMC_SECCAM_SETENV, SECURE_CAMERA_CH(%#x), SECURE_CAMERA_HEAP_ID(%d)\n",
 			__func__, SECURE_CAMERA_CH, SECURE_CAMERA_HEAP_ID);
 
-		if (IS_ENABLED(SECURE_CAMERA_FACE_SEQ_CHK)
-		    || IS_ENABLED(CONFIG_ARCH_VELOCE_HYCON))
+		if (IS_ENABLED(SECURE_CAMERA_FACE_SEQ_CHK))
 			ret = 0;
 		else
 			ret = pablo_smc(SMC_SECCAM_SETENV, SECURE_CAMERA_CH,
@@ -1496,8 +1494,7 @@ static int is_probe(struct platform_device *pdev)
 		probe_info("%s: call SMC_SECCAM_INIT, mem_info(%#08lx, %#08lx)\n",
 				__func__, mem_info_addr, mem_info_size);
 
-		if (IS_ENABLED(SECURE_CAMERA_FACE_SEQ_CHK)
-		    || IS_ENABLED(CONFIG_ARCH_VELOCE_HYCON))
+		if (IS_ENABLED(SECURE_CAMERA_FACE_SEQ_CHK))
 			ret = 0;
 		else
 			ret = pablo_smc(SMC_SECCAM_INIT, mem_info_addr,
@@ -1515,8 +1512,7 @@ static int is_probe(struct platform_device *pdev)
 		probe_info("%s: call SMC_SECCAM_INIT_NSBUF, mem_info(%#08lx, %#08lx)\n",
 				__func__, mem_info_addr, mem_info_size);
 
-		if (IS_ENABLED(SECURE_CAMERA_FACE_SEQ_CHK)
-		    || IS_ENABLED(CONFIG_ARCH_VELOCE_HYCON))
+		if (IS_ENABLED(SECURE_CAMERA_FACE_SEQ_CHK))
 			ret = 0;
 		else
 			ret = pablo_smc(SMC_SECCAM_INIT_NSBUF, mem_info_addr,
@@ -1574,7 +1570,7 @@ static int is_probe(struct platform_device *pdev)
 				goto p_err3;
 			}
 		} else {
-			probe_err("pinctrl_lookup_state failed!!!\n");
+			probe_info("[%s]pinctrl_lookup no release state\n", __func__);
 		}
 	}
 
@@ -1594,7 +1590,7 @@ static int is_probe(struct platform_device *pdev)
 p_err3:
 	iounmap(core->regs);
 p_err1:
-	kfree(core);
+	pablo_free(core);
 	return ret;
 }
 
@@ -1835,5 +1831,4 @@ builtin_platform_driver_probe(is_driver, is_probe);
 
 MODULE_AUTHOR("Gilyeon im<kilyeon.im@samsung.com>");
 MODULE_DESCRIPTION("Exynos FIMC_IS2 driver");
-MODULE_IMPORT_NS(DMA_BUF);
 MODULE_LICENSE("GPL");

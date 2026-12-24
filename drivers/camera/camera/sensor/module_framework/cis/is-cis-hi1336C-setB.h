@@ -16,20 +16,29 @@
 #include "is-cis-hi1336.h"
 
 /*
- * Reference File : Hi-1336C_setting_v3.16.10_SEC5_20210810.xlsx
+ * [Mode Information]
  *
- * Sensor Modes
+ * Reference File : Hi-1336C_setting_v3.16.10_SEC5_20210810.xlsx
+ * Update Data    : 2019-07-29
+ * Author         : ab.civa
+ *
+ *  - Global setting
+ *
+ *  - Mode setting
+ *  - Default Mode setting For HI1336B
  *  [ 0 ] 4000 x 3000(4:3)      @30,  MIPI lane: 4, MIPI data rate(Mbps/lane):   1443, Mclk(Mhz): 26
  *  [ 1 ] 4000 x 2252(16:9)     @30,  MIPI lane: 4, MIPI data rate(Mbps/lane):   1443, Mclk(Mhz): 26
  *  [ 2 ] 2800 x 2100(4:3)      @30,  MIPI lane: 4, MIPI data rate(Mbps/lane):   1443, Mclk(Mhz): 26
+ *
  *  [ 3 ] 1000 x 752(4:3)       @120, MIPI lane: 4, MIPI data rate(Mbps/lane): 360.75, Mclk(Mhz): 26
  *
- * Fsync setting
+ *  - Fsync setting
  *  [ 0 ] Normal
  *  [ 1 ] Slave
  *  [ 2 ] Master full
  *  [ 3 ] Master 2-binnig
  *  [ 4 ] Master 4-binning
+ *
  */
 
 const u32 sensor_hi1336_setfile_B_Global[] = {

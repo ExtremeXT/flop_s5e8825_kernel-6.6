@@ -36,7 +36,7 @@ KUNIT_EXPORT_SYMBOL(TIME_STR);
 
 void TIME_END(unsigned int index, const char *name)
 {
-	info("TIME(%s) : %lld us\n", name, PABLO_KTIME_US_DELTA_NOW(itime[index]));
+	info("TIME(%s) : %ld us\n", name, PABLO_KTIME_US_DELTA_NOW(itime[index]));
 }
 KUNIT_EXPORT_SYMBOL(TIME_END);
 

@@ -10,9 +10,7 @@
 #ifndef _IS_SYSFS_H_
 #define _IS_SYSFS_H_
 
-/*TODO bringup flash s2mf301*/
-#define IS_SENSOR_COUNT 6
-//#include "is-core.h"
+#include "is-core.h"
 
 enum is_cam_info_isp {
 	CAM_INFO_ISP_TYPE_INTERNAL = 0,
@@ -110,6 +108,5 @@ struct is_common_cam_info {
 int is_get_cam_info(struct is_cam_info **caminfo);
 void is_get_common_cam_info(struct is_common_cam_info **caminfo);
 int read_from_firmware_version(int rom_id);
-struct class *is_get_camera_class(void);
 
 #endif /* _IS_SYSFS_H_ */

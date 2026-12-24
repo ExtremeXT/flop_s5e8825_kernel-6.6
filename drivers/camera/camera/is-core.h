@@ -203,10 +203,27 @@ enum is_secure_state {
 	IS_STATE_SECURED,
 };
 
+enum is_dual_mode {
+	IS_DUAL_MODE_NOTHING,
+	IS_DUAL_MODE_BYPASS,
+	IS_DUAL_MODE_SYNC,
+	IS_DUAL_MODE_OVERRUN,
+	IS_DUAL_MODE_SWITCH,
+};
+
 enum is_hal_debug_mode {
 	IS_HAL_DEBUG_SUDDEN_DEAD_DETECT,
 	IS_HAL_DEBUG_PILE_REQ_BUF,
 	IS_HAL_DEBUG_NDONE_REPROCESSING,
+};
+
+struct is_dual_info {
+	int pre_mode;
+	int mode;
+	int max_fps[SENSOR_POSITION_MAX];
+	int tick_count;
+	int max_bds_width;
+	int max_bds_height;
 };
 
 struct is_core {
@@ -326,6 +343,7 @@ struct is_core {
 	u32				scenario;
 
 	unsigned long			sensor_map;
+	struct is_dual_info		dual_info;
 	struct mutex			ois_mode_lock;
 	struct ois_mcu_dev		*mcu;
 	struct mutex			laser_lock;

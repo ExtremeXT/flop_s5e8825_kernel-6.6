@@ -295,6 +295,8 @@ static int is_ischain_orb_tag(struct is_subdev *subdev,
 	struct is_queue *queue;
 	struct camera2_node *out_node = NULL;
 	struct camera2_node *cap_node = NULL;
+	struct is_framemgr *internal_framemgr = NULL;
+	struct is_frame *internal_frame = NULL;
 	struct is_sub_frame *sframe;
 	struct param_orbmch_dma *dma = NULL;
 	u32 *targetAddr, num_planes;
@@ -335,6 +337,8 @@ static int is_ischain_orb_tag(struct is_subdev *subdev,
 		ret = __orb_dma_in_cfg(device, subdev, frame, out_node, dma,
 				PARAM_ORB_DMA, pmap);
 
+		out_node->result = 1;
+
 		for (i = 0; i < CAPTURE_NODE_MAX; i++) {
 			cap_node = &frame->shot_ext->node_group.capture[i];
 			if (!cap_node->vid) {
@@ -353,6 +357,8 @@ static int is_ischain_orb_tag(struct is_subdev *subdev,
 				mrerr("__orb_dma_out_cfg is fail(%d)", device, frame, ret);
 				goto p_err;
 			}
+
+			cap_node->result = 1;
 		}
 
 		/* buffer tagging */
@@ -406,7 +412,28 @@ static int is_ischain_orb_tag(struct is_subdev *subdev,
 				}
 			}
 		}
+		internal_framemgr = GET_SUBDEV_I_FRAMEMGR(&device->orbxc);
+		if (!internal_framemgr)
+			mrerr("internal framemgr is NULL\n", device, frame);
 
+		internal_frame = &internal_framemgr->frames[0];
+		if (!internal_frame) {
+			mrerr("internal frame is NULL\n", device, frame);
+			return -EINVAL;
+		}
+		targetAddr = NULL;
+		targetAddr_k = NULL;
+		ret = is_hw_get_capture_slot(frame, &targetAddr,
+				&targetAddr_k, IS_VIDEO_MCH0S_NUM);
+		if (targetAddr) {
+			for (j = 0; j < internal_frame->planes; j++)
+				targetAddr[j] = internal_frame->dvaddr_buffer[j];
+		}
+		if (targetAddr_k) {
+			/* IS_VIDEO_MCH0S_NUM */
+			for (j = 0; j < internal_frame->planes; j++)
+				targetAddr_k[j] = internal_frame->kvaddr_buffer[j];
+		}
 		ret = is_itf_s_param(device, frame, pmap);
 		if (ret) {
 			mrerr("is_itf_s_param is fail(%d)", device, frame, ret);

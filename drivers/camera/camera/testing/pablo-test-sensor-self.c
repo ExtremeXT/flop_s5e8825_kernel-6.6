@@ -9,9 +9,8 @@
  * published by the Free Software Foundation.
  */
 
-#include <linux/module.h>
 #include <linux/delay.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 
 #include "is-core.h"
 #include "is-framemgr.h"
@@ -80,7 +79,7 @@ static struct is_fmt fmt = {
 	.hw_plane	= DMA_INOUT_PLANE_3,
 };
 
-static struct is_device_sensor *sensor;
+struct is_device_sensor *sensor;
 static int sensor_self_stop(void)
 {
 	int ret;
@@ -124,6 +123,10 @@ static int sensor_self_start(void)
 	struct is_device_csi *csi;
 
 	core = is_get_is_core();
+	if (!core) {
+		err("core is NULL");
+		return -ENODEV;
+	}
 
 	for (i = 0; i < IS_SENSOR_COUNT; i++) {
 		ret = is_search_sensor_module_with_position(&core->sensor[i],
@@ -198,7 +201,7 @@ static int sensor_self_start(void)
 		return ret;
 	}
 
-	ret = is_sensor_front_start(sensor, 0, 0);
+	ret = is_sensor_front_start(sensor, 0, 1);
 	if (ret) {
 		err("fail is_sensor_front_start(%d)", ret);
 		return ret;
@@ -705,6 +708,10 @@ static int pablo_test_set_rt_phy_tune(const char *val, const struct kernel_param
 	}
 
 	core = is_get_is_core();
+	if (!core) {
+		err("core is NULL");
+		goto func_exit;
+	}
 
 	ids = &core->sensor[sensor_id];
 	if (!test_bit(IS_SENSOR_FRONT_START, &ids->state)) {
@@ -844,9 +851,9 @@ int test_phy_margin_check(char *buffer, int cam_index)
 	pablo_test_set_sensor_run(sensor_run_args, NULL);
 
 	if (device.pdata->use_cphy)
-		strcpy(phy_tune_args, "32 100 0"); // default phy tune command
+		strcpy(phy_tune_args, "48 100 0"); // default phy tune command
 	else
-		strcpy(phy_tune_args, "12 100 0"); // dphy tune command
+		strcpy(phy_tune_args, "9 100 0"); // dphy tune command
 
 	info("%s: sensor_run_args : %s, phy_tune_args : %s", __func__, sensor_run_args, phy_tune_args);
 	pablo_test_set_phy_tune(phy_tune_args, NULL);

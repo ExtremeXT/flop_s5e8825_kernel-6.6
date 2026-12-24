@@ -18,6 +18,7 @@
 
 #include "is-core.h"
 #include "is-dvfs.h"
+#include "is-hw-dvfs.h"
 #include "is-interface-ddk.h"
 #include "is-stripe.h"
 
@@ -289,12 +290,31 @@ int __mcsc_dma_out_cfg(struct is_device_ischain *device,
 #ifdef ENABLE_DVFS
 		/* HF on/off */
 		if (pindex == PARAM_MCS_OUTPUT5) {
+			struct is_resourcemgr *resourcemgr;
+			struct is_dvfs_ctrl *dvfs_ctrl;
+			int scenario_id  = 0;
 			struct param_mcs_output *mcs_output_region;
 
 			mcs_output_region = is_itf_g_param(device, NULL, pindex);
 			mcs_output_region->dma_cmd = node->request & BIT(0);
 
-			pablo_set_static_dvfs(device, "HF", IS_DVFS_SN_END, IS_DVFS_PATH_M2M);
+			resourcemgr = device->resourcemgr;
+			dvfs_ctrl = &resourcemgr->dvfs_ctrl;
+
+			mutex_lock(&dvfs_ctrl->lock);
+
+			/* try to find dynamic scenario to apply */
+			scenario_id = is_dvfs_sel_static(device);
+			if (scenario_id >= 0) {
+				struct is_dvfs_scenario_ctrl *static_ctrl = dvfs_ctrl->static_ctrl;
+
+				minfo("[ISC:D] tbl[%d] HF static scenario(%d)-[%s]\n", device,
+					dvfs_ctrl->dvfs_table_idx, scenario_id,
+					static_ctrl->scenario_nm);
+				is_set_dvfs((struct is_core *)device->interface->core, device, scenario_id);
+			}
+
+			mutex_unlock(&dvfs_ctrl->lock);
 		}
 #endif
 	}
@@ -414,15 +434,8 @@ int __mcsc_dma_out_cfg(struct is_device_ischain *device,
 	mcs_output->cmd = (use_out_crop & BIT(MCSC_OUT_CROP)); /* for stripe */
 	mcs_output->cmd |= (node->request & BIT(MCSC_CROP_TYPE)); /* 0: ceter crop, 1: freeform crop */
 
-	if ((int)node->bytesperline[0] < 0)
-		mcs_output->dma_stride_y = (otcrop->w * fmt->bitsperpixel[0]) / BITS_PER_BYTE;
-	else
-		mcs_output->dma_stride_y = max(node->bytesperline[0], (otcrop->w * fmt->bitsperpixel[0]) / BITS_PER_BYTE);
-
-	if ((int)node->bytesperline[1] < 0)
-		mcs_output->dma_stride_c = (otcrop->w * fmt->bitsperpixel[1]) / BITS_PER_BYTE;
-	else
-		mcs_output->dma_stride_c = max(node->bytesperline[1], (otcrop->w * fmt->bitsperpixel[1]) / BITS_PER_BYTE);
+	mcs_output->dma_stride_y = max(node->bytesperline[0], (otcrop->w * fmt->bitsperpixel[0]) / BITS_PER_BYTE);
+	mcs_output->dma_stride_c = max(node->bytesperline[1], (otcrop->w * fmt->bitsperpixel[1]) / BITS_PER_BYTE);
 
 	if ((pindex - PARAM_MCS_OUTPUT0) == MCSC_INPUT_HF && !node->bytesperline[0]) {
 		mcs_output->dma_stride_y = ALIGN(mcs_output->dma_stride_y, 16);
@@ -930,15 +943,16 @@ static int is_ischain_mxp_get(struct is_subdev *subdev,
 			      void *result)
 {
 	struct camera2_node *node;
-	struct is_crop *outcrop;
+	struct is_crop *incrop, *outcrop;
 
 	msrdbgs(1, "GET type: %d\n", idi, subdev, frame, type);
 
 	switch (type) {
 	case PSGT_REGION_NUM:
 		node = &frame->shot_ext->node_group.leader;
+		incrop = (struct is_crop *)node->input.cropRegion;
 		outcrop = (struct is_crop *)node->output.cropRegion;
-		*(int *)result = is_calc_region_num(outcrop->w, subdev);
+		*(int *)result = is_calc_region_num(incrop, outcrop, subdev);
 		break;
 	default:
 		break;

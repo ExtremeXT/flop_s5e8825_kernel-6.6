@@ -13,7 +13,7 @@
 
 
 #include <linux/delay.h>
-#include <soc/samsung/exynos/exynos-soc.h>
+#include <linux/soc/samsung/exynos-soc.h>
 #include "is-hw-api-byrp.h"
 #include "is-hw-common-dma.h"
 #include "is-hw.h"
@@ -227,7 +227,7 @@ int byrp_hw_wait_idle(void __iomem *base)
 	int0_all = BYRP_GET_R(base, BYRP_R_INT_REQ_INT0_STATUS);
 	int1_all = BYRP_GET_R(base, BYRP_R_INT_REQ_INT1_STATUS);
 
-	info_hw("[BYRP] idle status after disable (idle: %d, int0: 0x%X, int1: 0x%X)\n",
+	info_hw("[BYRP] idle status after disable (total: %d, curr: %d, idle: %d, int0: 0x%X, int1: 0x%X)\n",
 			idle, int0_all, int1_all);
 
 	return ret;
@@ -568,7 +568,11 @@ int byrp_hw_s_wdma_init(struct is_common_dma *dma, struct byrp_param_set *param_
 	switch (dma->id) {
 	case BYRP_WDMA_BYR:
 		dma_input = &param_set->dma_input;
-		dma_output = &param_set->dma_output_byr;
+		if (param_set->dma_output_byr_processed.cmd)
+			dma_output = &param_set->dma_output_byr_processed;
+		else
+			dma_output = &param_set->dma_output_byr;
+
 		if (strip_enable)
 			width = dma_input->width - param_set->stripe_input.left_margin -
 					param_set->stripe_input.right_margin;

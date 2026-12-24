@@ -24,7 +24,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/scatterlist.h>
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 #include <linux/v4l2-mediabus.h>
 #include <linux/bug.h>
 
@@ -211,7 +211,7 @@ int is_devicemgr_binding(struct is_devicemgr *devicemgr,
 
 	switch (type) {
 	case IS_DEVICE_SENSOR:
-		if (test_bit(IS_SENSOR_ONLY, &sensor->state)) {
+		if (test_bit(IS_SENSOR_STAND_ALONE, &sensor->state)) {
 			/* in case of sensor driving */
 			ischain->sensor = sensor;
 			sensor->ischain = ischain;
@@ -270,7 +270,7 @@ int is_devicemgr_start(struct is_devicemgr *devicemgr,
 		sensor = (struct is_device_sensor *)device;
 		group = &sensor->group_sensor;
 
-		if (!test_bit(IS_SENSOR_ONLY, &sensor->state) && sensor->ischain) {
+		if (!test_bit(IS_SENSOR_STAND_ALONE, &sensor->state) && sensor->ischain) {
 			ret = is_ischain_start_wrap(sensor->ischain, group);
 			if (ret) {
 				merr("is_ischain_start_wrap is fail(%d)", sensor->ischain, ret);
@@ -328,7 +328,7 @@ int is_devicemgr_stop(struct is_devicemgr *devicemgr,
 				tasklet_kill(&devicemgr->tasklet[group->instance]);
 		}
 
-		if (!test_bit(IS_SENSOR_ONLY, &sensor->state) && sensor->ischain) {
+		if (!test_bit(IS_SENSOR_STAND_ALONE, &sensor->state) && sensor->ischain) {
 			ret = is_ischain_stop_wrap(sensor->ischain, group);
 			if (ret) {
 				merr("is_ischain_stop_wrap is fail(%d)", sensor->ischain, ret);
@@ -379,7 +379,7 @@ int is_devicemgr_close(struct is_devicemgr *devicemgr,
 		 * Forcely set the ischain's state to "Not Opened"
 		 * Because if it's sensor driving mode, ischain was not opened from HAL.
 		 */
-		if (test_bit(IS_SENSOR_ONLY, &sensor->state) && sensor->ischain)
+		if (test_bit(IS_SENSOR_STAND_ALONE, &sensor->state) && sensor->ischain)
 			clear_bit(IS_ISCHAIN_OPEN, &sensor->ischain->state);
 		break;
 	case IS_DEVICE_ISCHAIN:
@@ -391,53 +391,6 @@ int is_devicemgr_close(struct is_devicemgr *devicemgr,
 	}
 
 	return ret;
-}
-
-int __nocfi is_devicemgr_shot_prepare(struct is_group *group,
-		struct is_frame *frame,
-		u32 fcount,
-		enum is_device_type type)
-{
-	struct is_device_ischain *idi = group->device;
-	struct pablo_rta_frame_info *prfi;
-	struct is_framemgr *framemgr;
-	struct is_frame *ldr_frame;
-
-	if (IS_ENABLED(IMAGE_RTA) && group->id == GROUP_ID_BYRP) {
-		framemgr = GET_HEAD_GROUP_FRAMEMGR(group, frame->cur_shot_idx);
-		if (!framemgr) {
-			mgerr("framemgr is NULL", idi, group);
-			return 0;
-		}
-
-		ldr_frame = find_frame(framemgr, FS_PROCESS, frame_fcount,
-						(void *)(ulong)frame->fcount);
-		if (!ldr_frame) {
-			ldr_frame = find_frame(framemgr, FS_STRIPE_PROCESS,
-						frame_fcount,
-						(void *)(ulong)frame->fcount);
-		}
-
-		if (!ldr_frame) {
-			mgerr("failed to get leader frame", idi, group);
-			return 0;
-		}
-
-		prfi = &ldr_frame->prfi;
-		if (test_bit(IS_ISCHAIN_REPROCESSING, &idi->state)) {
-			mgrdbgs(1, "set_frame_info\n", idi, group, ldr_frame);
-
-			((set_frame_info_func_t)SET_FRAME_INFO_FUNC_ADDR)(
-				idi->instance, ldr_frame->fcount, (void *)&ldr_frame->prfi);
-		}
-
-		mgrdbgs(1, "trigger_image_rta\n", idi, group, ldr_frame);
-
-		((trigger_image_rta_func_t)TRIGGER_IMAGE_RTA_FUNC_ADDR)(
-			idi->instance, ldr_frame->fcount, (void *)&ldr_frame->prfi);
-	}
-
-	return 0;
 }
 
 int __nocfi is_devicemgr_shot_callback(struct is_group *group,
@@ -458,16 +411,6 @@ int __nocfi is_devicemgr_shot_callback(struct is_group *group,
 
 	switch (type) {
 	case IS_DEVICE_SENSOR:
-		if (IS_ENABLED(IMAGE_RTA) &&
-				(group->id >= GROUP_ID_SS0 && group->id <= GROUP_ID_SS5)) {
-			struct is_device_ischain *idi = group->device;
-
-			mgrdbgs(1, "set_frame_info\n", idi, group, frame);
-
-			((set_frame_info_func_t)SET_FRAME_INFO_FUNC_ADDR)(
-				idi->instance, frame->fcount, (void *)&idi->prfi);
-		}
-
 		child_group = GET_HEAD_GROUP_IN_DEVICE(IS_DEVICE_ISCHAIN, group);
 
 		PROGRAM_COUNT(9);
@@ -672,14 +615,6 @@ int is_devicemgr_close(struct is_devicemgr *devicemgr,
 		void *device, enum is_device_type type)
 {
 	return 0;
-}
-
-int is_devicemgr_shot_prepare(struct is_group *group,
-               struct is_frame *frame,
-               u32 fcount,
-               enum is_device_type type)
-{
-       return 0;
 }
 
 int is_devicemgr_shot_callback(struct is_group *group,

@@ -23,13 +23,6 @@
 			fmt, __func__, __LINE__, ##args);		\
 	} while (0)
 
-#ifndef MIN
-#define MIN(a,b) (((a) < (b)) ? (a) : (b))
-#endif
-#ifndef MAX
-#define MAX(a,b) (((a) > (b)) ? (a) : (b))
-#endif
-
 enum  regdata_type {
 	/* read write */
 	RW			= 0,

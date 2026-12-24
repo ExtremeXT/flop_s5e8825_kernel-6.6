@@ -13,7 +13,7 @@
 
 
 #include <linux/delay.h>
-#include <soc/samsung/exynos/exynos-soc.h>
+#include <linux/soc/samsung/exynos-soc.h>
 #include "is-hw-api-orbmch.h"
 #include "is-hw-common-dma.h"
 #include "is-hw.h"
@@ -40,55 +40,16 @@
 #define ORBMCH_GET_V(reg_val, F) \
 	is_hw_get_field_value(reg_val, &orbmch_fields[F])
 
-#define ORBMCH_TIMEOUT_T_MAX	8
-static struct is_orbmch_timeout_t is_orbmch_timeout_t_arr[ORBMCH_TIMEOUT_T_MAX] = {
-	{
-		.freq = 666,
-		.process_time = 5,
-	}, {
-		.freq = 533,
-		.process_time = 6,
-	}, {
-		.freq = 444,
-		.process_time = 7,
-	}, {
-		.freq = 400,
-		.process_time = 8,
-	}, {
-		.freq = 333,
-		.process_time = 10,
-	}, {
-		.freq = 222,
-		.process_time = 15,
-	}, {
-		.freq = 166,
-		.process_time = 20,
-	}, {
-		.freq = 50,
-		.process_time = 60,
-	},
-};
-
-unsigned int orbmch_hw_g_process_time(int cur_lv)
-{
-	if (cur_lv < 0 || cur_lv >= ORBMCH_TIMEOUT_T_MAX) {
-		err_hw("[ORBMCH] Invalid cur_lv(%d), out of index range", cur_lv);
-		cur_lv = ORBMCH_TIMEOUT_T_MAX - 1;
-	}
-
-	return is_orbmch_timeout_t_arr[cur_lv].process_time;
-}
-
 unsigned int orbmch_hw_is_occurred(unsigned int status, enum orbmch_event_type type)
 {
 	u32 mask;
 
 	switch (type) {
 	case ORBMCH_INTR_FRAME_START:
-		mask = 1 << INTR_STATUS_ORBMCH_ASET_FRAME_START;
+		mask = 1 << INTR_ORBMCH_ASET_FRAME_START;
 		break;
 	case ORBMCH_INTR_FRAME_END:
-		mask = 1 << INTR_STATUS_ORBMCH_ASET_FRAME_END;
+		mask = 1 << INTR_ORBMCH_ASET_FRAME_END;
 		break;
 	case ORBMCH_INTR_ERR:
 		mask = ORBMCH_INT_ERR_MASK;
@@ -102,7 +63,7 @@ unsigned int orbmch_hw_is_occurred(unsigned int status, enum orbmch_event_type t
 
 int orbmch_hw_s_reset(void __iomem *base)
 {
-	u32 try_count = 0;
+	u32 reset_count = 0;
 	u32 temp = 0;
 	u32 val = 0;
 
@@ -119,27 +80,13 @@ int orbmch_hw_s_reset(void __iomem *base)
 		temp = ORBMCH_GET_R(base, ORBMCH_R_ORBMCH_DMA_FLUSH_DONE);
 		if (temp == 0x3)
 			break;
-
-		if (try_count > ORBMCH_TRY_COUNT)
-			return try_count;
-		try_count++;
+		if (reset_count > ORBMCH_TRY_COUNT)
+			return reset_count;
+		reset_count++;
 	}
 
 	ORBMCH_SET_R(base, ORBMCH_R_ORBMCH_RESET_CTRL, 1);
 	ORBMCH_SET_R(base, ORBMCH_R_ORBMCH_RESET_CTRL, 0);
-
-	try_count = 0;
-	while (1) {
-		temp = ORBMCH_GET_R(base, ORBMCH_R_ORBMCH_LV1_FRAME_SIZE_A);
-		if (temp == 0)
-			break;
-
-		if (try_count > ORBMCH_TRY_COUNT) {
-			err_hw("[ORBMCH] reset fail");
-			return try_count;
-		}
-		try_count++;
-	}
 
 	return 0;
 }
@@ -218,7 +165,6 @@ int orbmch_hw_s_rdma_init(struct is_common_dma *dma, struct orbmch_param_set *pa
 int orbmch_hw_s_wdma_init(struct is_common_dma *dma, struct orbmch_param_set *param_set, u32 enable, u32 set_id)
 {
 	u32 stride;
-	u32 mch_output_mode_a;
 
 	dbg_orbmch(4, "[API][%s] is called\n", __func__);
 
@@ -235,8 +181,7 @@ int orbmch_hw_s_wdma_init(struct is_common_dma *dma, struct orbmch_param_set *pa
 		break;
 	case ORBMCH_WDMA_MCH_RESULT:
 		/* Set mch wdma stride */
-		mch_output_mode_a = ORBMCH_GET_R(dma->base, ORBMCH_R_ORBMCH_MCH_OUTPUT_MODE_A);
-		if (mch_output_mode_a == 0)
+		if (ORBMCH_GET_R(dma->base, ORBMCH_R_ORBMCH_MCH_OUTPUT_MODE_A) == 0)
 			stride = ORB_DB_MAX_SIZE * MCH_MAX_MATCH_NUM * MCH_MAX_OUTPUT_SIZE / 2;
 		else
 			stride = ORB_DB_MAX_SIZE * MCH_MAX_MATCH_NUM * MCH_MAX_OUTPUT_SIZE;
@@ -316,7 +261,7 @@ void orbmch_hw_s_wdma_corex_id(struct is_common_dma *dma, u32 set_id)
 {
 }
 
-int orbmch_hw_s_rdma_addr(struct is_common_dma *dma, dma_addr_t addr, u32 set_id)
+int orbmch_hw_s_rdma_addr(struct is_common_dma *dma, u32 *addr, u32 set_id)
 {
 	int ret;
 
@@ -326,18 +271,25 @@ int orbmch_hw_s_rdma_addr(struct is_common_dma *dma, dma_addr_t addr, u32 set_id
 
 	switch (dma->id) {
 	case ORBMCH_RDMA_ORB_L1:
-		ORBMCH_SET_R(dma->base, ORBMCH_R_ORBMCH_ORB_RDMA0_BASE_ADDR0_A, addr);
-		ORBMCH_SET_R(dma->base, ORBMCH_R_ORBMCH_ORB_RDMA1_BASE_ADDR0_A, addr);
+		dbg_orbmch(4, "[API][%s] dma->id: %d, L1 address[0]: 0x%#x, L2 address[1]: 0x%#x\n", __func__,
+			dma->id, addr[0], addr[1]);
+		ORBMCH_SET_R(dma->base, ORBMCH_R_ORBMCH_ORB_RDMA0_BASE_ADDR0_A, addr[0]);
+		ORBMCH_SET_R(dma->base, ORBMCH_R_ORBMCH_ORB_RDMA1_BASE_ADDR0_A, addr[0]);
 		break;
 	case ORBMCH_RDMA_ORB_L2:
-		ORBMCH_SET_R(dma->base, ORBMCH_R_ORBMCH_ORB_RDMA0_BASE_ADDR1_A, addr);
-		ORBMCH_SET_R(dma->base, ORBMCH_R_ORBMCH_ORB_RDMA1_BASE_ADDR1_A, addr);
+		ORBMCH_SET_R(dma->base, ORBMCH_R_ORBMCH_ORB_RDMA0_BASE_ADDR1_A, addr[1]);
+		ORBMCH_SET_R(dma->base, ORBMCH_R_ORBMCH_ORB_RDMA1_BASE_ADDR1_A, addr[1]);
 		break;
 	case ORBMCH_RDMA_MCH_PREV_DESC:
-		ORBMCH_SET_R(dma->base, ORBMCH_R_ORBMCH_MCH_RDMA0_BASE_ADDR0_A, addr);
+		dbg_orbmch(4, "[API][%s] dma->id: %d, prev descriptor addr: %#x\n", __func__,
+			dma->id, addr[0]);
+		ORBMCH_SET_R(dma->base, ORBMCH_R_ORBMCH_MCH_RDMA0_BASE_ADDR0_A, (dma_addr_t)addr[0]);
 		break;
 	case ORBMCH_RDMA_MCH_CUR_DESC:
-		ORBMCH_SET_R(dma->base, ORBMCH_R_ORBMCH_MCH_RDMA0_BASE_ADDR1_A, addr);
+		dbg_orbmch(4, "[API][%s] dma->id: %d, cur descriptor addr: %#x\n", __func__,
+			dma->id, (addr[0] + ORB_KEY_BUF_SIZE));
+		ORBMCH_SET_R(dma->base, ORBMCH_R_ORBMCH_MCH_RDMA0_BASE_ADDR1_A,
+				((dma_addr_t)addr[0] + (dma_addr_t)ORB_KEY_BUF_SIZE));
 		break;
 	default:
 		err_hw("[ORBMCH] invalid dma_id[%d]", dma->id);
@@ -348,19 +300,22 @@ int orbmch_hw_s_rdma_addr(struct is_common_dma *dma, dma_addr_t addr, u32 set_id
 	return ret;
 }
 
-int orbmch_hw_s_wdma_addr(struct is_common_dma *dma, dma_addr_t addr, u32 set_id)
+int orbmch_hw_s_wdma_addr(struct is_common_dma *dma, u32 *addr, u32 set_id)
 {
 	int ret = SET_SUCCESS;
 
 	switch (dma->id) {
 	case ORBMCH_WDMA_ORB_KEY:
-		ORBMCH_SET_R(dma->base, ORBMCH_R_ORBMCH_ORB_WDMA0_BASE_ADDR0_A, addr);
+		dbg_orbmch(4, "[API][%s] dma->id: %d, key addr: %#x desc addr: %#x, mch out addr: %#x\n",
+			__func__, dma->id, addr[0], addr[0] + ORB_KEY_BUF_SIZE, addr[1]);
+		ORBMCH_SET_R(dma->base, ORBMCH_R_ORBMCH_ORB_WDMA0_BASE_ADDR0_A, (dma_addr_t)addr[0]);
 		break;
 	case ORBMCH_WDMA_ORB_DESC:
-		ORBMCH_SET_R(dma->base, ORBMCH_R_ORBMCH_ORB_WDMA0_BASE_ADDR1_A, addr);
+		ORBMCH_SET_R(dma->base, ORBMCH_R_ORBMCH_ORB_WDMA0_BASE_ADDR1_A,
+				((dma_addr_t)addr[0] + (dma_addr_t)ORB_KEY_BUF_SIZE));
 		break;
 	case ORBMCH_WDMA_MCH_RESULT:
-		ORBMCH_SET_R(dma->base, ORBMCH_R_ORBMCH_MCH_WDMA0_BASE_ADDR0_A, addr);
+		ORBMCH_SET_R(dma->base, ORBMCH_R_ORBMCH_MCH_WDMA0_BASE_ADDR0_A, (dma_addr_t)(addr[1]));
 		break;
 	default:
 		err_hw("[ORBMCH] invalid dma_id[%d]", dma->id);
@@ -378,7 +333,7 @@ int orbmch_hw_s_corex_update_type(void __iomem *base, u32 set_id, u32 type)
 	case COREX_SET_A:
 	case COREX_SET_B:
 	case COREX_DIRECT:
-		dbg_hw(1, "[ORBMCH] Not use corex\n");
+		dbg_hw(1, "[ORBMCH] Not use corex\n", __func__);
 		break;
 	default:
 		err_hw("[ORBMCH] invalid corex set_id");
@@ -452,8 +407,8 @@ unsigned int orbmch_hw_g_int_status(void __iomem *base, bool clear, u32 num_buff
 
 	dbg_orbmch(4, "[API][%s] src_all: 0x%x\n", __func__, src_all);
 
-	if (src_all & 1 << INTR_STATUS_ORBMCH_SETTING_ERROR)
-		ORBMCH_SET_R(base, ORBMCH_R_ORBMCH_INTERRUPT_STATUS, 1 << INTR_STATUS_ORBMCH_SETTING_ERROR);
+	if (src_all & 1 << INTR_ORBMCH_SETTING_ERROR)
+		ORBMCH_SET_R(base, ORBMCH_R_ORBMCH_INTERRUPT_STATUS, 1 << INTR_ORBMCH_SETTING_ERROR);
 	if (clear)
 		ORBMCH_SET_R(base, ORBMCH_R_ORBMCH_INTERRUPT_STATUS, src_all);
 
@@ -550,16 +505,16 @@ void orbmch_hw_s_frame_done(void __iomem *base, u32 instance, u32 fcount,
 	u32 orb_cnt[ORB_REGION_NUM];
 	u32 mch_cnt[ORB_REGION_NUM];
 
-	/* Copy current descriptor data to hal output buffer */
-	if (param_set->output_kva_motion_pure[0] && param_set->prev_output_kva[1])
-		memcpy((void *)(param_set->output_kva_motion_pure[0] + ORB_KEY_BUF_SIZE),
-			(void *)param_set->prev_output_kva[1],
+	/* Keep current descriptor data for previous descriptor buffer on a next frame */
+	if (param_set->output_kva_motion_pure[0] && param_set->prev_output_kva[0])
+		memcpy((void *)param_set->prev_output_kva[0],
+			(void *)(param_set->output_kva_motion_pure[0] + ORB_KEY_BUF_SIZE),
 			ORB_DESC_BUF_SIZE);
 	else
-		err_hw("[%d][F:%d][ORBMCH] Descriptor buffer or Pure motion buffer[0] is NULL (prev desc:%llu, motion buffer[0]:%llu)",
+		err_hw("[%d][F:%d][ORBMCH] Descriptor buffer or Pure motion buffer[0] is NULL (prev desc:%#p, motion buffer[0]:%#p)",
 			instance,
 			fcount,
-			param_set->prev_output_kva[1],
+			param_set->prev_output_kva[0],
 			param_set->output_kva_motion_pure[0]);
 	/* Write orb count and mch count on buffer for EIS */
 	for (i = 0; i < ORB_REGION_NUM; ++i) {

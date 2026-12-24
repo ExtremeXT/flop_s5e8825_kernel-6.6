@@ -18,7 +18,7 @@ static struct class *camera_class;
 int is_create_sysfs(void)
 {
 	if (!camera_class) {
-		camera_class = class_create("camera");
+		camera_class = class_create(THIS_MODULE, "camera");
 		if (IS_ERR(camera_class)) {
 			pr_err("Failed to create camera_class\n");
 			return PTR_ERR(camera_class);

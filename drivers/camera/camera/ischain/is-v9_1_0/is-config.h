@@ -145,7 +145,6 @@
 #define USE_DDK_SHUT_DOWN_FUNC
 #define ENABLE_IRQ_MULTI_TARGET
 #define ENABLE_3AA_LIC_OFFSET	1
-#define PDP_RDMA_MO_LIMIT	0
 #define PDP_RDMA_LINE_GAP	(0x64)
 #define PDP_POST_FRAME_GAP	(51200)
 #define IS_MAX_HW_3AA_SRAM		(16383)
@@ -225,8 +224,8 @@
 
 #define HW_TIMEOUT_PANIC_ENABLE
 #ifdef HW_TIMEOUT_PANIC_ENABLE
-#define CHECK_TIMEOUT_PANIC_GROUP(gid)	((gid == GROUP_ID_ISP0) || \
-				(gid == GROUP_ID_LME0))
+#define CHECK_TIMEOUT_PANIC_HW(id)	((id == DEV_HW_ISP0) || \
+				(id == DEV_HW_LME0))
 #endif
 #if defined(CONFIG_ARM_EXYNOS_DEVFREQ)
 #define CONFIG_IS_BUS_DEVFREQ
@@ -353,8 +352,6 @@
 #define USE_VOTF_AXI_APB
 #define USE_YPP_VOTF
 
-/* #define SDC_HEADER_GEN */
-
 /* BTS */
 /* #define DISABLE_BTS_CALC	*/ /* This is only for v8.1. next AP don't have to use this */
 
@@ -391,6 +388,7 @@
 #define HW_RUNNING_FPS		1
 
 #define CLOGGING		1
+
 /*
  * ======================================================
  * CONFIG - Interface version configs

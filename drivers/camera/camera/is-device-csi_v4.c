@@ -17,12 +17,13 @@
 #include <linux/platform_device.h>
 #include <linux/slab.h>
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 #include <linux/io.h>
 #include <linux/phy/phy.h>
 #include <linux/fs.h>
 #include <linux/of_address.h>
 #include <linux/of_irq.h>
+#include <soc/samsung/exynos-sci_dbg.h>
 #include <linux/firmware.h>
 
 #include "is-debug.h"
@@ -35,6 +36,7 @@
 #include "is-irq.h"
 #include "is-device-camif-dma.h"
 #include "is-hw-phy.h"
+#include "pablo-kernel-variant.h"
 
 #define IS_CSI_VC_FRO_OUT(csi, vc)	(csi->sensor_cfg->output[vc].type == VC_FRO)
 
@@ -139,10 +141,7 @@ err_already_attach:
 
 static void csi_dma_detach(struct is_device_csi *csi)
 {
-	struct is_camif_wdma *wdma;
-
-	mutex_lock(&csi->dma_rta_lock);
-	wdma = csi->wdma;
+	struct is_camif_wdma *wdma = csi->wdma;
 
 	csi->wdma = NULL;
 	is_camif_wdma_put(wdma);
@@ -151,8 +150,6 @@ static void csi_dma_detach(struct is_device_csi *csi)
 		is_camif_wdma_put(csi->stat_wdma);
 		csi->stat_wdma = NULL;
 	}
-
-	mutex_unlock(&csi->dma_rta_lock);
 }
 
 static void csis_flush_vc_buf_done(struct is_device_csi *csi, u32 vc,
@@ -267,6 +264,8 @@ static void csis_check_vc_dma_buf(struct is_device_csi *csi)
 	struct is_camif_wdma *wdma;
 	unsigned long flags;
 
+	wdma = csi->wdma;
+
 	/* default disable dma setting for several virtual ch 0 ~ 3 */
 	for (vc = CSI_VIRTUAL_CH_0; vc < CSI_VIRTUAL_CH_MAX; vc++) {
 		dma_subdev = csi->dma_subdev[vc];
@@ -298,6 +297,7 @@ static void csis_check_vc_dma_buf(struct is_device_csi *csi)
 					if (!csi_hw_g_output_cur_dma_enable(wdma->regs_vc[vc], vc))
 						frame->result = IS_SHOT_TIMEOUT;
 				}
+
 				if (frame->result) {
 					mserr("[F%d] NDONE(%d, E%X)\n", dma_subdev, dma_subdev,
 							frame->fcount, frame->index, frame->result);
@@ -503,7 +503,7 @@ static inline void csi_trigger_gtask(struct is_device_sensor *sensor, struct is_
 	g_sensor_id = g_sensor->id;
 
 	ischain = sensor->ischain;
-	if (ischain && !test_bit(IS_SENSOR_ONLY, &sensor->state)) {
+	if (ischain && !test_bit(IS_SENSOR_STAND_ALONE, &sensor->state)) {
 		g_isp = &ischain->group_isp;
 		g_isp_id = g_isp->id;
 	}
@@ -561,7 +561,7 @@ static inline void csi_trigger_gtask(struct is_device_sensor *sensor, struct is_
 inline void csi_frame_start_inline(struct is_device_csi *csi)
 {
 	u32 inc = 1;
-	u32 fcount, hw_fcount;
+	u32 fcount, chain_fcount;
 	struct v4l2_subdev *sd;
 	struct is_device_sensor *sensor;
 	u32 hashkey, hashkey_1, hashkey_2;
@@ -574,33 +574,28 @@ inline void csi_frame_start_inline(struct is_device_csi *csi)
 	csi->sw_checker = EXPECT_FRAME_END;
 
 	if (!csi->f_id_dec) {
-		hw_fcount = csi_hw_g_fcount(csi->base_reg, CSI_VIRTUAL_CH_0);
-		inc = hw_fcount - csi->hw_fcount;
-		csi->hw_fcount = hw_fcount;
+		chain_fcount = atomic_read(&csi->chain_fcount);
+		fcount = atomic_read(&csi->fcount);
+		if (chain_fcount > fcount)
+			inc = chain_fcount - fcount;
 
-		if (unlikely(inc != 1)) {
-			if (inc > 1) {
-				mcwarn(" interrupt lost(%d)", csi, inc);
-			} else if (inc == 0) {
-				mcwarn(" hw_fcount(%d) is not incresed",
-					csi, hw_fcount);
-				inc = 1;
-			}
-		}
+		if (unlikely(inc != 1))
+			mcwarn("fcount is increased (%d->%d)", csi, fcount, chain_fcount);
 
 		/* SW FRO: start interrupt have to be called only once per batch number  */
+		csi->hw_fcount = csi_hw_g_fcount(csi->base_reg, CSI_VIRTUAL_CH_0);
 		if (csi->otf_batch_num > 1) {
-			if ((hw_fcount % csi->otf_batch_num) != 1)
+			if ((csi->hw_fcount % csi->otf_batch_num) != 1)
 				return;
 		}
 	}
 
 	fcount = atomic_add_return(inc, &csi->fcount);
-	sd = *csi->subdev;
 
 	dbg_isr(1, "[F%d] S\n", csi, fcount);
 	atomic_set(&csi->vvalid, 1);
 
+	sd = *csi->subdev;
 	sensor = v4l2_get_subdev_hostdata(sd);
 	if (!sensor) {
 		err("sensor is NULL");
@@ -656,94 +651,6 @@ inline void csi_frame_start_inline(struct is_device_csi *csi)
 		csi_hw_g_dma_common_frame_id(wdma_mod->regs, csi->dma_batch_num, hw_frame_id);
 		sensor->frame_id[hashkey] = ((u64)hw_frame_id[1] << 32) | (u64)hw_frame_id[0];
 	}
-}
-
-void csi_set_using_vc_buffer(void *ctrl)
-{
-	struct is_sensor_subdev_ioctl_PD_arg args;
-	struct is_subdev *subdev;
-	struct is_device_csi *csi;
-	int idx;
-	bool use;
-	u32 buffer_total_num;
-	u32 vc, i;
-	struct is_framemgr *framemgr;
-	struct is_frame *frame;
-	dma_addr_t addr;
-	unsigned long flags;
-
-	args = *(struct is_sensor_subdev_ioctl_PD_arg *) ctrl;
-	subdev = args.vc_dma;
-	csi = args.csi;
-	idx = args.frame_idx;
-	use = args.start_end;
-
-	if (!subdev) {
-		err("subdev is null");
-		return;
-	}
-
-	if (!csi) {
-		err("csi is null");
-		return;
-	}
-
-	/* find vc channel num using for TAILPDAF */
-	for (i = CSI_VIRTUAL_CH_1; i < CSI_VIRTUAL_CH_MAX; i++) {
-		if (!csi->sensor_cfg) {
-			err("csi->sensor_cfg is null");
-			return;
-		}
-		if (csi->sensor_cfg->output[i].type == VC_TAILPDAF) {
-			vc = i;
-			break;
-		}
-	}
-
-	if (i == CSI_VIRTUAL_CH_MAX) {
-		err("cannot find vc buffer pdaf type");
-		return;
-	}
-
-	buffer_total_num = csi->sensor_cfg->output[vc].buffer_num;
-
-	/* get addr by index */
-	framemgr = GET_SUBDEV_I_FRAMEMGR(subdev);
-	if (!framemgr) {
-		mserr("failed to get framemgr", subdev, subdev);
-		return;
-	}
-
-	if (idx >= framemgr->num_frames) {
-		mserr("index(%d of %d) is out-of-range", subdev, subdev, idx, framemgr->num_frames);
-		return;
-	}
-
-	framemgr_e_barrier_irqs(framemgr, FMGR_IDX_31, flags);
-	if (!framemgr->frames) {
-		framemgr_x_barrier_irqr(framemgr, FMGR_IDX_31, flags);
-		mserr("framemgr was already closed", subdev, subdev);
-		return;
-	}
-	frame = &framemgr->frames[idx];
-	addr = frame->dvaddr_buffer[0];
-	framemgr_x_barrier_irqr(framemgr, FMGR_IDX_31, flags);
-
-	mutex_lock(&csi->dma_rta_lock);
-	if (!csi->wdma) {
-		err("csi->wdma was already detached");
-		goto p_err;
-	}
-
-	if (csi->wdma->regs_vc[vc])
-		csi_hw_s_multibuf_dma_fcntseq(csi->wdma->regs_vc[vc], buffer_total_num, addr, use);
-	else {
-		err("csi->wdma->regs_vc[%d] is null", vc);
-		goto p_err;
-	}
-
-p_err:
-	mutex_unlock(&csi->dma_rta_lock);
 }
 
 static inline void csi_frame_line_inline(struct is_device_csi *csi)
@@ -805,14 +712,6 @@ static inline unsigned long csi_s_buf_addr_offset(struct is_device_csi *csi, u32
 					offset = byte_per_line * heigth;
 			}
 		}
-
-#if defined(SDC_HEADER_GEN)
-		if (sensor_cfg->output[vc].extformat == HW_FORMAT_RAW10_SDC) {
-			width = sensor_cfg->output[vc].width;
-			byte_per_line = ALIGN(width * 10 / BITS_PER_BYTE, 16);
-			offset = byte_per_line * 2;
-		}
-#endif
 	}
 
 	return offset;
@@ -995,10 +894,14 @@ static inline void csi_s_config_dma(struct is_device_csi *csi, struct is_vci_con
 				continue;
 
 			/* set from internal subdev setting */
-			if (csi->sensor_cfg->output[vc].type == VC_TAILPDAF)
-				fmt.pixelformat = V4L2_PIX_FMT_SBGGR16;
-			else
+			if (csi->sensor_cfg->output[vc].type == VC_TAILPDAF) {
+				if (CHECK_PACKED_EN(vci_config[vc].extformat))
+					fmt.pixelformat = V4L2_PIX_FMT_SBGGR10P;
+				else
+					fmt.pixelformat = V4L2_PIX_FMT_SBGGR16;
+			} else {
 				fmt.pixelformat = V4L2_PIX_FMT_PRIV_MAGIC;
+			}
 #if defined(CSIWDMA_VC1_FORMAT_WA)
 			if (vc == CSI_VIRTUAL_CH_1 && vc0_pfmt)
 				fmt.pixelformat = vc0_pfmt;
@@ -1299,9 +1202,6 @@ static void csi_err_check(struct is_device_csi *csi, ulong *err_id, enum csis_hw
 
 static void csi_err_print(struct is_device_csi *csi)
 {
-#if defined(OVERFLOW_PANIC_ENABLE_CSIS)
-	struct is_device_sensor *sensor;
-#endif
 	const char *err_str = NULL;
 	int vc, err;
 #ifdef USE_CAMERA_HW_BIG_DATA
@@ -1309,7 +1209,9 @@ static void csi_err_print(struct is_device_csi *csi)
 #endif
 #if IS_ENABLED(CONFIG_SEC_ABC)
 	bool abc_err_report = false;
-	struct is_core *core = is_get_is_core();
+#endif
+#if defined(OVERFLOW_DTP_ENABLE_CSIS)
+	struct is_device_sensor *device;
 #endif
 
 	for (vc = CSI_VIRTUAL_CH_0; vc < CSI_VIRTUAL_CH_MAX; vc++) {
@@ -1336,7 +1238,11 @@ static void csi_err_print(struct is_device_csi *csi)
 				is_debug_event_count(IS_EVENT_OVERFLOW_CSI);
 				err_str = GET_STR(CSIS_ERR_OVERFLOW_VC);
 #ifdef OVERFLOW_PANIC_ENABLE_CSIS
-				is_debug_s2d(true, "CSIS error!! %s", err_str);
+				is_debug_s2d(false, "CSIS error!! %s", err_str);
+#elif defined(OVERFLOW_DTP_ENABLE_CSIS)
+				device = container_of(csi->subdev, struct is_device_sensor, subdev_csi);
+				set_bit(IS_SENSOR_FRONT_DTP_STOP, &device->state);
+				err("DTP forcely set by %s", err_str);
 #endif
 				break;
 			case CSIS_ERR_LOST_FE_VC:
@@ -1361,8 +1267,7 @@ static void csi_err_print(struct is_device_csi *csi)
 #if IS_ENABLED(CONFIG_EXYNOS_SCI_DBG_AUTO)
 				smc_ppc_enable(0);
 #endif
-				sensor = v4l2_get_subdev_hostdata(*csi->subdev);
-				if (!(csi->crc_flag || test_bit(IS_SENSOR_ESD_RECOVERY, &sensor->state) ||
+				if (!(csi->crc_flag ||
 				    is_get_debug_param(IS_DEBUG_PARAM_PHY_TUNE)))
 					is_debug_s2d(true, "[DMA%d][VC%d] CSIS error!! %s",
 						csi->wdma_ch, vc, err_str);
@@ -1385,16 +1290,9 @@ static void csi_err_print(struct is_device_csi *csi)
 				break;
 			case CSIS_ERR_DMA_ABORT_DONE:
 				err_str = GET_STR(CSIS_ERR_DMA_ABORT_DONE);
-
-				if (csi->stat_wdma)
-					is_debug_s2d(true, "[DMA%d][VC%d] CSIS STAT_WDMA error!! %s",
-							csi->stat_wdma_ch, vc, err_str);
 				break;
 			case CSIS_ERR_VRESOL_MISMATCH:
 				err_str = GET_STR(CSIS_ERR_VRESOL_MISMATCH);
-#ifdef ENABLE_DEBUG_S2D
-				is_debug_s2d(true, "CSIS_ERR_VRESOL_MISMATCH");
-#endif
 				break;
 			case CSIS_ERR_HRESOL_MISMATCH:
 				err_str = GET_STR(CSIS_ERR_HRESOL_MISMATCH);
@@ -1445,11 +1343,9 @@ static void csi_err_print(struct is_device_csi *csi)
 #if IS_ENABLED(CONFIG_SEC_ABC)
 	if (abc_err_report)
 #if IS_ENABLED(CONFIG_SEC_FACTORY)
-		CALL_VENDOR_INTERFACE_OPS(core->vender, sec_abc_send_event,
-			"MODULE=camera@INFO=mipi_overflow");
+		sec_abc_send_event("MODULE=camera@INFO=mipi_overflow");
 #else
-		CALL_VENDOR_INTERFACE_OPS(core->vender, sec_abc_send_event,
-			"MODULE=camera@WARN=mipi_overflow");
+		sec_abc_send_event("MODULE=camera@WARN=mipi_overflow");
 #endif
 #endif
 }
@@ -1579,7 +1475,7 @@ static void csi_err_handle(struct is_device_csi *csi)
 	if (is_get_debug_param(IS_DEBUG_PARAM_PHY_TUNE))
 		return;
 
-	/* 5. Call sensor SNR if Err count is more than a certain amount */
+	/* 5. Call sensor DTP if Err count is more than a certain amount */
 	if (csi->error_count >= CSI_ERR_COUNT) {
 		device = container_of(csi->subdev, struct is_device_sensor, subdev_csi);
 		core = device->private_data;
@@ -1589,13 +1485,13 @@ static void csi_err_handle(struct is_device_csi *csi)
 		err("Checking ESD : csi->error_count = %d, vblank_count = %d, tasklet_csis_end_count = %d",
 			csi->error_count, atomic_read(&csi->vblank_count), csi->tasklet_csis_end_count);
 		if (csi->error_count >= csi->tasklet_csis_end_count) {
-			set_bit(IS_SENSOR_FRONT_SNR_STOP, &device->state);
+			set_bit(IS_SENSOR_FRONT_DTP_STOP, &device->state);
 		} else {
 			set_bit(IS_SENSOR_ESD_RECOVERY, &device->state);
 		}
 #else
-		/* Call sensor SNR */
-		set_bit(IS_SENSOR_FRONT_SNR_STOP, &device->state);
+		/* Call sensor DTP */
+		set_bit(IS_SENSOR_FRONT_DTP_STOP, &device->state);
 #endif
 
 		/* Disable CSIS */
@@ -1664,9 +1560,9 @@ static void wq_ebuf_reset(struct work_struct *data)
 
 	mutex_lock(&ebuf->lock);
 	csi_hw_s_ebuf_enable(ebuf->regs, false, otf_ch, EBUF_AUTO_MODE,
-			ebuf->num_of_ebuf);
+			ebuf->num_of_ebuf, ebuf->fake_done_offset);
 	csi_hw_s_ebuf_enable(ebuf->regs, true, otf_ch, EBUF_AUTO_MODE,
-			ebuf->num_of_ebuf);
+			ebuf->num_of_ebuf, ebuf->fake_done_offset);
 	mutex_unlock(&ebuf->lock);
 
 	/* sensor stream on */
@@ -2162,6 +2058,7 @@ static irqreturn_t is_isr_csi_ebuf(int irq, void *data)
 	int ebuf_ch;
 	ulong sensor_abort, fake_frame_done;
 	unsigned int num_of_ebuf = ebuf->num_of_ebuf;
+	unsigned int offset_fake_frame_done = ebuf->fake_done_offset;
 	u32 mask;
 	struct work_struct *work_wq;
 
@@ -2169,27 +2066,27 @@ static irqreturn_t is_isr_csi_ebuf(int irq, void *data)
 	group = &sensor->group_sensor;
 	ebuf_ch = csi_g_otf_ch(group);
 
-	csi_hw_g_ebuf_irq_src(ebuf->regs, &irq_src, ebuf_ch, num_of_ebuf);
+	csi_hw_g_ebuf_irq_src(ebuf->regs, &irq_src, ebuf_ch, offset_fake_frame_done);
 	if (!irq_src.ebuf_status)
 		return IRQ_NONE;
 
-	mask = GENMASK(num_of_ebuf - 1, 0);
+	mask = GENMASK(offset_fake_frame_done - 1, 0);
 	sensor_abort = irq_src.ebuf_status & mask;
-	fake_frame_done = (irq_src.ebuf_status >> num_of_ebuf) & mask;
+	fake_frame_done = (irq_src.ebuf_status >> offset_fake_frame_done) & mask;
 
 	/* sensor abort */
-	ebuf_ch = find_first_bit(&sensor_abort, num_of_ebuf);
+	ebuf_ch = find_first_bit(&sensor_abort, offset_fake_frame_done);
 	while (ebuf_ch < num_of_ebuf) {
 		/* EBUF_MANUAL_MODE only */
-		mcinfo("sensor_abort(EBUF #%d)\n", csi, ebuf_ch);
+		mcinfo("sensor_abort(EBUF #%d, hw=%d, bit=%d)\n", csi, ebuf_ch, num_of_ebuf, offset_fake_frame_done);
 
 		csi_hw_s_ebuf_fake_sign(ebuf->regs, ebuf_ch);
 
-		ebuf_ch = find_next_bit(&sensor_abort, num_of_ebuf, ebuf_ch + 1);
+		ebuf_ch = find_next_bit(&sensor_abort, offset_fake_frame_done, ebuf_ch + 1);
 	}
 
 	/* fake frame done */
-	ebuf_ch = find_first_bit(&fake_frame_done, num_of_ebuf);
+	ebuf_ch = find_first_bit(&fake_frame_done, offset_fake_frame_done);
 	while (ebuf_ch < num_of_ebuf) {
 		mcinfo("fake_frame_done(EBUF #%d)\n", csi, ebuf_ch);
 
@@ -2198,7 +2095,7 @@ static irqreturn_t is_isr_csi_ebuf(int irq, void *data)
 		if (!work_pending(work_wq))
 			csi_wq_func_schedule(csi, work_wq);
 
-		ebuf_ch = find_next_bit(&fake_frame_done, num_of_ebuf, ebuf_ch + 1);
+		ebuf_ch = find_next_bit(&fake_frame_done, offset_fake_frame_done, ebuf_ch + 1);
 	}
 
 	return IRQ_HANDLED;
@@ -2633,9 +2530,6 @@ static long csi_ioctl(struct v4l2_subdev *subdev, unsigned int cmd, void *arg)
 
 		*(int *)arg = csi->wdma->index;
 		break;
-	case SENSOR_IOCTL_CSI_S_PDBUF_MASKING:
-		csi_set_using_vc_buffer(arg);
-		break;
 	default:
 		break;
 	}
@@ -2756,12 +2650,12 @@ static int is_csi_get_phy_setfile_from_fw(struct is_device_csi *csi,
 	}
 
 	if (phy_sf_tbl->sz_comm) {
-		kfree(phy_sf_tbl->sf_comm);
+		pablo_free(phy_sf_tbl->sf_comm);
 		phy_sf_tbl->sz_comm = 0;
 	}
 
 	if (phy_sf_tbl->sz_lane) {
-		kfree(phy_sf_tbl->sf_lane);
+		pablo_free(phy_sf_tbl->sf_lane);
 		phy_sf_tbl->sz_lane = 0;
 	}
 
@@ -2793,11 +2687,11 @@ static int is_csi_get_phy_setfile_from_fw(struct is_device_csi *csi,
 		}
 
 		for (j = 0; j < PPS_MAX; j++) {
-			sf[j] = kcalloc(size[j], sizeof(struct phy_setfile),
+			sf[j] = pablo_calloc(size[j], sizeof(struct phy_setfile),
 					GFP_KERNEL);
 			if (!sf[j]) {
 				while (j--)
-					kfree(sf[j]);
+					pablo_free(sf[j]);
 
 				ret = -ENOMEM;
 				goto out;
@@ -2904,6 +2798,7 @@ static int csi_stream_on(struct v4l2_subdev *subdev,
 
 	base_reg = csi->base_reg;
 	csi->hw_fcount = csi_hw_s_fcount(base_reg, CSI_VIRTUAL_CH_0, 0);
+	atomic_set(&csi->chain_fcount, 0);
 	csi->error_count = 0;
 	csi->error_count_vc_overlap = 0;
 	csi->tasklet_csis_end_count = 0;
@@ -2936,7 +2831,7 @@ static int csi_stream_on(struct v4l2_subdev *subdev,
 
 	dma_subdev = csi->dma_subdev[CSI_VIRTUAL_CH_0];
 	if ((dma_subdev && test_bit(IS_SUBDEV_VOTF_USE, &dma_subdev->state)) ||
-	    test_bit(IS_SENSOR_ONLY, &device->state))
+	    test_bit(IS_SENSOR_STAND_ALONE, &device->state))
 		csi->potf = true;
 	else
 		csi->potf = false;
@@ -3114,7 +3009,7 @@ static int csi_stream_on(struct v4l2_subdev *subdev,
 
 			mutex_lock(&ebuf->lock);
 			csi_hw_s_ebuf_enable(ebuf->regs, true, otf_ch, EBUF_AUTO_MODE,
-					ebuf->num_of_ebuf);
+					ebuf->num_of_ebuf, ebuf->fake_done_offset);
 			mutex_unlock(&ebuf->lock);
 
 			/* ebuf support 2 vc */
@@ -3215,7 +3110,7 @@ static int csi_stream_off(struct v4l2_subdev *subdev,
 		if (ebuf) {
 			mutex_lock(&ebuf->lock);
 			csi_hw_s_ebuf_enable(ebuf->regs, false, otf_ch, EBUF_AUTO_MODE,
-					ebuf->num_of_ebuf);
+					ebuf->num_of_ebuf, ebuf->fake_done_offset);
 			mutex_unlock(&ebuf->lock);
 
 			if (flush_work(&csi->wq_ebuf_reset))
@@ -3301,7 +3196,8 @@ static int csi_stream_off(struct v4l2_subdev *subdev,
 		}
 	}
 
-	pablo_camif_bns_reset(csi->bns);
+	if (csi->bns)
+		pablo_camif_bns_reset(csi->bns);
 
 	atomic_set(&csi->vvalid, 0);
 	memset(csi->cur_dma_enable, 0, sizeof(csi->cur_dma_enable));
@@ -3366,8 +3262,39 @@ p_err:
 	return ret;
 }
 
+void csi_s_image_format(struct is_device_csi *csi, struct v4l2_subdev_format *fmt)
+{
+	csi->image.window.offs_h = 0;
+	csi->image.window.offs_v = 0;
+	csi->image.window.width = fmt->format.width;
+	csi->image.window.height = fmt->format.height;
+	csi->image.window.o_width = fmt->format.width;
+	csi->image.window.o_height = fmt->format.height;
+	csi->image.format.pixelformat = fmt->format.code;
+	csi->image.format.field = fmt->format.field;
+}
+
+void csi_s_sensor_cfg(struct is_device_csi *csi)
+{
+	if (is_get_debug_param(IS_DEBUG_PARAM_PHY_TUNE)) {
+		csi->f_id_dec = false;
+		csi->dma_batch_num = 1;
+	} else {
+		if (csi->sensor_cfg->ex_mode == EX_DUALFPS_960) {
+			csi->f_id_dec = true;
+			csi->dma_batch_num = 960 / 60;
+		} else if (csi->sensor_cfg->ex_mode == EX_DUALFPS_480) {
+			csi->f_id_dec = true;
+			csi->dma_batch_num = 480 / 60;
+		} else {
+			csi->f_id_dec = false;
+			csi->dma_batch_num = 1;
+		}
+	}
+}
+
 static int csi_s_format(struct v4l2_subdev *subdev,
-	struct v4l2_subdev_state *state,
+	struct v4l2_subdev_pad_config *cfg,
 	struct v4l2_subdev_format *fmt)
 {
 	int ret = 0;
@@ -3385,14 +3312,7 @@ static int csi_s_format(struct v4l2_subdev *subdev,
 		return -ENODEV;
 	}
 
-	csi->image.window.offs_h = 0;
-	csi->image.window.offs_v = 0;
-	csi->image.window.width = fmt->format.width;
-	csi->image.window.height = fmt->format.height;
-	csi->image.window.o_width = fmt->format.width;
-	csi->image.window.o_height = fmt->format.height;
-	csi->image.format.pixelformat = fmt->format.code;
-	csi->image.format.field = fmt->format.field;
+	csi_s_image_format(csi, fmt);
 
 	device = v4l2_get_subdev_hostdata(subdev);
 	if (!device) {
@@ -3408,21 +3328,7 @@ static int csi_s_format(struct v4l2_subdev *subdev,
 		goto p_err;
 	}
 
-	if (is_get_debug_param(IS_DEBUG_PARAM_PHY_TUNE)) {
-		csi->f_id_dec = false;
-		csi->dma_batch_num = 1;
-	} else {
-		if (sensor_cfg->ex_mode == EX_DUALFPS_960) {
-			csi->f_id_dec = true;
-			csi->dma_batch_num = 960 / 60;
-		} else if (sensor_cfg->ex_mode == EX_DUALFPS_480) {
-			csi->f_id_dec = true;
-			csi->dma_batch_num = 480 / 60;
-		} else {
-			csi->f_id_dec = false;
-			csi->dma_batch_num = 1;
-		}
-	}
+	csi_s_sensor_cfg(csi);
 
 	csi_rst_bufring_cnt(csi);
 
@@ -3447,8 +3353,12 @@ static int csi_s_format(struct v4l2_subdev *subdev,
 		if (!dma_subdev)
 			continue;
 
-		if (test_bit(IS_SUBDEV_INTERNAL_USE, &dma_subdev->state))
-			is_subdev_internal_close((void *)device, IS_DEVICE_SENSOR, dma_subdev);
+
+		if (test_bit(IS_SUBDEV_INTERNAL_USE, &dma_subdev->state)){
+			ret = is_subdev_internal_close((void *)device, IS_DEVICE_SENSOR, dma_subdev);
+			if (ret)
+				mcerr("[VC%d] is_subdev_internal_close is fail(%d)", csi, vc, ret);
+		}
 
 		vci_cfg = &sensor_cfg->output[vc];
 		if (vci_cfg->type == VC_NOTHING)
@@ -3461,34 +3371,27 @@ static int csi_s_format(struct v4l2_subdev *subdev,
 			w += sensor_cfg->dummy_pixel[vc];
 
 		/* VC type dependent value setting */
+
+		bits_per_pixel = 8;
+		buffer_num = SUBDEV_INTERNAL_BUF_MAX;
+
 		switch (vci_cfg->type) {
 		case VC_TAILPDAF:
-			bits_per_pixel = 16;
-			if (sensor_cfg->framerate <= 30)
-			    buffer_num = 3;
-			else
-			    buffer_num = SUBDEV_INTERNAL_BUF_MAX;
-
+			bits_per_pixel = CHECK_PACKED_EN(vci_cfg->extformat) ? 10 : 16;
+			if (device->image.framerate <= 30)
+				buffer_num = 3;
 			type_name = "VC_TAILPDAF";
 			break;
 		case VC_MIPISTAT:
-			bits_per_pixel = 8;
-			buffer_num = SUBDEV_INTERNAL_BUF_MAX;
 			type_name = "VC_MIPISTAT";
 			break;
 		case VC_EMBEDDED:
-			bits_per_pixel = 8;
-			buffer_num = SUBDEV_INTERNAL_BUF_MAX;
 			type_name = "VC_EMBEDDED";
 			break;
 		case VC_EMBEDDED2:
-			bits_per_pixel = 8;
-			buffer_num = SUBDEV_INTERNAL_BUF_MAX;
 			type_name = "VC_EMBEDDED2";
 			break;
 		case VC_PRIVATE:
-			bits_per_pixel = 8;
-			buffer_num = SUBDEV_INTERNAL_BUF_MAX;
 			type_name = "VC_PRIVATE";
 			break;
 		case VC_FRO:
@@ -3508,8 +3411,6 @@ static int csi_s_format(struct v4l2_subdev *subdev,
 			merr("[CSI%d][VC%d] is_subdev_internal_open is fail(%d)", csi, csi->ch, vc, ret);
 			return -EINVAL;
 		}
-
-		vci_cfg->buffer_num = buffer_num;
 
 		is_subdev_internal_get_sbwc_type(dma_subdev, &sbwc_type, &lossy_byte32num);
 
@@ -3658,7 +3559,7 @@ static int is_csi_get_phy_setfile_from_dt(struct phy_setfile_table *phy_sf_tbl,
 		}
 
 		sz[i_child] = i_prop - 1;
-		sf[i_child] = kcalloc(i_prop, size, GFP_KERNEL);
+		sf[i_child] = pablo_calloc(i_prop, size, GFP_KERNEL);
 		if (!sf[i_child]) {
 			ret = -ENOMEM;
 			goto out;
@@ -3705,7 +3606,7 @@ static int is_csi_get_phy_setfile_from_dt(struct phy_setfile_table *phy_sf_tbl,
 
 out:
 	while (i_child--)
-		kfree(sf[i_child]);
+		pablo_free(sf[i_child]);
 
 	of_node_put(sf_node);
 
@@ -3884,11 +3785,11 @@ int is_csi_probe(void *parent, u32 device_id, u32 ch, int wdma_ch_hint)
 
 	/*
 	 * Setup tasklets
+	 *
 	 * These should always be enabled to handle abnormal IRQ from CSI
 	 * for PHY tuning sequence.
 	 */
 	tasklet_setup(&csi->tasklet_csis_end, tasklet_csis_end);
-
 	tasklet_setup(&csi->tasklet_csis_line, tasklet_csis_line);
 
 	csi->workqueue = alloc_workqueue("is-csi/[H/U]", WQ_HIGHPRI | WQ_UNBOUND, 0);
@@ -3907,7 +3808,6 @@ int is_csi_probe(void *parent, u32 device_id, u32 ch, int wdma_ch_hint)
 
 	spin_lock_init(&csi->dma_seq_slock);
 	spin_lock_init(&csi->dma_irq_slock);
-	mutex_init(&csi->dma_rta_lock);
 
 	init_waitqueue_head(&csi->dma_flush_wait_q);
 
@@ -3957,7 +3857,7 @@ struct pablo_kunit_csi_func pablo_kunit_csi_test = {
 	.wq_csis_dma_vc[1] = wq_csis_dma_vc1,
 	.wq_csis_dma_vc[2] = wq_csis_dma_vc2,
 	.wq_csis_dma_vc[3] = wq_csis_dma_vc3,
-	.tasklet_csis_line = tasklet_csis_line,
+	PKV_ASSIGN_TASKLET_CALLBACK(csis_line),
 	.csi_hw_cdump_all = csi_hw_cdump_all,
 	.csi_hw_dump_all = csi_hw_dump_all,
 };

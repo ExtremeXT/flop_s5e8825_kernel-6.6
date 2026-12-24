@@ -24,7 +24,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/scatterlist.h>
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 #include <linux/v4l2-mediabus.h>
 #include <linux/bug.h>
 #include <linux/i2c.h>
@@ -79,8 +79,8 @@ int is_search_sensor_module_with_position(struct is_device_sensor *device,
 	module_enum = device->module_enum;
 	*module = NULL;
 
-	if (position < 0 || position >= SENSOR_POSITION_MAX) {
-		err("%s sensor position [%d] is invalid", __func__, position);
+	if (position >= SENSOR_POSITION_MAX) {
+		merr("invalid position (%d)", device, position);
 		ret = -EINVAL;
 		goto p_err;
 	}
@@ -269,7 +269,7 @@ struct is_sensor_cfg *is_sensor_g_mode(struct is_device_sensor *device)
 	if (device->ex_mode_format == EX_FORMAT_12BIT)
 		target_hw_format = HW_FORMAT_RAW12;
 
-	minfo("try to find sensor mode(%dx%d@%d) ex_mode(%d:%d) hw_format(%x)", device,
+	minfo("try to find sensor mode(%dx%d@%d) ex_mode(%d:%d) hw_format(%x)\n", device,
 		width,
 		height,
 		framerate,
@@ -750,43 +750,40 @@ void is_sensor_dump(struct is_device_sensor *device)
 	}
 }
 
-IS_TIMER_FUNC(is_sensor_snr)
+#ifdef ENABLE_DTP
+IS_TIMER_FUNC(is_sensor_dtp)
 {
-	struct is_device_sensor *device = from_timer(device, (struct timer_list *)data, snr_timer);
+	struct is_device_sensor *device = from_timer(device, (struct timer_list *)data, dtp_timer);
 	struct is_sysfs_debug *sysfs_debug;
-#if IS_ENABLED(CONFIG_SEC_ABC)
-	struct is_core *core = is_get_is_core();
-#endif
 
 	sysfs_debug = is_get_sysfs_debug();
 
-	/* Don't need to snr check */
-	if ((!device->force_stop && !device->snr_check) || sysfs_debug->pattern_en ||
+	/* Don't need to dtp check */
+	if ((!device->force_stop && !device->dtp_check) || sysfs_debug->pattern_en ||
 		!test_bit(IS_SENSOR_FRONT_START, &device->state))
 		return;
 
-	device->snr_check = false;
+	device->dtp_check = false;
 
 	if (device->force_stop) {
 		err("forcely reset due to 0x%08lx", device->force_stop);
 		device->force_stop = 0;
 	} else {
-		err("SNR detected");
+		err("DTP detected");
 #if IS_ENABLED(CONFIG_SEC_ABC)
 #if IS_ENABLED(CONFIG_SEC_FACTORY)
-		CALL_VENDOR_INTERFACE_OPS(core->vender, sec_abc_send_event,
-			"MODULE=camera@INFO=mipi_overflow");
+		sec_abc_send_event("MODULE=camera@INFO=mipi_overflow");
 #else
-		CALL_VENDOR_INTERFACE_OPS(core->vender, sec_abc_send_event,
-			"MODULE=camera@WARN=mipi_overflow");
+		sec_abc_send_event("MODULE=camera@WARN=mipi_overflow");
 #endif
 #endif
 	}
 
 	is_sensor_dump(device);
 
-	set_bit(IS_SENSOR_FRONT_SNR_STOP, &device->state);
+	set_bit(IS_SENSOR_FRONT_DTP_STOP, &device->state);
 }
+#endif
 
 static int is_sensor_start(struct is_device_sensor *device)
 {
@@ -794,26 +791,25 @@ static int is_sensor_start(struct is_device_sensor *device)
 	struct is_device_ischain *ischain;
 	struct v4l2_subdev *subdev_module;
 	struct is_sysfs_debug *sysfs_debug;
-	bool sensor_only = test_bit(IS_SENSOR_ONLY, &device->state);
 
-	ischain = device->ischain;
-	if (!ischain) {
-		merr("ischain is NULL", device);
-		return -ENODEV;
-	}
+	FIMC_BUG(!device);
 
 	/*
 	 * This state is used for DVFS scenario.
 	 * So, it should be set before DVFS selection.
 	 */
 	set_bit(IS_SENSOR_START, &device->state);
-	is_set_static_dvfs(ischain, true);
 
-	if (!sensor_only) {
-		ret = is_itf_stream_on(ischain);
-		if (ret) {
-			merr("is_itf_stream_on is fail(%d)", device, ret);
-			goto p_err_itf_stream_on;
+	if (!test_bit(IS_SENSOR_STAND_ALONE, &device->state)) {
+		ischain = device->ischain;
+		if (!ischain) {
+			merr("ischain is NULL", device);
+		} else {
+			ret = is_itf_stream_on(ischain);
+			if (ret) {
+				merr("is_itf_stream_on is fail(%d)", device, ret);
+				goto p_err_itf_stream_on;
+			}
 		}
 	}
 
@@ -855,16 +851,18 @@ p_skip_module_ctrl:
 p_err_module_s_stream:
 p_err_subdev_module:
 p_err_csi_pattern_en:
-	if (!sensor_only) {
-		ret = is_itf_stream_off(ischain);
-		if (ret)
-			merr("is_itf_stream_off is fail(%d)", device, ret);
+	if (!test_bit(IS_SENSOR_STAND_ALONE, &device->state)) {
+		ischain = device->ischain;
+		if (!ischain) {
+			merr("ischain is NULL", device);
+		} else {
+			ret = is_itf_stream_off(ischain);
+			if (ret)
+				merr("is_itf_stream_off is fail(%d)", device, ret);
+		}
 	}
-
 p_err_itf_stream_on:
 	clear_bit(IS_SENSOR_START, &device->state);
-	is_set_static_dvfs(ischain, false);
-
 	return ret;
 }
 
@@ -900,23 +898,25 @@ static int is_sensor_stop(struct is_device_sensor *device)
 	struct is_device_ischain *ischain;
 	struct v4l2_subdev *subdev_csi;
 	struct is_sysfs_debug *sysfs_debug;
-	bool sensor_only = test_bit(IS_SENSOR_ONLY, &device->state);
 
-	ischain = device->ischain;
-	if (!ischain) {
-		merr("ischain is NULL", device);
-		return -ENODEV;
-	}
+	FIMC_BUG(!device);
 
-	if (sensor_only) {
+	if (test_bit(IS_SENSOR_STAND_ALONE, &device->state)) {
 		ret = __is_sensor_stop(device);
 		if (ret)
 			merr("__is_sensor_stop is fail in sensor stand alone(%d)", device, ret);
 
-		goto p_err;
+		return ret;
 	}
 
 	group = &device->group_sensor;
+
+	ischain = device->ischain;
+	if (!ischain) {
+		merr("ischain is NULL", device);
+		ret = -EINVAL;
+		goto p_err;
+	}
 
 	subdev_csi = device->subdev_csi;
 	if (!subdev_csi)
@@ -953,13 +953,8 @@ static int is_sensor_stop(struct is_device_sensor *device)
 		if (ret)
 			merr("is_votf_destroy_link_sensor is fail(%d)", device, ret);
 	}
-
 p_err:
 	clear_bit(IS_SENSOR_START, &device->state);
-#ifdef ENABLE_SMOOTH_CAM_CHANGE
-	is_set_static_dvfs(ischain, false);
-#endif
-
 	return ret;
 }
 
@@ -1026,6 +1021,39 @@ int is_sensor_votf_tag(struct is_device_sensor *device,
 	return ret;
 }
 
+static void is_sensor_check_buf(struct is_group *grp,
+		struct is_subdev *sd, struct is_frame *frame)
+{
+	struct is_framemgr *ldr_framemgr;
+	struct is_framemgr *framemgr;
+	int ldr_req_cnt, sub_req_cnt, ldr_com_cnt, ldr_cnt;
+	int ldr_pro_cnt, sub_pro_cnt, sub_com_cnt, sub_cnt;
+
+	ldr_framemgr = GET_SUBDEV_FRAMEMGR(&grp->leader);
+	FIMC_BUG_VOID(!ldr_framemgr);
+
+	framemgr = GET_SUBDEV_FRAMEMGR(sd);
+
+	ldr_req_cnt = ldr_framemgr->queued_count[FS_REQUEST];
+	ldr_pro_cnt = ldr_framemgr->queued_count[FS_PROCESS];
+	ldr_com_cnt = ldr_framemgr->queued_count[FS_COMPLETE];
+	ldr_cnt = ldr_req_cnt + ldr_pro_cnt + ldr_com_cnt;
+
+	sub_req_cnt = framemgr->queued_count[FS_REQUEST];
+	sub_pro_cnt = framemgr->queued_count[FS_PROCESS];
+	sub_com_cnt = framemgr->queued_count[FS_COMPLETE];
+	sub_cnt = sub_req_cnt + sub_pro_cnt + sub_com_cnt;
+
+	/* Put 1 frame margin between leader & subdev */
+	if (sub_cnt > ldr_cnt + 1)
+		mgrwarn("subdev DQ might be blocked: ldr(R%d, P%d, C%d), sub[%s](R%d, P%d, C%d)",
+				grp, grp,
+				frame,
+				ldr_req_cnt, ldr_pro_cnt, ldr_com_cnt,
+				sd->name,
+				sub_req_cnt, sub_pro_cnt, sub_com_cnt);
+}
+
 int is_sensor_buf_tag(struct is_device_sensor *device,
 	struct is_subdev *f_subdev,
 	struct v4l2_subdev *v_subdev,
@@ -1035,36 +1063,16 @@ int is_sensor_buf_tag(struct is_device_sensor *device,
 	unsigned long flags;
 	struct is_framemgr *framemgr;
 	struct is_frame *frame;
-	struct is_framemgr *ldr_framemgr;
 	struct is_group *group;
-	int ldr_req_cnt, sub_req_cnt, ldr_com_cnt;
-	int ldr_pro_cnt, sub_pro_cnt, sub_com_cnt;
 
 	group = &device->group_sensor;
-	ldr_framemgr = GET_SUBDEV_FRAMEMGR(&group->leader);
-	FIMC_BUG(!ldr_framemgr);
 
 	framemgr = GET_SUBDEV_FRAMEMGR(f_subdev);
 	FIMC_BUG(!framemgr);
 
 	framemgr_e_barrier_irqs(framemgr, 0, flags);
 
-	ldr_req_cnt = ldr_framemgr->queued_count[FS_REQUEST];
-	ldr_pro_cnt = ldr_framemgr->queued_count[FS_PROCESS];
-	ldr_com_cnt = ldr_framemgr->queued_count[FS_COMPLETE];
-	sub_req_cnt = framemgr->queued_count[FS_REQUEST];
-	sub_pro_cnt = framemgr->queued_count[FS_PROCESS];
-	sub_com_cnt = framemgr->queued_count[FS_COMPLETE];
-
-	if ((!test_bit(IS_SENSOR_OTF_OUTPUT, &device->state) &&
-				((sub_req_cnt > ldr_req_cnt) || (sub_pro_cnt > ldr_pro_cnt))) ||
-			sub_com_cnt > ldr_com_cnt)
-		mgrwarn("subdev DQ might be blocked: ldr(R%d, P%d, C%d), sub[%s](R%d, P%d, C%d)",
-				group, group,
-				ldr_frame,
-				ldr_req_cnt, ldr_pro_cnt, ldr_com_cnt,
-				f_subdev->name,
-				sub_req_cnt, sub_pro_cnt, sub_com_cnt);
+	is_sensor_check_buf(group, f_subdev, ldr_frame);
 
 	frame = peek_frame(framemgr, FS_REQUEST);
 	if (frame) {
@@ -1090,7 +1098,6 @@ int is_sensor_buf_tag(struct is_device_sensor *device,
 			if (test_bit(IS_SUBDEV_VOTF_USE, &f_subdev->state)) {
 				/* update mater first for preventing mismatch */
 				struct is_framemgr *votf_fmgr;
-				struct is_group *group = &device->group_sensor;
 
 				votf_fmgr = is_votf_get_framemgr(group, TWS, f_subdev->id);
 				ret = votf_fmgr_call(votf_fmgr, slave, s_addr, frame);
@@ -1116,17 +1123,15 @@ int is_sensor_buf_skip(struct is_device_sensor *device,
 	int ret = 0;
 	unsigned long flags;
 	struct is_video_ctx *vctx;
+	struct is_framemgr *ldr_framemgr;
 	struct is_framemgr *framemgr;
 	struct is_frame *frame;
-	struct is_framemgr *ldr_framemgr;
 	struct is_group *group;
-	int ldr_req_cnt, sub_req_cnt, ldr_com_cnt;
-	int ldr_pro_cnt, sub_pro_cnt, sub_com_cnt;
 
 	group = &device->group_sensor;
+
 	ldr_framemgr = GET_SUBDEV_FRAMEMGR(&group->leader);
 	FIMC_BUG(!ldr_framemgr);
-
 	framemgr = GET_SUBDEV_FRAMEMGR(f_subdev);
 	FIMC_BUG(!framemgr);
 
@@ -1135,22 +1140,7 @@ int is_sensor_buf_skip(struct is_device_sensor *device,
 
 	framemgr_e_barrier_irqs(framemgr, 0, flags);
 
-	ldr_req_cnt = ldr_framemgr->queued_count[FS_REQUEST];
-	ldr_pro_cnt = ldr_framemgr->queued_count[FS_PROCESS];
-	ldr_com_cnt = ldr_framemgr->queued_count[FS_COMPLETE];
-	sub_req_cnt = framemgr->queued_count[FS_REQUEST];
-	sub_pro_cnt = framemgr->queued_count[FS_PROCESS];
-	sub_com_cnt = framemgr->queued_count[FS_COMPLETE];
-
-	if ((!test_bit(IS_SENSOR_OTF_OUTPUT, &device->state) &&
-				((sub_req_cnt > ldr_req_cnt) || (sub_pro_cnt > ldr_pro_cnt))) ||
-			sub_com_cnt > ldr_com_cnt)
-		mgrwarn("subdev DQ might be blocked: ldr(R%d, P%d, C%d), sub[%s](R%d, P%d, C%d)",
-				group, group,
-				ldr_frame,
-				ldr_req_cnt, ldr_pro_cnt, ldr_com_cnt,
-				f_subdev->name,
-				sub_req_cnt, sub_pro_cnt, sub_com_cnt);
+	is_sensor_check_buf(group, f_subdev, ldr_frame);
 
 	frame = peek_frame(framemgr, FS_REQUEST);
 	if (frame) {
@@ -1229,7 +1219,7 @@ int is_sensor_dm_tag(struct is_device_sensor *device,
 		}
 
 		if (is_get_debug_param(IS_DEBUG_PARAM_CSI) && merge_f_id)
-			minfo("[SS%d][F%d] frame_id(0x%llx)\n", device, device->device_id,
+			minfo("[SS%d][F%d] frame_id(0x%lx)\n", device, device->device_id,
 				frame->fcount, merge_f_id);
 
 #ifdef DBG_JITTER
@@ -1265,6 +1255,25 @@ int is_sensor_dm_tag(struct is_device_sensor *device,
 	}
 
 	return ret;
+}
+
+struct is_sensor_interface *is_sensor_get_sensor_interface(struct is_device_sensor *device)
+{
+	struct is_module_enum *module;
+	struct is_device_sensor_peri *sensor_peri;
+
+	if (is_sensor_g_module(device, &module)) {
+		merr("failed to get sensor module", device);
+		return NULL;
+	}
+
+	sensor_peri = (struct is_device_sensor_peri *)module->private_data;
+	if (!sensor_peri) {
+		merr("failed to get sensor_peri", device);
+		return NULL;
+	}
+
+	return &sensor_peri->sensor_interface;
 }
 
 static int is_sensor_notify_by_fstr(struct is_device_sensor *device, void *arg,
@@ -1374,16 +1383,17 @@ static int is_sensor_notify_by_fend(struct is_device_sensor *device, void *arg,
 
 	FIMC_BUG(!device);
 
-	if (device->snr_check) {
-		device->snr_check = false;
+#ifdef ENABLE_DTP
+	if (device->dtp_check) {
+		device->dtp_check = false;
 		/* we are in softirq, so we can use 'del_timer_sync' */
-		if (timer_pending(&device->snr_timer))
-			del_timer_sync(&device->snr_timer);
+		if (timer_pending(&device->dtp_timer))
+			del_timer_sync(&device->dtp_timer);
 	}
 
 	if (device->force_stop)
-		is_sensor_snr((IS_TIMER_PARAM_TYPE)&device->snr_timer);
-
+		is_sensor_dtp((IS_TIMER_PARAM_TYPE)&device->dtp_timer);
+#endif
 	group = &device->group_sensor;
 
 	framemgr = GET_SUBDEV_FRAMEMGR(&group->head->leader);
@@ -1617,7 +1627,7 @@ static void is_sensor_instanton(struct work_struct *data)
 	core = (struct is_core *)device->private_data;
 
 	clear_bit(IS_SENSOR_ESD_RECOVERY, &device->state);
-	clear_bit(IS_SENSOR_FRONT_SNR_STOP, &device->state);
+	clear_bit(IS_SENSOR_FRONT_DTP_STOP, &device->state);
 	clear_bit(SENSOR_MODULE_GOT_INTO_TROUBLE, &device->state);
 	clear_bit(IS_SENSOR_ASSERT_CRASH, &device->state);
 
@@ -1657,14 +1667,16 @@ static void is_sensor_instanton(struct work_struct *data)
 
 	TIME_LAUNCH_END(LAUNCH_SENSOR_START);
 
-	if (device->snr_check) {
-#if defined(CAMERA_SNR_TIMER_MS)
-		mod_timer(&device->snr_timer, jiffies + msecs_to_jiffies(CAMERA_SNR_TIMER_MS));
+#ifdef ENABLE_DTP
+	if (device->dtp_check) {
+#if defined(CAMERA_DTP_TIMER_MS)
+		mod_timer(&device->dtp_timer, jiffies + msecs_to_jiffies(CAMERA_DTP_TIMER_MS));
 #else
-		mod_timer(&device->snr_timer, jiffies + msecs_to_jiffies(300));
+		mod_timer(&device->dtp_timer, jiffies + msecs_to_jiffies(300));
 #endif
-		minfo("[SS%d] SNR checking...\n", device, device->device_id);
+		minfo("[SS%d] DTP checking...\n", device, device->device_id);
 	}
+#endif
 
 	if (instant_cnt) {
 		ulong timetowait, timetoelapse, timeout;
@@ -1776,7 +1788,9 @@ static int is_sensor_probe(struct platform_device *pdev)
 
 	atomic_set(&device->group_open_cnt, 0);
 
-	device->snr_check = false;
+#ifdef ENABLE_DTP
+	device->dtp_check = false;
+#endif
 
 #if defined(CONFIG_PM)
 	pm_runtime_enable(&pdev->dev);
@@ -1848,8 +1862,10 @@ static int is_sensor_probe(struct platform_device *pdev)
 	clear_bit(IS_SUBDEV_START, &device->ssvc2.state);
 	clear_bit(IS_SUBDEV_START, &device->ssvc3.state);
 
-	/* Setup snr_timer check at probe */
-	timer_setup(&device->snr_timer, (void (*)(struct timer_list *))is_sensor_snr, 0);
+	/* Setup dtp_timer check at probe */
+#ifdef ENABLE_DTP
+	timer_setup(&device->dtp_timer, (void (*)(struct timer_list *))is_sensor_dtp, 0);
+#endif
 
 	set_bit(IS_SENSOR_PROBE, &device->state);
 
@@ -1886,9 +1902,9 @@ int is_sensor_open(struct is_device_sensor *device,
 	 */
 	clear_bit(IS_SENSOR_START, &device->state);
 	clear_bit(IS_SENSOR_S_INPUT, &device->state);
-	clear_bit(IS_SENSOR_ONLY, &device->state);
+	clear_bit(IS_SENSOR_STAND_ALONE, &device->state);
 	clear_bit(IS_SENSOR_FRONT_START, &device->state);
-	clear_bit(IS_SENSOR_FRONT_SNR_STOP, &device->state);
+	clear_bit(IS_SENSOR_FRONT_DTP_STOP, &device->state);
 	clear_bit(IS_SENSOR_ESD_RECOVERY, &device->state);
 	clear_bit(IS_SENSOR_BACK_START, &device->state);
 	clear_bit(IS_SENSOR_OTF_OUTPUT, &device->state);
@@ -1912,7 +1928,9 @@ int is_sensor_open(struct is_device_sensor *device,
 	device->ex_mode = 0;
 	device->ex_mode_extra = 0;
 	device->ex_mode_format = 0;
-	device->seamless_state = 0L;
+	device->aeb_state = 0L;
+	device->rms_crop_state = BIT(IS_SENSOR_RMS_CROP_OFF);
+
 	for (i = 0; i < IS_EXP_BACKUP_COUNT; i++) {
 		device->exposure_value[i] = 0;
 		device->exposure_fcount[i] = 0;
@@ -1951,7 +1969,9 @@ int is_sensor_open(struct is_device_sensor *device,
 		goto err_resource_get;
 	}
 
-	device->snr_check = true;
+#ifdef ENABLE_DTP
+	device->dtp_check = true;
+#endif
 	set_bit(IS_SENSOR_OPEN, &device->state);
 	mutex_unlock(&device->mlock_state);
 
@@ -2455,9 +2475,9 @@ int is_sensor_s_input(struct is_device_sensor *device,
 
 	device->pdata->scenario = scenario;
 	if (scenario == SENSOR_SCENARIO_NORMAL || scenario == SENSOR_SCENARIO_STANDBY)
-		clear_bit(IS_SENSOR_ONLY, &device->state);
+		clear_bit(IS_SENSOR_STAND_ALONE, &device->state);
 	else
-		set_bit(IS_SENSOR_ONLY, &device->state);
+		set_bit(IS_SENSOR_STAND_ALONE, &device->state);
 
 	if (IS_ENABLED(SECURE_CAMERA_IRIS)) {
 		ret = is_secure_func(core, device, IS_SECURE_CAMERA_IRIS,
@@ -2482,7 +2502,7 @@ int is_sensor_s_input(struct is_device_sensor *device,
 
 	device->subdev_module = subdev_module;
 
-	if (test_bit(IS_SENSOR_ONLY, &device->state)) {
+	if (test_bit(IS_SENSOR_STAND_ALONE, &device->state)) {
 		if (atomic_inc_return(&core->resourcemgr.qos_refcount) == 1)
 			is_add_dvfs(core, START_DVFS_LEVEL);
 	}
@@ -2561,7 +2581,7 @@ static int is_sensor_s_fmt(void *device, struct is_queue *iq)
 	struct v4l2_subdev *subdev_module;
 	struct v4l2_subdev *subdev_csi;
 	struct v4l2_subdev_format subdev_format;
-	struct v4l2_subdev_state pad_cfg;
+	struct v4l2_subdev_pad_config pad_cfg;
 	struct is_fmt *format;
 	u32 width;
 	u32 height;
@@ -2610,7 +2630,7 @@ static int is_sensor_s_fmt(void *device, struct is_queue *iq)
 
 	/* In only sensor group, VOTF path is determined by sensor mode. */
 	group = &ids->group_sensor;
-	if (ids->cfg->votf && !test_bit(IS_SENSOR_ONLY, &ids->state)) {
+	if (ids->cfg->votf && !test_bit(IS_SENSOR_STAND_ALONE, &ids->state)) {
 		set_bit(IS_GROUP_VOTF_OUTPUT, &group->state);
 		mginfo("VOTF master path is set\n", group, group);
 
@@ -2766,7 +2786,6 @@ int is_sensor_g_ext_ctrls(struct is_device_sensor *device,
 	struct offline_data off_data;
 	struct dma_buf *dbuf;
 	struct is_hardware *hardware;
-	struct iosys_map map = IOSYS_MAP_INIT_VADDR((void *)off_data.data_desc.base_kvaddr);
 #endif
 
 	FIMC_BUG(!device);
@@ -2804,7 +2823,7 @@ int is_sensor_g_ext_ctrls(struct is_device_sensor *device,
 			goto p_err;
 		}
 
-		off_data.data_desc.base_kvaddr = (ulong)dma_buf_vmap_unlocked(dbuf, &map);
+		off_data.data_desc.base_kvaddr = (ulong)dma_buf_vmap(dbuf);
 
 		if (!off_data.data_desc.base_kvaddr) {
 			dma_buf_end_cpu_access(dbuf, DMA_BIDIRECTIONAL);
@@ -2832,8 +2851,7 @@ int is_sensor_g_ext_ctrls(struct is_device_sensor *device,
 			if (ret)
 				err("fail to copy_to_user, ret(%d)\n", ret);
 		}
-
-		dma_buf_vunmap_unlocked(dbuf, &map);
+		dma_buf_vunmap(dbuf, (void *)off_data.data_desc.base_kvaddr);
 		dma_buf_end_cpu_access(dbuf, 0);
 		dma_buf_put(dbuf);
 		break;
@@ -3160,28 +3178,20 @@ p_err:
 	return device->cfg->binning;
 }
 
-int is_sensor_g_sensorcrop_bratio(struct is_device_sensor *device)
+int is_sensor_g_updated_bratio(struct is_device_sensor *device)
 {
-	int binning = 0;
-	struct is_module_enum *module;
+	struct v4l2_control ctrl;
+	int ret;
 
 	FIMC_BUG(!device);
-	FIMC_BUG(!device->subdev_module);
 
-	module = (struct is_module_enum *)v4l2_get_subdevdata(device->subdev_module);
-	if (!module) {
-		merr("module is NULL", device);
-		goto p_err;
-	}
+	ctrl.id = V4L2_CID_SENSOR_GET_UPDATED_BINNING_RATIO;
+	ctrl.value = device->cfg->binning;
+	ret = v4l2_subdev_call(device->subdev_module, core, ioctl, SENSOR_IOCTL_MOD_G_CTRL, &ctrl);
+	if (ret)
+		err("g_ctrl is fail(%d)", ret);
 
-	/* remosaic crop size is 2 times tetra size */
-	binning = min(BINNING(module->active_width, device->image.window.width * 2),
-		BINNING(module->active_height, device->image.window.height * 2));
-	/* sensor binning only support natural number */
-	binning = (binning / 1000) * 1000;
-
-p_err:
-	return binning;
+	return ctrl.value;
 }
 
 int is_sensor_g_position(struct is_device_sensor *device)
@@ -3316,7 +3326,7 @@ int is_sensor_group_tag(struct is_device_sensor *device,
 	struct is_frame *frame,
 	struct camera2_node *ldr_node)
 {
-	int ret = 0;
+	int ret, cap_ret;
 	u32 capture_id;
 	struct is_group *group;
 	struct is_subdev *subdev;
@@ -3335,6 +3345,7 @@ int is_sensor_group_tag(struct is_device_sensor *device,
 	for (capture_id = 0; capture_id < CAPTURE_NODE_MAX; ++capture_id) {
 		cap_node = &node_group->capture[capture_id];
 		subdev = NULL;
+		cap_ret = 0;
 
 		switch (cap_node->vid) {
 		case 0:
@@ -3346,13 +3357,6 @@ int is_sensor_group_tag(struct is_device_sensor *device,
 		case IS_VIDEO_SS4VC0_NUM:
 		case IS_VIDEO_SS5VC0_NUM:
 			subdev = group->subdev[ENTRY_SSVC0];
-			if (subdev && test_bit(IS_SUBDEV_START, &subdev->state)) {
-				ret = CALL_SOPS(subdev, tag, device, frame, cap_node);
-				if (ret) {
-					merr("is_sensor_group_tag is fail(%d)", device, ret);
-					goto p_err;
-				}
-			}
 			break;
 		case IS_VIDEO_SS0VC1_NUM:
 		case IS_VIDEO_SS1VC1_NUM:
@@ -3361,13 +3365,6 @@ int is_sensor_group_tag(struct is_device_sensor *device,
 		case IS_VIDEO_SS4VC1_NUM:
 		case IS_VIDEO_SS5VC1_NUM:
 			subdev = group->subdev[ENTRY_SSVC1];
-			if (subdev && test_bit(IS_SUBDEV_START, &subdev->state)) {
-				ret = CALL_SOPS(subdev, tag, device, frame, cap_node);
-				if (ret) {
-					merr("is_sensor_group_tag is fail(%d)", device, ret);
-					goto p_err;
-				}
-			}
 			break;
 		case IS_VIDEO_SS0VC2_NUM:
 		case IS_VIDEO_SS1VC2_NUM:
@@ -3376,13 +3373,6 @@ int is_sensor_group_tag(struct is_device_sensor *device,
 		case IS_VIDEO_SS4VC2_NUM:
 		case IS_VIDEO_SS5VC2_NUM:
 			subdev = group->subdev[ENTRY_SSVC2];
-			if (subdev && test_bit(IS_SUBDEV_START, &subdev->state)) {
-				ret = CALL_SOPS(subdev, tag, device, frame, cap_node);
-				if (ret) {
-					merr("is_sensor_group_tag is fail(%d)", device, ret);
-					goto p_err;
-				}
-			}
 			break;
 		case IS_VIDEO_SS0VC3_NUM:
 		case IS_VIDEO_SS1VC3_NUM:
@@ -3391,17 +3381,18 @@ int is_sensor_group_tag(struct is_device_sensor *device,
 		case IS_VIDEO_SS4VC3_NUM:
 		case IS_VIDEO_SS5VC3_NUM:
 			subdev = group->subdev[ENTRY_SSVC3];
-			if (subdev && test_bit(IS_SUBDEV_START, &subdev->state)) {
-				ret = CALL_SOPS(subdev, tag, device, frame, cap_node);
-				if (ret) {
-					merr("is_sensor_group_tag is fail(%d)", device, ret);
-					goto p_err;
-				}
-			}
 			break;
 		default:
-			break;
+			continue;
 		}
+
+		if (subdev && test_bit(IS_SUBDEV_START, &subdev->state)) {
+			cap_ret = CALL_SOPS(subdev, tag, device, frame, cap_node);
+			if (cap_ret)
+				mserr("is_sensor_group_tag is fail(%d)", subdev, subdev, ret);
+		}
+
+		ret |= cap_ret;
 	}
 
 p_err:
@@ -3551,13 +3542,18 @@ static int is_sensor_back_stop(void *device, struct is_queue *iq)
 	int ret = 0;
 	int vc;
 	struct is_device_sensor *ids = device;
+	struct is_device_ischain *idi;
 	struct is_groupmgr *groupmgr;
 	struct is_group *group;
+	int setfile = 0;
 
 	FIMC_BUG(!ids);
 
 	groupmgr = ids->groupmgr;
 	group = &ids->group_sensor;
+	idi = ids->ischain;
+	if (idi)
+		setfile = idi->setfile & IS_SETFILE_MASK;
 
 	if (!test_bit(IS_SENSOR_BACK_START, &ids->state)) {
 		mwarn("already back stop", ids);
@@ -3573,6 +3569,8 @@ static int is_sensor_back_stop(void *device, struct is_queue *iq)
 	ret = is_group_stop(groupmgr, group);
 	if (ret)
 		merr("is_group_stop is fail(%d)", ids, ret);
+	if (CHK_PIP_SAT_SCN(setfile))
+		ret = is_group_immediately_standby_done(ids->groupmgr, group);
 
 	for (vc = CSI_VIRTUAL_CH_0; vc < CSI_VIRTUAL_CH_MAX; vc++) {
 		struct is_device_csi *csi;
@@ -3615,6 +3613,7 @@ int is_sensor_standby_flush(struct is_device_sensor *device)
 {
 	struct is_group *ss_grp, *group, *child;
 	int ret = 0;
+	int setfile;
 
 	group = ss_grp = &device->group_sensor;
 
@@ -3622,6 +3621,9 @@ int is_sensor_standby_flush(struct is_device_sensor *device)
 	set_bit(IS_GROUP_STANDBY, &group->state);
 	set_bit(IS_GROUP_REQUEST_FSTOP, &group->state);
 	ret = is_group_stop(device->groupmgr, group);
+	setfile = device->ischain->setfile & IS_SETFILE_MASK;
+	if(CHK_PIP_SAT_SCN(setfile))
+		ret = is_group_immediately_standby_done(device->groupmgr, group);
 	if (ret == -EPERM) {
 		mgerr("group is already stop(%d), skip start sequence",
 				group, group, ret);
@@ -3652,7 +3654,7 @@ int is_sensor_standby_flush(struct is_device_sensor *device)
 		group = group->pnext;
 	}
 
-	mginfo("%s() done", device, ss_grp, __func__);
+	mginfo("%s() done\n", device, ss_grp, __func__);
 
 p_skip:
 	return ret;
@@ -3708,8 +3710,7 @@ int is_sensor_front_start(struct is_device_sensor *device,
 	/* Actuator Init because actuator init use cal data */
 	ret = v4l2_subdev_call(device->subdev_module, core, ioctl, V4L2_CID_SENSOR_NOTIFY_ACTUATOR_INIT, 0);
 	if (ret) {
-		merr("Actuator init fail **after first init done**\n", device);
-		ret = -EINVAL;
+		mwarn("Actuator init fail after first init done\n", device);
 		goto p_err;
 	}
 
@@ -3717,6 +3718,36 @@ int is_sensor_front_start(struct is_device_sensor *device,
 	if (ret) {
 		merr("v4l2_csi_call(s_stream) is fail(%d)", device, ret);
 		goto p_err;
+	}
+
+	/* for external sensor's dvfs */
+	if (IS_ENABLED(ENABLE_DVFS) &&
+	    test_bit(IS_SENSOR_STAND_ALONE, &device->state)) {
+		struct is_dvfs_ctrl *dvfs_ctrl;
+		int scenario_id;
+
+		dvfs_ctrl = &device->resourcemgr->dvfs_ctrl;
+		mutex_lock(&dvfs_ctrl->lock);
+
+		ret = is_dvfs_sel_table(device->resourcemgr);
+		if (ret) {
+			merr("is_dvfs_sel_table is fail(%d)", device, ret);
+			mutex_unlock(&dvfs_ctrl->lock);
+			goto p_err;
+		}
+
+		/* try to find external scenario to apply */
+		scenario_id = is_dvfs_sel_external(device);
+		if (scenario_id >= 0) {
+			struct is_dvfs_scenario_ctrl *external_ctrl = dvfs_ctrl->external_ctrl;
+
+			minfo("[SS%d:D] tbl[%d] external scenario(%d)-[%s]\n", device,
+				device->device_id, dvfs_ctrl->dvfs_table_idx, scenario_id,
+				external_ctrl->scenario_nm);
+			is_set_dvfs((struct is_core *)device->private_data, NULL, scenario_id);
+		}
+
+		mutex_unlock(&dvfs_ctrl->lock);
 	}
 
 	mdbgd_sensor("%s(%s, csi ch : %d, size : %d x %d)\n", device,
@@ -3747,6 +3778,7 @@ int is_sensor_front_stop(struct is_device_sensor *device, bool fstop)
 	int ret = 0;
 	struct v4l2_subdev *subdev_csi;
 	struct is_core *core;
+	struct is_dual_info *dual_info;
 
 	FIMC_BUG(!device);
 
@@ -3780,11 +3812,16 @@ reset_the_others:
 	if (!fstop && device->use_standby)
 		is_sensor_standby_flush(device);
 
-	if (device->snr_check) {
-		device->snr_check = false;
-		if (timer_pending(&device->snr_timer))
-			del_timer_sync(&device->snr_timer);
+	dual_info = &core->dual_info;
+	dual_info->max_fps[device->position] = 0;
+
+#ifdef ENABLE_DTP
+	if (device->dtp_check) {
+		device->dtp_check = false;
+		if (timer_pending(&device->dtp_timer))
+			del_timer_sync(&device->dtp_timer);
 	}
+#endif
 
 already_stopped:
 	minfo("[FRT:D] %s():%d\n", device, __func__, ret);
@@ -3794,7 +3831,8 @@ already_stopped:
 	device->ex_mode = 0;
 	device->ex_mode_extra = 0;
 	device->ex_mode_format = 0;
-	device->seamless_state = 0L;
+	device->aeb_state = 0L;
+	device->rms_crop_state = BIT(IS_SENSOR_RMS_CROP_OFF);
 
 	return ret;
 }
@@ -3951,7 +3989,7 @@ p_err:
 		ret = is_secure_func(NULL, device, IS_SECURE_CAMERA_IRIS,
 				device->pdata->scenario, SMC_SECCAM_UNPREPARE);
 
-	if (test_bit(IS_SENSOR_ONLY, &device->state)) {
+	if (test_bit(IS_SENSOR_STAND_ALONE, &device->state)) {
 		struct is_core *core = device->private_data;
 
 		if (atomic_dec_return(&core->resourcemgr.qos_refcount) == 0)

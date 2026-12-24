@@ -10,7 +10,7 @@
  */
 
 #include <linux/videodev2_exynos_media.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 #include "is-device-ischain.h"
 #include "is-device-sensor.h"
 #include "is-subdev-ctrl.h"
@@ -341,7 +341,7 @@ int __isp_in_stripe_cfg(struct is_frame *frame,
 	mlvdbgs(3, "[F%d] stripe_ot_crop[%d][%d, %d, %d, %d]\n", frame, node->vid,
 			frame->fcount, region_id,
 			otcrop->x, otcrop->y, otcrop->w, otcrop->h);
-	mlvdbgs(3, "[F%d] stripe_ot_crop[%d]dva: 0x%llx\n", frame, node->vid,
+	mlvdbgs(3, "[F%d] stripe_ot_crop[%d]dva: 0x%x\n", frame, node->vid,
 			frame->fcount, region_id,
 			frame->dvaddr_buffer[0]);
 	return 0;
@@ -604,7 +604,7 @@ static int __isp_dma_in_cfg(struct is_device_ischain *device,
 		ldr_frame->dvaddr_buffer[2] = ldr_frame->dvaddr_buffer[1]
 			+ _is_check_rgb_1p_size(node->pixelformat, incrop->w, incrop->h);
 
-		mlvinfo("RGB in addr: %llx, %llx, %llx : w*h (%d * %d)\n", device, node->vid,
+		mlvinfo("RGB in addr: %lx, %lx, %lx : w*h (%d * %d)\n", device, node->vid,
 			ldr_frame->dvaddr_buffer[0], ldr_frame->dvaddr_buffer[1], ldr_frame->dvaddr_buffer[2],
 			incrop->w, incrop->h);
 	}
@@ -1283,6 +1283,8 @@ static int is_ischain_isp_tag(struct is_subdev *subdev,
 		ret = __isp_dma_in_cfg(device, subdev, frame, out_node,
 				PARAM_ISP_VDMA1_INPUT, pmap);
 
+		out_node->result = 1;
+
 		for (i = 0; i < CAPTURE_NODE_MAX; i++) {
 			cap_node = &frame->shot_ext->node_group.capture[i];
 
@@ -1304,6 +1306,8 @@ static int is_ischain_isp_tag(struct is_subdev *subdev,
 					dma_type == 1 ? "in" : "out", ret);
 				goto p_err;
 			}
+
+			cap_node->result = 1;
 		}
 
 		/* buffer tagging */
@@ -1349,7 +1353,7 @@ static int is_ischain_isp_tag(struct is_subdev *subdev,
 					targetAddr[2] = targetAddr[1]
 						+ _is_check_rgb_1p_size(pixelformat,
 								otcrop->w, otcrop->h);
-					mlvinfo("RGB out addr: %x, %x, %x : w*h (%d * %d)\n",
+					mlvinfo("RGB out addr: %lx, %lx, %lx : w*h (%d * %d)\n",
 							device, sframe->id,
 							targetAddr[0],
 							targetAddr[1],

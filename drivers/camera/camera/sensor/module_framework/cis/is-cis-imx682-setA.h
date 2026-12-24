@@ -16,9 +16,14 @@
 #include "is-cis-imx682.h"
 
 /*
- * Reference File : IMX682_SEC-CPHY-26MHz_RegisterSetting_ver4.10-4.00_b1_MP_201029_SEC_1
+ * [Mode Information]
  *
- * Sensor Modes
+ * Reference File : IMX682_SEC-CPHY-26MHz_RegisterSetting_ver4.10-4.00_b1_MP_201029_SEC_1
+ * Update Data    : 2021-09-02
+ * Author         : raj.kabra
+ *
+ * - Global Setting -
+ *
  *    [ 0 ] 2Bin_A3         : 2x2 Binning mode A 4624x3468 30fps       : Single Still Preview/Capture (4:3)    ,  MIPI lane: 3, MIPI data rate(Mbps/lane): 1358.5
  *    [ 1 ] 2Bin_B3         : 2x2 Binning mode B 4624x2604 30fps       : Single Still Preview/Capture (16:9)    ,  MIPI lane: 3, MIPI data rate(Mbps/lane): 1358.5
  *    [ 2 ] 2Bin_C3         : 2x2 Binning mode C 4624x2604 60fps       : FHD Video Recording 60 FPS (16:9)    ,  MIPI lane: 3, MIPI data rate(Mbps/lane): 1358.5

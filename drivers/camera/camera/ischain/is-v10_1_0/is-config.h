@@ -210,11 +210,11 @@
 
 #define HW_TIMEOUT_PANIC_ENABLE
 #ifdef HW_TIMEOUT_PANIC_ENABLE
-#define CHECK_TIMEOUT_PANIC_GROUP(gid)	((gid == GROUP_ID_BYRP) || \
-				(gid == GROUP_ID_RGBP) || \
-				(gid == GROUP_ID_MCFP) || \
-				(gid == GROUP_ID_YUVP) || \
-				(gid == GROUP_ID_LME0))
+#define CHECK_TIMEOUT_PANIC_HW(id)	((id == DEV_HW_BYRP) || \
+				(id == DEV_HW_RGBP) || \
+				(id == DEV_HW_MCFP) || \
+				(id == DEV_HW_YPP) || \
+				(id == DEV_HW_LME0))
 #endif
 #if defined(CONFIG_ARM_EXYNOS_DEVFREQ)
 #define CONFIG_IS_BUS_DEVFREQ
@@ -238,9 +238,15 @@
 #define SENSOR_REQUEST_DELAY		2
 
 #ifdef ENABLE_IRQ_MULTI_TARGET
-#define IRQ_MULTI_TARGET_CL0 1
-#endif
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 20, 0))
 #define IS_HW_IRQ_FLAG     0
+#else
+#define IS_HW_IRQ_FLAG     IRQF_GIC_MULTI_TARGET
+#endif
+#define IRQ_MULTI_TARGET_CL0 1
+#else
+#define IS_HW_IRQ_FLAG     0
+#endif
 
 /* #define MULTI_SHOT_KTHREAD */
 #define MULTI_SHOT_TASKLET
@@ -320,8 +326,6 @@
 #define USE_YPP_VOTF
 #define USE_YPP_SHARED_INTERNAL_BUFFER		1
 
-/* #define SDC_HEADER_GEN */
-
 /* BTS */
 /* #define DISABLE_BTS_CALC	*/ /* This is only for v8.1. next AP don't have to use this */
 
@@ -359,6 +363,7 @@
 #define HW_RUNNING_FPS		1
 
 #define CLOGGING		1
+
 /*
  * ======================================================
  * CONFIG - Interface version configs

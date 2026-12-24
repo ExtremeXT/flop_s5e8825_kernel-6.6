@@ -46,28 +46,23 @@
 #include <linux/pinctrl/pinctrl.h>
 #include "is-core.h"
 #include "is-device-ois-mcu.h"
-#if IS_ENABLED(CONFIG_CAMERA_USE_AOIS)
-#include "is-aois-if.h"
-#endif
 #include "is-i2c-config.h"
 
 #define MCU_NAME "MCU_STM32"
 static const struct v4l2_subdev_ops subdev_ops;
 
-#if !IS_ENABLED(CONFIG_CAMERA_USE_AOIS)
 /* Flash memory page(or sector) structure */
-struct sysboot_page_type memory_pages[] = {
+sysboot_page_type memory_pages[] = {
 	{2048, 32},
 	{   0,  0}
 };
 
-struct sysboot_map_type memory_map = {
+sysboot_map_type memory_map = {
 	0x08000000, /* flash memory starting address */
 	0x1FFF0000, /* system memory starting address */
 	0x1FFF7800, /* option byte starting address */
-	(struct sysboot_page_type *)memory_pages,
+	(sysboot_page_type *)memory_pages,
 };
-#endif
 
 static int ois_shift_x[POSITION_NUM];
 static int ois_shift_y[POSITION_NUM];
@@ -89,13 +84,13 @@ static bool ois_tele_init;
 #endif
 static bool ois_hw_check;
 static bool ois_fadeupdown;
+static u16 ois_center_x;
+static u16 ois_center_y;
 extern struct is_ois_info ois_minfo;
 extern struct is_ois_info ois_pinfo;
 extern struct is_ois_info ois_uinfo;
 extern struct is_ois_exif ois_exif_data;
 static struct mcu_default_data mcu_init;
-
-long ois_mcu_get_efs_data(struct i2c_client *client);
 
 struct i2c_client *is_mcu_i2c_get_client(struct is_core *core)
 {
@@ -109,7 +104,6 @@ struct i2c_client *is_mcu_i2c_get_client(struct is_core *core)
 	return client;
 };
 
-#if !IS_ENABLED(CONFIG_CAMERA_USE_AOIS)
 int is_mcu_wait_ack(struct i2c_client *client, ulong timeout)
 {
 	int i;
@@ -528,9 +522,9 @@ int is_mcu_i2c_write(struct i2c_client *client, u32 address, u8 *src, size_t len
 	return -EINVAL;
 }
 
-int is_mcu_conv_memory_map(uint32_t address, size_t len, struct sysboot_erase_param_type *erase)
+int is_mcu_conv_memory_map(uint32_t address, size_t len, sysboot_erase_param_type *erase)
 {
-	struct sysboot_page_type *map = memory_map.pages;
+	sysboot_page_type *map = memory_map.pages;
 	int found = 0;
 	int total_bytes = 0, total_pages = 0;
 	int ix = 0;
@@ -573,7 +567,7 @@ int is_mcu_conv_memory_map(uint32_t address, size_t len, struct sysboot_erase_pa
 int is_mcu_erase(struct v4l2_subdev *subdev, u32 address, size_t len)
 {
 	u8 cmd[2] = {0, };
-	struct sysboot_erase_param_type erase;
+	sysboot_erase_param_type erase;
 	u8 xmit_bytes = 0;
 	int ret = 0;
 	int retry = 0;
@@ -1024,7 +1018,60 @@ validation_fail:
 	return -1;
 }
 
-#ifdef USE_KERNEL_VFS_READ_WRITE
+bool is_mcu_fw_version(struct v4l2_subdev *subdev)
+{
+	int ret = 0;
+	u8 hwver[4] = {0, };
+	u8 vdrinfo[4] = {0, };
+	u32 addr = 0;
+	struct is_mcu *mcu = NULL;
+	struct i2c_client *client = NULL;
+
+	info("%s started", __FUNCTION__);
+
+	mcu = (struct is_mcu *)v4l2_get_subdevdata(subdev);
+	if (!mcu) {
+		err("mcu is NULL");
+		return -EINVAL;
+	}
+
+	client = mcu->client;
+
+	is_i2c_pin_config(client, true);
+
+	addr = 0x00F8;
+
+	ret = is_ois_i2c_read_multi(client, addr, &hwver[0], 4);
+	if (ret) {
+		err("i2c read fail\n");
+		goto exit;
+	}
+
+	addr = 0x007C;
+
+	ret = is_ois_i2c_read_multi(client, addr, &vdrinfo[0], 4);
+	if (ret) {
+		err("i2c read fail\n");
+		goto exit;
+	}
+
+	memcpy(&mcu->vdrinfo_mcu[0], &vdrinfo[0], 4);
+	mcu->hw_mcu[0] = hwver[3];
+	mcu->hw_mcu[1] = hwver[2];
+	mcu->hw_mcu[2] = hwver[1];
+	mcu->hw_mcu[3] = hwver[0];
+	memcpy(ois_minfo.header_ver, &mcu->hw_mcu[0], 4);
+	memcpy(&ois_minfo.header_ver[4], &vdrinfo[0], 4);
+
+	info("[%s] mcu module hw ver = %c%c%c%c, vdrinfo ver = %c%c%c%c", __func__,
+		hwver[3], hwver[2], hwver[1], hwver[0], vdrinfo[0], vdrinfo[1], vdrinfo[2], vdrinfo[3]);
+
+	return true;
+
+exit:
+	return false;
+}
+
 int is_mcu_open_fw(struct v4l2_subdev *subdev, char *name, u8 **buf, ulong *buf_size)
 {
 	int ret = 0;
@@ -1032,6 +1079,7 @@ int is_mcu_open_fw(struct v4l2_subdev *subdev, char *name, u8 **buf, ulong *buf_
 	const struct firmware *fw_blob = NULL;
 	static char fw_name[100];
 	struct file *fp = NULL;
+	mm_segment_t old_fs;
 	long nread;
 	int fw_requested = 1;
 	int retry_count = 0;
@@ -1049,6 +1097,8 @@ int is_mcu_open_fw(struct v4l2_subdev *subdev, char *name, u8 **buf, ulong *buf_
 	client = mcu->client;
 
 	//fw_sdcard = false;
+	old_fs = get_fs();
+	set_fs(KERNEL_DS);
 	snprintf(fw_name, sizeof(fw_name), "%s%s", IS_OIS_SDCARD_PATH, name);
 	fp = filp_open(fw_name, O_RDONLY, 0);
 	if (IS_ERR_OR_NULL(fp)) {
@@ -1085,12 +1135,13 @@ int is_mcu_open_fw(struct v4l2_subdev *subdev, char *name, u8 **buf, ulong *buf_
 	//fw_sdcard = true;
 	if (OIS_BIN_LEN >= nread) {
 		//ois_device->not_crc_bin = true;
-		info("mcu fw binary size = %ld.\n", nread);
+		err("mcu fw binary size = %ld.\n", nread);
 	}
 
 request_fw:
 	if (fw_requested) {
 		snprintf(fw_name, sizeof(fw_name), "%s", name);
+		set_fs(old_fs);
 		retry_count = 3;
 		ret = request_firmware(&fw_blob, fw_name, &client->dev);
 		while (--retry_count && ret == -EAGAIN) {
@@ -1152,193 +1203,13 @@ p_err:
 		if (!IS_ERR_OR_NULL(fp)) {
 			filp_close(fp, current->files);
 		}
+		set_fs(old_fs);
 	} else {
-		if (!IS_ERR_OR_NULL(fw_blob))
+		if (!IS_ERR_OR_NULL(fw_blob)) {
 			release_firmware(fw_blob);
+		}
 	}
 	return ret;
-}
-#else
-int is_mcu_open_fw(struct v4l2_subdev *subdev, char *name, u8 **buf, ulong *buf_size)
-{
-	int ret = 0;
-	ulong size = 0;
-	const struct firmware *fw_blob = NULL;
-	static char fw_name[100];
-	int fw_requested = 1;
-	int retry_count = 0;
-	struct is_mcu *mcu = NULL;
-	struct i2c_client *client = NULL;
-	struct is_binary bin;
-
-	info("%s started", __func__);
-
-	mcu = (struct is_mcu *)v4l2_get_subdevdata(subdev);
-	if (!mcu) {
-		err("mcu is NULL");
-		return -EINVAL;
-	}
-
-	client = mcu->client;
-
-	//fw_sdcard = false;
-	snprintf(fw_name, sizeof(fw_name), "%s%s", IS_OIS_SDCARD_PATH, name);
-
-	setup_binary_loader(&bin, 3, -EAGAIN, NULL, NULL);
-	ret = request_binary(&bin, IS_OIS_SDCARD_PATH, name, &client->dev);
-
-	if (ret) {
-		info("mcu failed to open SDCARD fw!!!\n");
-		goto request_fw;
-	}
-
-	fw_requested = 0;
-	size = bin.size;
-	info("mcu start read sdcard, file path %s, size %lu Bytes\n", fw_name, size);
-
-	*buf = vmalloc(size);
-	if (!(*buf)) {
-		err("failed to allocate memory");
-		ret = -ENOMEM;
-		goto p_err;
-	}
-
-	memcpy(*buf, (char *)bin.data, bin.size);
-
-	memcpy(&mcu->vdrinfo_bin[0], *buf + 0x807C, sizeof(mcu->vdrinfo_bin));
-	mcu->hw_bin[0] = *(*buf + 0x80FB);
-	mcu->hw_bin[1] = *(*buf + 0x80FA);
-	mcu->hw_bin[2] = *(*buf + 0x80F9);
-	mcu->hw_bin[3] = *(*buf + 0x80F8);
-	memcpy(ois_pinfo.header_ver, mcu->hw_bin, 4);
-	memcpy(&ois_pinfo.header_ver[4], *buf + 0x807C, 4);
-
-	//fw_sdcard = true;
-	if (size <= OIS_BIN_LEN) {
-		//ois_device->not_crc_bin = true;
-		info("mcu fw binary size = %ld.\n", size);
-	}
-
-request_fw:
-	if (fw_requested) {
-		snprintf(fw_name, sizeof(fw_name), "%s", name);
-		retry_count = 3;
-		ret = request_firmware(&fw_blob, fw_name, &client->dev);
-		while (--retry_count && ret == -EAGAIN) {
-			err("request_firmware retry(count:%d)", retry_count);
-			ret = request_firmware(&fw_blob, fw_name, &client->dev);
-		}
-
-		if (ret) {
-			err("request_firmware is fail(ret:%d)", ret);
-			ret = -EINVAL;
-			goto p_err;
-		}
-
-		if (!fw_blob) {
-			err("fw_blob is NULL");
-			ret = -EINVAL;
-			goto p_err;
-		}
-
-		if (!fw_blob->data) {
-			err("fw_blob->data is NULL");
-			ret = -EINVAL;
-			goto p_err;
-		}
-
-		size = fw_blob->size;
-
-		*buf = vmalloc(size);
-		if (!(*buf)) {
-			err("failed to allocate memory");
-			ret = -ENOMEM;
-			goto p_err;
-		}
-
-		memcpy((void *)(*buf), fw_blob->data, size);
-		memcpy(&mcu->vdrinfo_bin[0], *buf + 0x807C, sizeof(mcu->vdrinfo_bin));
-		mcu->hw_bin[0] = *(*buf + 0x80FB);
-		mcu->hw_bin[1] = *(*buf + 0x80FA);
-		mcu->hw_bin[2] = *(*buf + 0x80F9);
-		mcu->hw_bin[3] = *(*buf + 0x80F8);
-		memcpy(ois_pinfo.header_ver, mcu->hw_bin, 4);
-		memcpy(&ois_pinfo.header_ver[4], *buf + 0x807C, 4);
-
-		if (size <= OIS_BIN_LEN) {
-			//ois_device->not_crc_bin = true;
-			info("mcu fw binary size = %lu.", size);
-		}
-
-		info("mcu firmware is loaded from Phone binary.");
-	}
-
-p_err:
-	*buf_size = size;
-	info("[%s] mcu binary hw ver = %c%c%c%c, vdrinfo ver = %c%c%c%c", __func__,
-		mcu->hw_bin[0], mcu->hw_bin[1], mcu->hw_bin[2], mcu->hw_bin[3],
-		mcu->vdrinfo_bin[0], mcu->vdrinfo_bin[1], mcu->vdrinfo_bin[2], mcu->vdrinfo_bin[3]);
-
-	if (!fw_requested) {
-		release_binary(&bin);
-	} else {
-		if (!IS_ERR_OR_NULL(fw_blob))
-			release_firmware(fw_blob);
-	}
-	return ret;
-}
-#endif /* USE_KERNEL_VFS_READ_WRITE */
-#endif /* CONFIG_CAMERA_USE_AOIS */
-
-bool is_mcu_fw_version(struct v4l2_subdev *subdev)
-{
-	int ret = 0;
-	u8 hwver[4] = {0, };
-	u8 vdrinfo[4] = {0, };
-	struct is_mcu *mcu = NULL;
-	struct i2c_client *client = NULL;
-	u16 reg;
-
-	info("%s started", __FUNCTION__);
-
-	mcu = (struct is_mcu *)v4l2_get_subdevdata(subdev);
-	if (!mcu) {
-		err("mcu is NULL");
-		return -EINVAL;
-	}
-
-	client = mcu->client;
-	is_i2c_pin_config(client, true);
-
-	reg = R_OIS_CMD_HW_VERSION;
-	ret = is_ois_get_reg_multi(client, reg, &hwver[0], 4);
-	if (ret) {
-		MCU_GET_ERR_PRINT(reg);
-		goto exit;
-	}
-
-	reg = R_OIS_CMD_VDR_VERSION;
-	ret = is_ois_get_reg_multi(client, reg, &vdrinfo[0], 4);
-	if (ret) {
-		MCU_GET_ERR_PRINT(reg);
-		goto exit;
-	}
-
-	memcpy(&mcu->vdrinfo_mcu[0], &vdrinfo[0], 4);
-	mcu->hw_mcu[0] = hwver[3];
-	mcu->hw_mcu[1] = hwver[2];
-	mcu->hw_mcu[2] = hwver[1];
-	mcu->hw_mcu[3] = hwver[0];
-	memcpy(ois_minfo.header_ver, &mcu->hw_mcu[0], 4);
-	memcpy(&ois_minfo.header_ver[4], &vdrinfo[0], 4);
-
-	info("[%s] mcu module hw ver = %c%c%c%c, vdrinfo ver = %c%c%c%c", __func__,
-		hwver[3], hwver[2], hwver[1], hwver[0], vdrinfo[0], vdrinfo[1], vdrinfo[2], vdrinfo[3]);
-
-	return true;
-
-exit:
-	return false;
 }
 
 int is_mcu_fw_revision_vdrinfo(u8 *fw_ver)
@@ -1364,77 +1235,9 @@ bool is_mcu_version_compare(u8 *fw_ver1, u8 *fw_ver2)
 	return true;
 }
 
-#if IS_ENABLED(CONFIG_CAMERA_USE_AOIS)
 void is_mcu_fw_update(struct is_core *core)
 {
-	int ret = 0;
-	int vdrinfo_bin = 0;
-	int vdrinfo_mcu = 0;
 
-	struct i2c_client *client = NULL;
-	struct is_mcu *mcu = NULL;
-	struct v4l2_subdev *subdev = NULL;
-
-	client = is_mcu_i2c_get_client(core);
-	mcu = i2c_get_clientdata(client);
-	subdev = mcu->subdev;
-
-	info("%s started", __func__);
-
-	msleep(30);
-
-	ret = is_mcu_fw_version(subdev);
-	if (ret) {
-#ifdef CONFIG_CHECK_HW_VERSION_FOR_MCU_FW_UPLOAD
-		int isUpload = 0;
-
-		if (!is_mcu_version_compare(mcu->hw_bin, mcu->hw_mcu))
-			isUpload = 1;
-
-		info("HW binary ver = %c%c%c%c, module ver = %c%c%c%c",
-			mcu->hw_bin[0], mcu->hw_bin[1], mcu->hw_bin[2], mcu->hw_bin[3],
-			mcu->hw_mcu[0], mcu->hw_mcu[1], mcu->hw_mcu[2], mcu->hw_mcu[3]);
-
-		vdrinfo_bin = is_mcu_fw_revision_vdrinfo(mcu->vdrinfo_bin);
-		vdrinfo_mcu = is_mcu_fw_revision_vdrinfo(mcu->vdrinfo_mcu);
-
-		if (vdrinfo_bin > vdrinfo_mcu)
-			isUpload = 1;
-
-		info("VDRINFO binary ver = %c%c%c%c, module ver = %c%c%c%c",
-			mcu->vdrinfo_bin[0], mcu->vdrinfo_bin[1], mcu->vdrinfo_bin[2], mcu->vdrinfo_bin[3],
-			mcu->vdrinfo_mcu[0], mcu->vdrinfo_mcu[1], mcu->vdrinfo_mcu[2], mcu->vdrinfo_mcu[3]);
-
-		if (isUpload)
-			info("Update MCU firmware!!");
-		else {
-			info("Do not update MCU firmware");
-		}
-#else
-		if (!is_mcu_version_compare(mcu->hw_bin, mcu->hw_mcu)) {
-			info("Do not update MCU firmware. HW binary ver = %c%c%c%c, module ver = %c%c%c%c",
-				mcu->hw_bin[0], mcu->hw_bin[1], mcu->hw_bin[2], mcu->hw_bin[3],
-				mcu->hw_mcu[0], mcu->hw_mcu[1], mcu->hw_mcu[2], mcu->hw_mcu[3]);
-		}
-
-		vdrinfo_bin = is_mcu_fw_revision_vdrinfo(mcu->vdrinfo_bin);
-		vdrinfo_mcu = is_mcu_fw_revision_vdrinfo(mcu->vdrinfo_mcu);
-
-		if (vdrinfo_bin <= vdrinfo_mcu) {
-			info("Do not update MCU firmware. VDRINFO binary ver = %c%c%c%c, module ver = %c%c%c%c",
-				mcu->vdrinfo_bin[0], mcu->vdrinfo_bin[1], mcu->vdrinfo_bin[2], mcu->vdrinfo_bin[3],
-				mcu->vdrinfo_mcu[0], mcu->vdrinfo_mcu[1], mcu->vdrinfo_mcu[2], mcu->vdrinfo_mcu[3]);
-		}
-#endif
-	}
-
-	msleep(50);
-
-	info("%s end", __func__);
-}
-#else
-void is_mcu_fw_update(struct is_core *core)
-{
 	u8 *buf = NULL;
 	u8 *buf_cal = NULL;
 	int ret = 0;
@@ -1465,33 +1268,6 @@ void is_mcu_fw_update(struct is_core *core)
 
 	ret = is_mcu_fw_version(subdev);
 	if (ret) {
-#ifdef CONFIG_CHECK_HW_VERSION_FOR_MCU_FW_UPLOAD
-		int isUpload = 0;
-
-		if (!is_mcu_version_compare(mcu->hw_bin, mcu->hw_mcu))
-			isUpload = 1;
-
-		info("HW binary ver = %c%c%c%c, module ver = %c%c%c%c",
-			mcu->hw_bin[0], mcu->hw_bin[1], mcu->hw_bin[2], mcu->hw_bin[3],
-			mcu->hw_mcu[0], mcu->hw_mcu[1], mcu->hw_mcu[2], mcu->hw_mcu[3]);
-
-		vdrinfo_bin = is_mcu_fw_revision_vdrinfo(mcu->vdrinfo_bin);
-		vdrinfo_mcu = is_mcu_fw_revision_vdrinfo(mcu->vdrinfo_mcu);
-
-		if (vdrinfo_bin > vdrinfo_mcu)
-			isUpload = 1;
-
-		info("VDRINFO binary ver = %c%c%c%c, module ver = %c%c%c%c",
-			mcu->vdrinfo_bin[0], mcu->vdrinfo_bin[1], mcu->vdrinfo_bin[2], mcu->vdrinfo_bin[3],
-			mcu->vdrinfo_mcu[0], mcu->vdrinfo_mcu[1], mcu->vdrinfo_mcu[2], mcu->vdrinfo_mcu[3]);
-
-		if (isUpload)
-			info("Update MCU firmware!!");
-		else {
-			info("Do not update MCU firmware");
-			goto p_err;
-		}
-#else
 		if (!is_mcu_version_compare(mcu->hw_bin, mcu->hw_mcu)) {
 			info("Do not update MCU firmware. HW binary ver = %c%c%c%c, module ver = %c%c%c%c",
 				mcu->hw_bin[0], mcu->hw_bin[1], mcu->hw_bin[2], mcu->hw_bin[3],
@@ -1503,12 +1279,11 @@ void is_mcu_fw_update(struct is_core *core)
 		vdrinfo_mcu = is_mcu_fw_revision_vdrinfo(mcu->vdrinfo_mcu);
 
 		if (vdrinfo_bin <= vdrinfo_mcu) {
-			info("Do not update MCU firmware. VDRINFO binary ver = %c%c%c%c, module ver = %c%c%c%c",
+			err("Do not update MCU firmware. VDRINFO binary ver = %c%c%c%c, module ver = %c%c%c%c",
 				mcu->vdrinfo_bin[0], mcu->vdrinfo_bin[1], mcu->vdrinfo_bin[2], mcu->vdrinfo_bin[3],
 				mcu->vdrinfo_mcu[0], mcu->vdrinfo_mcu[1], mcu->vdrinfo_mcu[2], mcu->vdrinfo_mcu[3]);
 			goto p_err;
 		}
-#endif
 	}
 
 	msleep(50);
@@ -1556,7 +1331,7 @@ retry:
 
 		data_size = (u32)((size > FW_TRANS_SIZE) ? FW_TRANS_SIZE : size);
 		/* write fw */
-		for (i = 0; i < data_size; i++ ) {
+		for(i = 0; i < data_size; i++ ){
 			SendData[i] = buf_cal[i];
 		}
 
@@ -1600,39 +1375,6 @@ p_err:
 
 	return;
 }
-#endif
-
-#ifdef USE_OIS_RESET_AUTOTEST
-void is_ois_mcu_reset_sine_wavecheck(struct is_core *core) {
-	u8 val;
-	u16 reg;
-	int ret = 0, retries = 100;
-	struct i2c_client *client = NULL;
-	struct is_mcu *mcu = NULL;
-
-	client = is_mcu_i2c_get_client(core);
-	mcu = i2c_get_clientdata(client);
-
-	info("%s begin", __func__);
-	is_ois_set_reg(client, R_OIS_CMD_START_WAVE_CHECK, 0x00);
-	msleep(10);
-
-	do {
-		reg = R_OIS_CMD_STATUS;
-		ret = is_ois_get_reg(client, reg, &val);
-		if (ret != 0) {
-			MCU_GET_ERR_PRINT(reg);
-			return;
-		}
-
-		msleep(20);
-		if (--retries < 0) {
-			err("%s Read status failed!!!!, data = 0x%04x\n", __func__, val);
-			break;
-		}
-	} while (val != 0x01);
-}
-#endif
 
 bool is_ois_sine_wavecheck_mcu(struct is_core *core,
 	int threshold, int *sinx, int *siny, int *result)
@@ -1642,9 +1384,9 @@ bool is_ois_sine_wavecheck_mcu(struct is_core *core,
 	int sinx_count = 0, siny_count = 0;
 	u8 u8_sinx_count[2] = {0, }, u8_siny_count[2] = {0, };
 	u8 u8_sinx[2] = {0, }, u8_siny[2] = {0, };
-	struct i2c_client *client = NULL;
+	struct i2c_client *client = is_ois_i2c_get_client(core);
+
 	struct is_mcu *mcu = NULL;
-	u16 reg;
 
 	client = is_mcu_i2c_get_client(core);
 	mcu = i2c_get_clientdata(client);
@@ -1653,30 +1395,25 @@ bool is_ois_sine_wavecheck_mcu(struct is_core *core,
 
 	info("%s autotest started", __func__);
 
-#if IS_ENABLED(CONFIG_CAMERA_USE_AOIS)
-	cam_ois_set_aois_fac_mode_on();
-#endif
-
-	ret = is_ois_set_reg(client, R_OIS_CMD_THRESH_ERR_LEV, (u8)threshold); /* error threshold level. */
-	ret |= is_ois_set_reg(client, R_OIS_CMD_OIS_SEL, 0x01); /* OIS SEL (wide : 1 , tele : 2, both : 3 ). */
-	ret |= is_ois_set_reg(client, R_OIS_CMD_ERR_VAL_CNT, 0x0); /* count value for error judgement level. */
-	ret |= is_ois_set_reg(client, R_OIS_CMD_FREQ_LEV, 0x05); /* frequency level for measurement. */
-	ret |= is_ois_set_reg(client, R_OIS_CMD_AMPLI_LEV, 0x34); /* amplitude level for measurement. */
-	ret |= is_ois_set_reg(client, R_OIS_CMD_DUM_PULSE, 0x03); /* dummy pulse setting. */
-	ret |= is_ois_set_reg(client, R_OIS_CMD_VYVLE_LEV, 0x02); /* vyvle level for measurement. */
-	ret |= is_ois_set_reg(client, R_OIS_CMD_START_WAVE_CHECK, 0x01); /* start sine wave check operation */
+	ret = is_ois_i2c_write(client, 0x0052, (u8)threshold); /* error threshold level. */
+	ret |= is_ois_i2c_write(client, 0x00BE, 0x01); /* OIS SEL (wide : 1 , tele : 2, both : 3 ). */
+	ret |= is_ois_i2c_write(client, 0x0053, 0x0); /* count value for error judgement level. */
+	ret |= is_ois_i2c_write(client, 0x0054, 0x05); /* frequency level for measurement. */
+	ret |= is_ois_i2c_write(client, 0x0055, 0x34); /* amplitude level for measurement. */
+	ret |= is_ois_i2c_write(client, 0x0056, 0x03); /* dummy pulse setting. */
+	ret |= is_ois_i2c_write(client, 0x0057, 0x02); /* vyvle level for measurement. */
+	ret |= is_ois_i2c_write(client, 0x0050, 0x01); /* start sine wave check operation */
 	if (ret) {
 		err("i2c write fail\n");
 		goto exit;
 	} else
-		info("i2c write success\n");
+		err("i2c write success\n");
 
 	retries = 30;
 	do {
-		reg = R_OIS_CMD_START_WAVE_CHECK;
-		ret = is_ois_get_reg(client, reg, &val);
+		ret = is_ois_i2c_read(client, 0x0050, &val);
 		if (ret) {
-			MCU_GET_ERR_PRINT(reg);
+			err("i2c read fail\n");
 			goto exit;
 		}
 
@@ -1687,57 +1424,53 @@ bool is_ois_sine_wavecheck_mcu(struct is_core *core,
 			break;
 		}
 	} while (val);
-#ifdef USE_OIS_RESET_AUTOTEST
-	if (val)
-		goto exit;
-#endif
-	reg = R_OIS_CMD_AUTO_TEST_RESULT;
-	ret = is_ois_get_reg(client, reg, &buf);
+
+	ret = is_ois_i2c_read(client, 0x0051, &buf);
 	if (ret) {
-		MCU_GET_ERR_PRINT(reg);
+		err("i2c read fail\n");
 		goto exit;
 	}
 
 	*result = (int)buf;
 
 #ifdef CAMERA_2ND_OIS
-	ret = is_ois_get_reg_u16(client, R_OIS_CMD_REAR2_SINX_COUNT1, u8_sinx_count);
+	ret = is_ois_i2c_read_multi(client, 0x00E4, u8_sinx_count, 2);
 	sinx_count = (u8_sinx_count[1] << 8) | u8_sinx_count[0];
 	if (sinx_count > 0x7FFF) {
 		sinx_count = -((sinx_count ^ 0xFFFF) + 1);
 	}
-	ret |= is_ois_get_reg_u16(client, R_OIS_CMD_REAR2_SINY_COUNT1, u8_siny_count);
+	ret |= is_ois_i2c_read_multi(client, 0x00E6, u8_siny_count, 2);
 	siny_count = (u8_siny_count[1] << 8) | u8_siny_count[0];
 	if (siny_count > 0x7FFF) {
 		siny_count = -((siny_count ^ 0xFFFF) + 1);
 	}
-	ret |= is_ois_get_reg_u16(client, R_OIS_CMD_REAR2_SINX_DIFF1, u8_sinx);
+	ret |= is_ois_i2c_read_multi(client, 0x00E8, u8_sinx, 2);
 	*sinx = (u8_sinx[1] << 8) | u8_sinx[0];
 	if (*sinx > 0x7FFF) {
 		*sinx = -((*sinx ^ 0xFFFF) + 1);
 	}
-	ret |= is_ois_get_reg_u16(client, R_OIS_CMD_REAR2_SINY_DIFF1, u8_siny);
+	ret |= is_ois_i2c_read_multi(client, 0x00EA, u8_siny, 2);
 	*siny = (u8_siny[1] << 8) | u8_siny[0];
 	if (*siny > 0x7FFF) {
 		*siny = -((*siny ^ 0xFFFF) + 1);
 	}
 #else
-	ret = is_ois_get_reg_u16(client, R_OIS_CMD_REAR_SINX_COUNT1, u8_sinx_count);
+	ret = is_ois_i2c_read_multi(client, 0x00C0, u8_sinx_count, 2);
 	sinx_count = (u8_sinx_count[1] << 8) | u8_sinx_count[0];
 	if (sinx_count > 0x7FFF) {
 		sinx_count = -((sinx_count ^ 0xFFFF) + 1);
 	}
-	ret |= is_ois_get_reg_u16(client, R_OIS_CMD_REAR_SINY_COUNT1, u8_siny_count);
+	ret |= is_ois_i2c_read_multi(client, 0x00C2, u8_siny_count, 2);
 	siny_count = (u8_siny_count[1] << 8) | u8_siny_count[0];
 	if (siny_count > 0x7FFF) {
 		siny_count = -((siny_count ^ 0xFFFF) + 1);
 	}
-	ret |= is_ois_get_reg_u16(client, R_OIS_CMD_REAR_SINX_DIFF1, u8_sinx);
+	ret |= is_ois_i2c_read_multi(client, 0x00C4, u8_sinx, 2);
 	*sinx = (u8_sinx[1] << 8) | u8_sinx[0];
 	if (*sinx > 0x7FFF) {
 		*sinx = -((*sinx ^ 0xFFFF) + 1);
 	}
-	ret |= is_ois_get_reg_u16(client, R_OIS_CMD_REAR_SINY_DIFF1, u8_siny);
+	ret |= is_ois_i2c_read_multi(client, 0x00C6, u8_siny, 2);
 	*siny = (u8_siny[1] << 8) | u8_siny[0];
 	if (*siny > 0x7FFF) {
 		*siny = -((*siny ^ 0xFFFF) + 1);
@@ -1748,25 +1481,18 @@ bool is_ois_sine_wavecheck_mcu(struct is_core *core,
 		goto exit;
 	}
 
-#if IS_ENABLED(CONFIG_CAMERA_USE_AOIS)
-	cam_ois_set_aois_fac_mode_off();
-#endif
-
-	info("%s threshold = %d, sinx = %d, siny = %d, sinx_count = %d, syny_count = %d\n",
-		__func__, threshold, *sinx, *siny, sinx_count, siny_count);
+	dbg_ois("threshold = %d, sinx = %d, siny = %d, sinx_count = %d, syny_count = %d\n",
+		threshold, *sinx, *siny, sinx_count, siny_count);
 
 	if (buf == 0x0) {
 		return true;
 	} else {
-		err("Ois auto test result is abnormal (0x%X)", buf);
 		return false;
 	}
+
 exit:
 	*sinx = -1;
 	*siny = -1;
-#if IS_ENABLED(CONFIG_CAMERA_USE_AOIS)
-	cam_ois_set_aois_fac_mode_off();
-#endif
 
 	return false;
 }
@@ -1778,13 +1504,13 @@ bool is_ois_auto_test_mcu(struct is_core *core,
 {
 	int result = 0;
 	bool value = false;
-	struct i2c_client *client;
+	struct i2c_client *client = is_ois_i2c_get_client(core);
 	struct is_mcu *mcu = NULL;
 
-#ifdef CONFIG_AF_HOST_CONTROL
+//#ifdef CONFIG_AF_HOST_CONTROL
 	is_af_move_lens(core, SENSOR_POSITION_REAR);
 	msleep(100);
-#endif
+//endif
 
 	info("%s autotest started", __func__);
 
@@ -1792,12 +1518,6 @@ bool is_ois_auto_test_mcu(struct is_core *core,
 	mcu = i2c_get_clientdata(client);
 
 	value = is_ois_sine_wavecheck_mcu(core, threshold, sin_x, sin_y, &result);
-#ifdef USE_OIS_RESET_AUTOTEST
-	if (value == false) {
-		is_ois_mcu_reset_sine_wavecheck(core);
-		value = is_ois_sine_wavecheck_mcu(core, threshold, sin_x, sin_y, &result);
-	}
-#endif
 	if (*sin_x == -1 && *sin_y == -1) {
 		err("OIS device is not prepared.");
 		*x_result = false;
@@ -1838,7 +1558,7 @@ int is_mcu_set_aperture(struct v4l2_subdev *subdev, int onoff)
 	struct i2c_client *client = NULL;
 
 	mcu = (struct is_mcu *)v4l2_get_subdevdata(subdev);
-	if (!mcu) {
+	if(!mcu) {
 		err("%s, mcu is NULL", __func__);
 		ret = -EINVAL;
 		return ret;
@@ -1863,7 +1583,7 @@ int is_mcu_set_aperture(struct v4l2_subdev *subdev, int onoff)
 
 	/* wait control register to idle */
 	do {
-		ret = is_ois_get_reg(client, 0x61, &data);
+		ret = is_ois_i2c_read(client, 0x61, &data);
 		if (ret) {
 			err("i2c read fail\n");
 			goto exit;
@@ -1877,14 +1597,14 @@ int is_mcu_set_aperture(struct v4l2_subdev *subdev, int onoff)
 
 	info("mcu status = %d", data);
 
-	ret = is_ois_set_reg(client, 0x63, value);
+	ret = is_ois_i2c_write(client, 0x63, value);
 	if (ret) {
 		err("i2c read fail\n");
 		goto exit;
 	}
 
 	/* start aperture control */
-	ret = is_ois_set_reg(client, 0x61, 0x01);
+	ret = is_ois_i2c_write(client, 0x61, 0x01);
 	if (ret) {
 		err("i2c read fail\n");
 		goto exit;
@@ -1902,7 +1622,7 @@ int is_mcu_set_aperture(struct v4l2_subdev *subdev, int onoff)
 	return true;
 
 exit:
-	info("%s: Do not set aperture. onoff = %d", __FUNCTION__, onoff);
+	info("% Do not set aperture. onoff = %d", __FUNCTION__, onoff);
 
 	return false;
 }
@@ -1916,7 +1636,7 @@ int is_mcu_deinit_aperture(struct v4l2_subdev *subdev, int onoff)
 	struct i2c_client *client = NULL;
 
 	mcu = (struct is_mcu *)v4l2_get_subdevdata(subdev);
-	if (!mcu) {
+	if(!mcu) {
 		err("%s, mcu is NULL", __func__);
 		ret = -EINVAL;
 		return ret;
@@ -1928,7 +1648,7 @@ int is_mcu_deinit_aperture(struct v4l2_subdev *subdev, int onoff)
 
 	/* wait control register to idle */
 	do {
-		ret = is_ois_get_reg(client, 0x61, &data);
+		ret = is_ois_i2c_read(client, 0x61, &data);
 		if (ret) {
 			err("i2c read fail\n");
 			goto exit;
@@ -1942,14 +1662,14 @@ int is_mcu_deinit_aperture(struct v4l2_subdev *subdev, int onoff)
 
 	info("mcu status = %d", data);
 
-	ret = is_ois_set_reg(client, 0x63, 0x2);
+	ret = is_ois_i2c_write(client, 0x63, 0x2);
 	if (ret) {
 		err("i2c read fail\n");
 		goto exit;
 	}
 
 	/* start aperture control */
-	ret = is_ois_set_reg(client, 0x61, 0x01);
+	ret = is_ois_i2c_write(client, 0x61, 0x01);
 	if (ret) {
 		err("i2c read fail\n");
 		goto exit;
@@ -1986,7 +1706,7 @@ void is_mcu_set_aperture_onboot(struct is_core *core)
 
 	/* wait control register to idle */
 	do {
-		ret = is_ois_get_reg(client, 0x61, &data);
+		ret = is_ois_i2c_read(client, 0x61, &data);
 		if (ret) {
 			err("i2c read fail\n");
 		}
@@ -1999,13 +1719,13 @@ void is_mcu_set_aperture_onboot(struct is_core *core)
 
 	info("mcu status = %d", data);
 
-	ret = is_ois_set_reg(client, 0x63, 0x2);
+	ret = is_ois_i2c_write(client, 0x63, 0x2);
 	if (ret) {
 		err("i2c read fail\n");
 	}
 
 	/* start aperture control */
-	ret = is_ois_set_reg(client, 0x61, 0x01);
+	ret = is_ois_i2c_write(client, 0x61, 0x01);
 	if (ret) {
 		err("i2c read fail\n");
 	}
@@ -2039,7 +1759,7 @@ bool is_mcu_halltest_aperture(struct v4l2_subdev *subdev, u16 *hall_value)
 
 	/* wait control register to idle */
 	do {
-		ret = is_ois_get_reg(client, 0x61, &data);
+		ret = is_ois_i2c_read(client, 0x61, &data);
 		if (ret) {
 			err("i2c read fail\n");
 			result = false;
@@ -2057,7 +1777,7 @@ bool is_mcu_halltest_aperture(struct v4l2_subdev *subdev, u16 *hall_value)
 
 	info("mcu status = %d", data);
 
-	ret = is_ois_set_reg(client, 0x61, 0x10);
+	ret = is_ois_i2c_write(client, 0x61, 0x10);
 	if (ret) {
 		err("i2c read fail\n");
 		result = false;
@@ -2068,7 +1788,7 @@ bool is_mcu_halltest_aperture(struct v4l2_subdev *subdev, u16 *hall_value)
 	retry = 3;
 
 	do {
-		ret = is_ois_get_reg(client, 0x61, &data);
+		ret = is_ois_i2c_read(client, 0x61, &data);
 		if (ret) {
 			err("i2c read fail\n");
 			result = false;
@@ -2084,7 +1804,7 @@ bool is_mcu_halltest_aperture(struct v4l2_subdev *subdev, u16 *hall_value)
 		msleep(5);
 	} while (data);
 
-	ret = is_ois_get_reg_u16(client, 0x002C, data_array);
+	ret = is_ois_i2c_read_multi(client, 0x002C, data_array, 2);
 	if (ret) {
 		err("i2c read fail\n");
 		result = false;
@@ -2106,11 +1826,11 @@ signed long long hex2float_kernel(unsigned int hex_data, int endian)
 	unsigned int s,e,m;
 	signed long long res;
 
-	if (endian == eBIG_ENDIAN) hex_data = SWAP32(hex_data);
+	if(endian == eBIG_ENDIAN) hex_data = SWAP32(hex_data);
 
 	s = hex_data>>31, e = (hex_data>>23)&0xff, m = hex_data&0x7fffff;
 	res = (e >= 150) ? ((scale*(8388608 + m))<<(e-150)) : ((scale*(8388608 + m))>>(150-e));
-	if (s == 1) res *= -1;
+	if(s == 1) res *= -1;
 
 	return res;
 }
@@ -2121,7 +1841,7 @@ void is_status_check_mcu(struct i2c_client *client)
 	int retry_count = 0;
 
 	do {
-		is_ois_get_reg(client, 0x000E, &ois_status_check);
+		is_ois_i2c_read(client, 0x000E, &ois_status_check);
 		if (ois_status_check == 0x14)
 			break;
 		usleep_range(1000,1000);
@@ -2165,7 +1885,7 @@ int fimc_calculate_shift_value_mcu(struct v4l2_subdev *subdev)
 	WARN_ON(!subdev);
 
 	mcu = (struct is_mcu *)v4l2_get_subdevdata(subdev);
-	if (!mcu) {
+	if(!mcu) {
 		err("%s, mcu is NULL", __func__);
 		ret = -EINVAL;
 		return ret;
@@ -2177,11 +1897,11 @@ int fimc_calculate_shift_value_mcu(struct v4l2_subdev *subdev)
 	I2C_MUTEX_LOCK(ois->i2c_lock);
 
 	/* use user data */
-	ret |= is_ois_set_reg(ois->client, 0x000F, 0x40);
+	ret |= is_ois_i2c_write(ois->client, 0x000F, 0x40);
 	cal_data[0] = 0x00;
 	cal_data[1] = 0x02;
-	ret |= is_ois_set_reg_u16(client, 0x0010, cal_data);
-	ret |= is_ois_set_reg(client, 0x000E, 0x04);
+	ret |= is_ois_i2c_write_multi(client, 0x0010, cal_data, 4);
+	ret |= is_ois_i2c_write(client, 0x000E, 0x04);
 	if (ret < 0) {
 #ifdef USE_CAMERA_HW_BIG_DATA
 		device = v4l2_get_subdev_hostdata(subdev);
@@ -2198,22 +1918,22 @@ int fimc_calculate_shift_value_mcu(struct v4l2_subdev *subdev)
 
 	is_status_check_mcu(client);
 #ifdef OIS_CENTERING_SHIFT_ENABLE
-	is_ois_get_reg_multi(client, R_OIS_CMD_REAR_XGG1, read_multi, 4);
+	is_ois_i2c_read_multi(client, 0x0254, read_multi, 4);
 	Wide_XGG_Hex = (read_multi[3] << 24) | (read_multi[2] << 16) | (read_multi[1] << 8) | (read_multi[0]);
 
-	is_ois_get_reg_multi(client, R_OIS_CMD_REAR2_XGG1, read_multi, 4);
+	is_ois_i2c_read_multi(client, 0x0554, read_multi, 4);
 	Tele_XGG_Hex = (read_multi[3] << 24) | (read_multi[2] << 16) | (read_multi[1] << 8) | (read_multi[0]);
 
-	is_ois_get_reg_multi(client, R_OIS_CMD_REAR_YGG1, read_multi, 4);
+	is_ois_i2c_read_multi(client, 0x0258, read_multi, 4);
 	Wide_YGG_Hex = (read_multi[3] << 24) | (read_multi[2] << 16) | (read_multi[1] << 8) | (read_multi[0]);
 
-	is_ois_get_reg_multi(client, R_OIS_CMD_REAR2_YGG1, read_multi, 4);
+	is_ois_i2c_read_multi(client, 0x0558, read_multi, 4);
 	Tele_YGG_Hex = (read_multi[3] << 24) | (read_multi[2] << 16) | (read_multi[1] << 8) | (read_multi[0]);
 
-	Wide_XGG = hex2float_kernel(Wide_XGG_Hex, eLIT_ENDIAN); // unit : 1/SCALE
-	Wide_YGG = hex2float_kernel(Wide_YGG_Hex, eLIT_ENDIAN); // unit : 1/SCALE
-	Tele_XGG = hex2float_kernel(Tele_XGG_Hex, eLIT_ENDIAN); // unit : 1/SCALE
-	Tele_YGG = hex2float_kernel(Tele_YGG_Hex, eLIT_ENDIAN); // unit : 1/SCALE
+	Wide_XGG = hex2float_kernel(Wide_XGG_Hex,eLIT_ENDIAN); // unit : 1/SCALE
+	Wide_YGG = hex2float_kernel(Wide_YGG_Hex,eLIT_ENDIAN); // unit : 1/SCALE
+	Tele_XGG = hex2float_kernel(Tele_XGG_Hex,eLIT_ENDIAN); // unit : 1/SCALE
+	Tele_YGG = hex2float_kernel(Tele_YGG_Hex,eLIT_ENDIAN); // unit : 1/SCALE
 
 	is_sec_get_cal_buf(&cal_buf);
 
@@ -2255,7 +1975,7 @@ int fimc_calculate_shift_value_mcu(struct v4l2_subdev *subdev)
 	ois_centering_shift_y_rear2 = (int)RND_DIV(Tele_Yshift, scale);
 #endif
 
-	is_ois_get_reg(client, R_OIS_CMD_BYPASS_DEVICE_ID1, &shift_available);
+	is_ois_i2c_read(client, 0x0100, &shift_available);
 	if (shift_available != 0x11) {
 		ois->ois_shift_available = false;
 		dbg_ois("%s, OIS AF CAL(0x%x) does not installed.\n", __func__, shift_available);
@@ -2266,12 +1986,12 @@ int fimc_calculate_shift_value_mcu(struct v4l2_subdev *subdev)
 		for (i = 0; i < 9; i++) {
 			cal_data[0] = 0;
 			cal_data[1] = 0;
-			is_ois_get_reg_u16(client, 0x0110 + (i * 2), cal_data);
+			is_ois_i2c_read_multi(client, 0x0110 + (i * 2), cal_data, 2);
 			ois_shift_x_cal = (cal_data[1] << 8) | (cal_data[0]);
 
 			cal_data[0] = 0;
 			cal_data[1] = 0;
-			is_ois_get_reg_u16(client, 0x0122 + (i * 2), cal_data);
+			is_ois_i2c_read_multi(client, 0x0122 + (i * 2), cal_data, 2);
 			ois_shift_y_cal = (cal_data[1] << 8) | (cal_data[0]);
 
 			if (ois_shift_x_cal > (short)32767)
@@ -2287,7 +2007,7 @@ int fimc_calculate_shift_value_mcu(struct v4l2_subdev *subdev)
 	}
 
 	shift_available = 0;
-	is_ois_get_reg(client, R_OIS_CMD_BYPASS_DEVICE_ID2, &shift_available);
+	is_ois_i2c_read(client, 0x0101, &shift_available);
 	if (shift_available != 0x11) {
 		dbg_ois("%s, REAR2 OIS AF CAL(0x%x) does not installed.\n", __func__, shift_available);
 	} else {
@@ -2295,12 +2015,12 @@ int fimc_calculate_shift_value_mcu(struct v4l2_subdev *subdev)
 		for (i = 0; i < 9; i++) {
 			cal_data[0] = 0;
 			cal_data[1] = 0;
-			is_ois_get_reg_u16(client, 0x0140 + (i * 2), cal_data);
+			is_ois_i2c_read_multi(client, 0x0140 + (i * 2), cal_data, 2);
 			ois_shift_x_cal = (cal_data[1] << 8) | (cal_data[0]);
 
 			cal_data[0] = 0;
 			cal_data[1] = 0;
-			is_ois_get_reg_u16(client, 0x0152 + (i * 2), cal_data);
+			is_ois_i2c_read_multi(client, 0x0152 + (i * 2), cal_data, 2);
 			ois_shift_y_cal = (cal_data[1] << 8) | (cal_data[0]);
 
 			if (ois_shift_x_cal > (short)32767)
@@ -2331,28 +2051,6 @@ static int __init is_mcu_get_hw_rev(char *arg)
 early_param("androidboot.revision", is_mcu_get_hw_rev);
 #endif
 
-void is_ois_set_gyro_raw(struct i2c_client *client, long raw_data_x, long raw_data_y, long raw_data_z) {
-	int scale_factor = OIS_GYRO_SCALE_FACTOR;
-	u8 val[6];
-
-	raw_data_x = raw_data_x * scale_factor;
-	raw_data_y = raw_data_y * scale_factor;
-	raw_data_z = raw_data_z * scale_factor;
-
-	raw_data_x = raw_data_x / 1000;
-	raw_data_y = raw_data_y / 1000;
-	raw_data_z = raw_data_z / 1000;
-
-	val[0] = raw_data_x & 0x00FF;
-	val[1] = (raw_data_x & 0xFF00) >> 8;
-	val[2] = raw_data_y & 0x00FF;
-	val[3] = (raw_data_y & 0xFF00) >> 8;
-	val[4] = raw_data_z & 0x00FF;
-	val[5] = (raw_data_z & 0xFF00) >> 8;
-
-	is_ois_set_reg_multi(client, R_OIS_CMD_RAW_DEBUG_X1, val, 6);
-}
-
 int is_ois_init_mcu(struct v4l2_subdev *subdev)
 {
 	int ret = 0;
@@ -2360,19 +2058,24 @@ int is_ois_init_mcu(struct v4l2_subdev *subdev)
 	u8 read_gyrocalcen = 0;
 #endif
 	u8 val = 0;
+	u8 gyro_orientation = 0;
+	u8 wx_pole = 0;
+	u8 wy_pole = 0;
+#ifdef CAMERA_2ND_OIS
+	u8 tx_pole = 0;
+	u8 ty_pole = 0;
+#endif
 	int retries = 10;
 	struct is_mcu *mcu = NULL;
 	struct is_ois *ois = NULL;
 	struct i2c_client *client = NULL;
 	struct is_module_enum *module = NULL;
 	struct is_device_sensor_peri *sensor_peri = NULL;
-	u8 buf[5];	/* wx_pole, wy_pole, gyro_orientation, tx_pole, ty_pole */
-	u16 reg;
 
 	WARN_ON(!subdev);
 
 	mcu = (struct is_mcu *)v4l2_get_subdevdata(subdev);
-	if (!mcu) {
+	if(!mcu) {
 		err("%s, mcu is NULL", __func__);
 		ret = -EINVAL;
 		return ret;
@@ -2447,10 +2150,9 @@ int is_ois_init_mcu(struct v4l2_subdev *subdev)
 		I2C_MUTEX_LOCK(ois->i2c_lock);
 
 		do {
-			reg = R_OIS_CMD_STATUS;
-			ret = is_ois_get_reg(client, reg, &val);
+			ret = is_ois_i2c_read(client, 0x0001, &val);
 			if (ret != 0) {
-				MCU_GET_ERR_PRINT(reg);
+				err("i2c read fail (0x0001)\n");
 				val = -EIO;
 				break;
 			}
@@ -2462,43 +2164,42 @@ int is_ois_init_mcu(struct v4l2_subdev *subdev)
 		} while (val != 0x01);
 
 		if (val == 0x01) {
-			ret = is_ois_set_reg_multi(client, R_OIS_CMD_REAR_XGG1,  ois_pinfo.wide_romdata.xgg, 4);
-			ret |= is_ois_set_reg_multi(client, R_OIS_CMD_REAR_YGG1, ois_pinfo.wide_romdata.ygg, 4);
+			ret = is_ois_i2c_write_multi(client, 0x0254,  ois_pinfo.wide_romdata.xgg, 6);
+			ret |= is_ois_i2c_write_multi(client, 0x0258, ois_pinfo.wide_romdata.ygg, 6);
 #ifdef CAMERA_2ND_OIS
-			ret |= is_ois_set_reg_multi(client, R_OIS_CMD_REAR2_XGG1, ois_pinfo.tele_romdata.xgg, 4);
-			ret |= is_ois_set_reg_multi(client, R_OIS_CMD_REAR2_YGG1, ois_pinfo.tele_romdata.ygg, 4);
+			ret |= is_ois_i2c_write_multi(client, 0x0554, ois_pinfo.tele_romdata.xgg, 6);
+			ret |= is_ois_i2c_write_multi(client, 0x0558, ois_pinfo.tele_romdata.ygg, 6);
 #endif
 			if (ret < 0)
 				err("ois gyro data write is fail");
 
-#ifndef SIMPLIFY_OIS_INIT
-			ret = is_ois_set_reg_u16(client, R_OIS_CMD_XCOEF_M1_1,  ois_pinfo.wide_romdata.xcoef);
-			ret |= is_ois_set_reg_u16(client, R_OIS_CMD_YCOEF_M1_1, ois_pinfo.wide_romdata.ycoef);
+			ret = is_ois_i2c_write_multi(client, 0x0442,  ois_pinfo.wide_romdata.xcoef, 4);
+			ret |= is_ois_i2c_write_multi(client, 0x0444, ois_pinfo.wide_romdata.ycoef, 4);
 #ifdef CAMERA_2ND_OIS
-			ret |= is_ois_set_reg_u16(client, R_OIS_CMD_XCOEF_M2_1, ois_pinfo.tele_romdata.xcoef);
-			ret |= is_ois_set_reg_u16(client, R_OIS_CMD_YCOEF_M2_1, ois_pinfo.tele_romdata.ycoef);
+			ret |= is_ois_i2c_write_multi(client, 0x0446, ois_pinfo.tele_romdata.xcoef, 4);
+			ret |= is_ois_i2c_write_multi(client, 0x0448, ois_pinfo.tele_romdata.ycoef, 4);
 #endif
-#endif
-
 			if (ret < 0)
 				err("ois coef data write is fail");
-
-			/* ENABLE DUAL SHIFT for ois_center_shift */
-			ret = is_ois_set_reg(client, R_OIS_CMD_ENABLE_DUALCAL, 0x01);
+#ifdef CAMERA_2ND_OIS
+			/* ENABLE DUAL SHIFT */
+			ret = is_ois_i2c_write(client, 0x0440, 0x01);
 			if (ret < 0)
 				err("ois dual shift is fail");
-
-			buf[0] = mcu_init.ois_gyro_list[0];
-			buf[1] = mcu_init.ois_gyro_list[1];
-			buf[2] = mcu_init.ois_gyro_list[2];
-#ifdef CAMERA_2ND_OIS
-			buf[3] = mcu_init.ois_gyro_list[3];
-			buf[4] = mcu_init.ois_gyro_list[4];
 #endif
-
-			ret = is_ois_set_reg_multi(client, R_OIS_CMD_GYRO_POLA_X, buf, 3);
+			wx_pole = mcu_init.ois_gyro_list[0];
+			wy_pole = mcu_init.ois_gyro_list[1];
+			gyro_orientation = mcu_init.ois_gyro_list[2];
 #ifdef CAMERA_2ND_OIS
-			ret = is_ois_set_reg_u16(client, R_OIS_CMD_GYRO_POLA_X_M2, buf + 3);
+			tx_pole = mcu_init.ois_gyro_list[3];
+			ty_pole = mcu_init.ois_gyro_list[4];
+#endif
+			ret = is_ois_i2c_write(client, 0x0240, wx_pole);	/* WIDE GYRO POLA X M1 */
+			ret |= is_ois_i2c_write(client, 0x0241, wy_pole);	/* WIED GYRO POLA Y M1 */
+			ret |= is_ois_i2c_write(client, 0x0242, gyro_orientation);	/* GYRO ORIENT */
+#ifdef CAMERA_2ND_OIS
+			ret |= is_ois_i2c_write(client, 0x0552, tx_pole);
+			ret |= is_ois_i2c_write(client, 0x0553, ty_pole);
 #endif
 			info("%s gyro init data applied\n", __func__);
 		}
@@ -2514,8 +2215,6 @@ int is_ois_init_mcu(struct v4l2_subdev *subdev)
 		ois_wide_init = true;
 	}
 
-	ois_mcu_get_efs_data(client);
-
 	info("%s\n", __func__);
 	return ret;
 }
@@ -2525,12 +2224,11 @@ int is_ois_deinit_mcu(struct v4l2_subdev *subdev)
 	int ret = 0;
 	struct is_mcu *mcu = NULL;
 	struct i2c_client *client = NULL;
-	u16 reg;
 
 	WARN_ON(!subdev);
 
 	mcu = (struct is_mcu *)v4l2_get_subdevdata(subdev);
-	if (!mcu) {
+	if(!mcu) {
 		err("%s, mcu subdev is NULL", __func__);
 		ret = -EINVAL;
 		return ret;
@@ -2544,10 +2242,10 @@ int is_ois_deinit_mcu(struct v4l2_subdev *subdev)
 	}
 
 	if (ois_hw_check) {
-		reg = R_OIS_CMD_START;
-		ret = is_ois_set_reg(client, reg, 0x00);	/* 0 : ois servo off, 1 : ois servo on */
-		if (ret)
-			MCU_SET_ERR_PRINT(reg);
+		ret = is_ois_i2c_write(client, 0x0000, 0x00);	/* 0 : ois servo off, 1 : ois servo on */
+		if (ret) {
+			err("i2c read fail\n");
+		}
 
 		usleep_range(2000, 2100);
 	}
@@ -2569,18 +2267,15 @@ int is_ois_set_ggfadeupdown_mcu(struct v4l2_subdev *subdev, int up, int down)
 	u8 status = 0;
 	int retries = 100;
 	u8 data[2];
-#ifndef SIMPLIFY_OIS_INIT
-	u8 write_data[4] = {0, };
-#endif
+	u8 write_data[4] = {0,};
 #ifdef USE_OIS_SLEEP_MODE
 	u8 read_sensorStart = 0;
 #endif
-	u16 reg;
 
 	WARN_ON(!subdev);
 
 	mcu = (struct is_mcu *)v4l2_get_subdevdata(subdev);
-	if (!mcu) {
+	if(!mcu) {
 		err("%s, mcu subdev is NULL", __func__);
 		ret = -EINVAL;
 		return ret;
@@ -2599,47 +2294,41 @@ int is_ois_set_ggfadeupdown_mcu(struct v4l2_subdev *subdev, int up, int down)
 
 #ifdef CAMERA_2ND_OIS
 	if (ois->ois_power_mode < OIS_POWER_MODE_SINGLE) {
-		reg = R_OIS_CMD_OIS_SEL;
-		ret = is_ois_set_reg(client, reg, 0x03);
+		ret = is_ois_i2c_write(client, 0x00BE, 0x03);
 		if (ret < 0) {
-			MCU_SET_ERR_PRINT(reg);
+			err("ois Actuator output write is fail");
 			I2C_MUTEX_UNLOCK(ois->i2c_lock);
 			return ret;
 		}
 	}
 #else
-	reg = R_OIS_CMD_OIS_SEL;
-	ret = is_ois_set_reg(client, reg, 0x01);
+	ret = is_ois_i2c_write(client, 0x00BE, 0x03);
 	if (ret < 0) {
-		MCU_SET_ERR_PRINT(reg);
+		err("ois Actuator output write is fail");
 		I2C_MUTEX_UNLOCK(ois->i2c_lock);
 		return ret;
 	}
 #endif
 
 	/* Wide af position value */
-	reg = R_OIS_CMD_REAR_AF;
-	ret = is_ois_set_reg(client, reg, 0x00);
+	ret = is_ois_i2c_write(client, 0x003A, 0x00);
 	if (ret < 0) {
-		MCU_SET_ERR_PRINT(reg);
+		err("ois wide af write is fail");
 		I2C_MUTEX_UNLOCK(ois->i2c_lock);
 		return ret;
 	}
 
-#ifdef CAMERA_2ND_OIS
 	/* Tele af position value */
-	reg = R_OIS_CMD_REAR2_AF;
-	ret = is_ois_set_reg(client, reg, 0x00);
+	ret = is_ois_i2c_write(client, 0x003B, 0x00);
 	if (ret < 0) {
-		MCU_SET_ERR_PRINT(reg);
+		err("ois tele af write is fail");
 		I2C_MUTEX_UNLOCK(ois->i2c_lock);
 		return ret;
 	}
-#endif	
-	reg = R_OIS_CMD_CACTRL_WRITE;
-	ret = is_ois_set_reg(client, reg, 0x01);
+
+	ret = is_ois_i2c_write(client, 0x0039, 0x01);
 	if (ret < 0) {
-		MCU_SET_ERR_PRINT(reg);
+		err("ois cactrl write is fail");
 		I2C_MUTEX_UNLOCK(ois->i2c_lock);
 		return ret;
 	}
@@ -2649,19 +2338,17 @@ int is_ois_set_ggfadeupdown_mcu(struct v4l2_subdev *subdev, int up, int down)
 	 * write 0x3F558106
 	 * write 0x3F558106
 	 */
-#ifndef SIMPLIFY_OIS_INIT
 	write_data[0] = 0x06;
 	write_data[1] = 0x81;
 	write_data[2] = 0x55;
 	write_data[3] = 0x3F;
-	is_ois_set_reg_multi(client, R_OIS_CMD_ANGLE_COMP1, write_data, 4);
+	is_ois_i2c_write_multi(client, 0x0348, write_data, 6);
 
 	write_data[0] = 0x06;
 	write_data[1] = 0x81;
 	write_data[2] = 0x55;
 	write_data[3] = 0x3F;
-	is_ois_set_reg_multi(client, R_OIS_CMD_ANGLE_COMP5, write_data, 4);
-#endif
+	is_ois_i2c_write_multi(client, 0x03D8, write_data, 6);
 
 #ifdef USE_OIS_SLEEP_MODE
 	/* if camera is already started, skip VDIS setting */
@@ -2674,24 +2361,22 @@ int is_ois_set_ggfadeupdown_mcu(struct v4l2_subdev *subdev, int up, int down)
 	/* set fadeup */
 	data[0] = up & 0xFF;
 	data[1] = (up >> 8) & 0xFF;
-	reg = R_OIS_CMD_FADE_UP1;
-	ret = is_ois_set_reg_u16(client, reg, data);
+	ret = is_ois_i2c_write_multi(client, 0x0238, data, 4);
 	if (ret < 0)
-		MCU_SET_ERR_PRINT(reg);
+		err("%s i2c write fail\n", __func__);
 
 	/* set fadedown */
 	data[0] = down & 0xFF;
 	data[1] = (down >> 8) & 0xFF;
-	reg = R_OIS_CMD_FADE_DOWN1;
-	ret = is_ois_set_reg_u16(client, reg, data);
+	ret = is_ois_i2c_write_multi(client, 0x023a, data, 4);
 	if (ret < 0)
-		MCU_SET_ERR_PRINT(reg);
+		err("%s i2c write fail\n", __func__);
 
 	/* wait idle status
 	 * 100msec delay is needed between "ois_power_on" and "ois_mode_s6".
 	 */
 	do {
-		is_ois_get_reg(client, R_OIS_CMD_STATUS, &status);
+		is_ois_i2c_read(client, 0x0001, &status);
 		if (status == 0x01 || status == 0x13)
 			break;
 		if (--retries < 0) {
@@ -2719,7 +2404,7 @@ int is_set_ois_mode_mcu(struct v4l2_subdev *subdev, int mode)
 	WARN_ON(!subdev);
 
 	mcu = (struct is_mcu *)v4l2_get_subdevdata(subdev);
-	if (!mcu) {
+	if(!mcu) {
 		err("%s, mcu subdev is NULL", __func__);
 		ret = -EINVAL;
 		return ret;
@@ -2752,40 +2437,40 @@ int is_set_ois_mode_mcu(struct v4l2_subdev *subdev, int mode)
 	I2C_MUTEX_LOCK(ois->i2c_lock);
 	switch(mode) {
 		case OPTICAL_STABILIZATION_MODE_STILL:
-			is_ois_set_reg(client, R_OIS_CMD_MODE, 0x00);
-			is_ois_set_reg(client, R_OIS_CMD_START, 0x01);
+			is_ois_i2c_write(client, 0x0002, 0x00);
+			is_ois_i2c_write(client, 0x0000, 0x01);
 			break;
 		case OPTICAL_STABILIZATION_MODE_VIDEO:
-			is_ois_set_reg(client, R_OIS_CMD_MODE, 0x01);
-			is_ois_set_reg(client, R_OIS_CMD_START, 0x01);
+			is_ois_i2c_write(client, 0x0002, 0x01);
+			is_ois_i2c_write(client, 0x0000, 0x01);
 			break;
 		case OPTICAL_STABILIZATION_MODE_CENTERING:
-			is_ois_set_reg(client, R_OIS_CMD_MODE, 0x05);
-			is_ois_set_reg(client, R_OIS_CMD_START, 0x01);
+			is_ois_i2c_write(client, 0x0002, 0x05);
+			is_ois_i2c_write(client, 0x0000, 0x01);
 			break;
 		case OPTICAL_STABILIZATION_MODE_STILL_ZOOM:
-			is_ois_set_reg(client, R_OIS_CMD_MODE, 0x13);
-			is_ois_set_reg(client, R_OIS_CMD_START, 0x01);
+			is_ois_i2c_write(client, 0x0002, 0x13);
+			is_ois_i2c_write(client, 0x0000, 0x01);
 			break;
 		case OPTICAL_STABILIZATION_MODE_VDIS:
-			is_ois_set_reg(client, R_OIS_CMD_MODE, 0x14);
-			is_ois_set_reg(client, R_OIS_CMD_START, 0x01);
+			is_ois_i2c_write(client, 0x0002, 0x14);
+			is_ois_i2c_write(client, 0x0000, 0x01);
 			break;
 		case OPTICAL_STABILIZATION_MODE_SINE_X:
-			is_ois_set_reg(client, R_OIS_CMD_SINE_1, 0x01);
-			is_ois_set_reg(client, R_OIS_CMD_SINE_2, 0x01);
-			is_ois_set_reg(client, R_OIS_CMD_SINE_3, 0x2D);
-			is_ois_set_reg(client, R_OIS_CMD_MODE, 0x03);
+			is_ois_i2c_write(client, 0x0018, 0x01);
+			is_ois_i2c_write(client, 0x0019, 0x01);
+			is_ois_i2c_write(client, 0x001A, 0x2D);
+			is_ois_i2c_write(client, 0x0002, 0x03);
 			msleep(20);
-			is_ois_set_reg(client, R_OIS_CMD_START, 0x01);
+			is_ois_i2c_write(client, 0x0000, 0x01);
 			break;
 		case OPTICAL_STABILIZATION_MODE_SINE_Y:
-			is_ois_set_reg(client, R_OIS_CMD_SINE_1, 0x02);
-			is_ois_set_reg(client, R_OIS_CMD_SINE_2, 0x01);
-			is_ois_set_reg(client, R_OIS_CMD_SINE_3, 0x2D);
-			is_ois_set_reg(client, R_OIS_CMD_MODE, 0x03);
+			is_ois_i2c_write(client, 0x0018, 0x02);
+			is_ois_i2c_write(client, 0x0019, 0x01);
+			is_ois_i2c_write(client, 0x001A, 0x2D);
+			is_ois_i2c_write(client, 0x0002, 0x03);
 			msleep(20);
-			is_ois_set_reg(client, R_OIS_CMD_START, 0x01);
+			is_ois_i2c_write(client, 0x0000, 0x01);
 			break;
 		default:
 			dbg_ois("%s: ois_mode value(%d)\n", __func__, mode);
@@ -2805,12 +2490,11 @@ int is_ois_shift_compensation_mcu(struct v4l2_subdev *subdev, int position, int 
 	struct is_module_enum *module = NULL;
 	struct is_device_sensor_peri *sensor_peri = NULL;
 	int position_changed;
-	u16 reg;
 
 	WARN_ON(!subdev);
 
 	mcu = (struct is_mcu *)v4l2_get_subdevdata(subdev);
-	if (!mcu) {
+	if(!mcu) {
 		err("%s, mcu subdev is NULL", __func__);
 		ret = -EINVAL;
 		goto p_err;
@@ -2839,20 +2523,18 @@ int is_ois_shift_compensation_mcu(struct v4l2_subdev *subdev, int position, int 
 
 	if (module->position == SENSOR_POSITION_REAR && ois->af_pos_wide != position_changed) {
 		/* Wide af position value */
-		reg = R_OIS_CMD_REAR_AF;
-		ret = is_ois_set_reg(client, reg, (u8)position_changed);
+		ret = is_ois_i2c_write(client, 0x003A, (u8)position_changed);
 		if (ret < 0) {
-			MCU_SET_ERR_PRINT(reg);
+			err("ois wide af write is fail");
 			I2C_MUTEX_UNLOCK(ois->i2c_lock);
 			return ret;
 		}
 		ois->af_pos_wide = position_changed;
 	} else if (module->position == SENSOR_POSITION_REAR2 && ois->af_pos_tele != position_changed) {
 		/* Tele af position value */
-		reg = R_OIS_CMD_REAR2_AF;
-		ret = is_ois_set_reg(client, reg, (u8)position_changed);
+		ret = is_ois_i2c_write(client, 0x003B, (u8)position_changed);
 		if (ret < 0) {
-			MCU_SET_ERR_PRINT(reg);
+			err("ois tele af write is fail");
 			I2C_MUTEX_UNLOCK(ois->i2c_lock);
 			return ret;
 		}
@@ -2873,22 +2555,17 @@ int is_ois_self_test_mcu(struct is_core *core)
 	u16 x_gyro_log = 0, y_gyro_log = 0;
 	int retries = 30;
 	struct i2c_client *client = is_mcu_i2c_get_client(core);
-	u16 reg;
 
 	info("%s : E\n", __func__);
-#if IS_ENABLED(CONFIG_CAMERA_USE_AOIS)
-	cam_ois_set_aois_fac_mode_on();
-#endif
-	reg = R_OIS_CMD_GYRO_CAL;
-	ret = is_ois_set_reg(client, reg, 0x08);
-	if (ret)
-		MCU_SET_ERR_PRINT(reg);
+
+	ret = is_ois_i2c_write(client, 0x0014, 0x08);
+	if (ret) {
+		err("i2c write fail (0x0014)\n");
+	}
 
 	do {
-		reg = R_OIS_CMD_GYRO_CAL;
-		ret = is_ois_get_reg(client, reg, &val);
+		ret = is_ois_i2c_read(client, 0x0014, &val);
 		if (ret != 0) {
-			MCU_GET_ERR_PRINT(reg);
 			val = -EIO;
 			break;
 		}
@@ -2899,31 +2576,26 @@ int is_ois_self_test_mcu(struct is_core *core)
 		}
 	} while (val);
 
-	reg = R_OIS_CMD_ERROR_STATUS;
-	ret = is_ois_get_reg(client, reg, &val);
+	ret = is_ois_i2c_read(client, 0x0004, &val);
 	if (ret != 0) {
-		MCU_GET_ERR_PRINT(reg);
+		err("i2c read fail (0x0004)\n");
 		val = -EIO;
 	}
 
 	/* Gyro selfTest result */
-	is_ois_get_reg(client, R_OIS_CMD_GYRO_VAL_X, &reg_val);
+	is_ois_i2c_read(client, 0x00EC, &reg_val);
 	x = reg_val;
-	is_ois_get_reg(client, R_OIS_CMD_GYRO_LOG_X, &reg_val);
+	is_ois_i2c_read(client, 0x00ED, &reg_val);
 	x_gyro_log = (reg_val << 8) | x;
 
-	is_ois_get_reg(client, R_OIS_CMD_GYRO_VAL_Y, &reg_val);
+	is_ois_i2c_read(client, 0x00EE, &reg_val);
 	y = reg_val;
-	is_ois_get_reg(client, R_OIS_CMD_GYRO_LOG_Y, &reg_val);
+	is_ois_i2c_read(client, 0x00EF, &reg_val);
 	y_gyro_log = (reg_val << 8) | y;
 
 	info("%s(GSTLOG0=%d, GSTLOG1=%d)\n", __func__, x_gyro_log, y_gyro_log);
 
 	info("%s(%d) : X\n", __func__, val);
-#if IS_ENABLED(CONFIG_CAMERA_USE_AOIS)
-	cam_ois_set_aois_fac_mode_off();
-#endif
-
 	return (int)val;
 }
 
@@ -2939,17 +2611,16 @@ bool is_ois_sine_wavecheck_rear2_mcu(struct is_core *core,
 	u8 u8_sinx_count[2] = {0, }, u8_siny_count[2] = {0, };
 	u8 u8_sinx[2] = {0, }, u8_siny[2] = {0, };
 	struct i2c_client *client = is_mcu_i2c_get_client(core);
-	u16 reg;
 
-	ret = is_ois_set_reg(client, R_OIS_CMD_OIS_SEL, 0x03); /* OIS SEL (wide : 1 , tele : 2, both : 3 ). */
-	ret |= is_ois_set_reg(client, R_OIS_CMD_THRESH_ERR_LEV, (u8)threshold); /* error threshold level. */
-	ret |= is_ois_set_reg(client, R_OIS_CMD_THRESH_ERR_LEV_M2, (u8)threshold); /* error threshold level. */
-	ret |= is_ois_set_reg(client, R_OIS_CMD_ERR_VAL_CNT, 0x0); /* count value for error judgement level. */
-	ret |= is_ois_set_reg(client, R_OIS_CMD_FREQ_LEV, 0x05); /* frequency level for measurement. */
-	ret |= is_ois_set_reg(client, R_OIS_CMD_AMPLI_LEV, 0x2A); /* amplitude level for measurement. */
-	ret |= is_ois_set_reg(client, R_OIS_CMD_DUM_PULSE, 0x03); /* dummy pulse setting. */
-	ret |= is_ois_set_reg(client, R_OIS_CMD_VYVLE_LEV, 0x02); /* vyvle level for measurement. */
-	ret |= is_ois_set_reg(client, R_OIS_CMD_START_WAVE_CHECK, 0x01); /* start sine wave check operation */
+	ret = is_ois_i2c_write(client, 0x00BE, 0x03); /* OIS SEL (wide : 1 , tele : 2, both : 3 ). */
+	ret |= is_ois_i2c_write(client, 0x0052, (u8)threshold); /* error threshold level. */
+	ret |= is_ois_i2c_write(client, 0x005B, (u8)threshold); /* error threshold level. */
+	ret |= is_ois_i2c_write(client, 0x0053, 0x0); /* count value for error judgement level. */
+	ret |= is_ois_i2c_write(client, 0x0054, 0x05); /* frequency level for measurement. */
+	ret |= is_ois_i2c_write(client, 0x0055, 0x2A); /* amplitude level for measurement. */
+	ret |= is_ois_i2c_write(client, 0x0056, 0x03); /* dummy pulse setting. */
+	ret |= is_ois_i2c_write(client, 0x0057, 0x02); /* vyvle level for measurement. */
+	ret |= is_ois_i2c_write(client, 0x0050, 0x01); /* start sine wave check operation */
 	if (ret) {
 		err("i2c write fail\n");
 		goto exit;
@@ -2957,10 +2628,9 @@ bool is_ois_sine_wavecheck_rear2_mcu(struct is_core *core,
 
 	retries = 10;
 	do {
-		reg = R_OIS_CMD_START_WAVE_CHECK;
-		ret = is_ois_get_reg(client, reg, &val);
+		ret = is_ois_i2c_read(client, 0x0050, &val);
 		if (ret) {
-			MCU_GET_ERR_PRINT(reg);
+			err("i2c read fail\n");
 			goto exit;
 		}
 
@@ -2972,52 +2642,51 @@ bool is_ois_sine_wavecheck_rear2_mcu(struct is_core *core,
 		}
 	} while (val);
 
-	reg = R_OIS_CMD_AUTO_TEST_RESULT;
-	ret = is_ois_get_reg(client, reg, &buf);
+	ret = is_ois_i2c_read(client, 0x0051, &buf);
 	if (ret) {
-		MCU_GET_ERR_PRINT(reg);
+		err("i2c read fail\n");
 		goto exit;
 	}
 
 	*result = (int)buf;
 
-	ret = is_ois_get_reg_u16(client, R_OIS_CMD_REAR_SINX_COUNT1, u8_sinx_count);
+	ret = is_ois_i2c_read_multi(client, 0x00C0, u8_sinx_count, 2);
 	sinx_count = (u8_sinx_count[1] << 8) | u8_sinx_count[0];
 	if (sinx_count > 0x7FFF) {
 		sinx_count = -((sinx_count ^ 0xFFFF) + 1);
 	}
-	ret |= is_ois_get_reg_u16(client, R_OIS_CMD_REAR_SINY_COUNT1, u8_siny_count);
+	ret |= is_ois_i2c_read_multi(client, 0x00C2, u8_siny_count, 2);
 	siny_count = (u8_siny_count[1] << 8) | u8_siny_count[0];
 	if (siny_count > 0x7FFF) {
 		siny_count = -((siny_count ^ 0xFFFF) + 1);
 	}
-	ret |= is_ois_get_reg_u16(client, R_OIS_CMD_REAR_SINX_DIFF1, u8_sinx);
+	ret |= is_ois_i2c_read_multi(client, 0x00C4, u8_sinx, 2);
 	*sinx = (u8_sinx[1] << 8) | u8_sinx[0];
 	if (*sinx > 0x7FFF) {
 		*sinx = -((*sinx ^ 0xFFFF) + 1);
 	}
-	ret |= is_ois_get_reg_u16(client, R_OIS_CMD_REAR_SINY_DIFF1, u8_siny);
+	ret |= is_ois_i2c_read_multi(client, 0x00C6, u8_siny, 2);
 	*siny = (u8_siny[1] << 8) | u8_siny[0];
 	if (*siny > 0x7FFF) {
 		*siny = -((*siny ^ 0xFFFF) + 1);
 	}
 
-	ret |= is_ois_get_reg_u16(client, R_OIS_CMD_REAR2_SINX_COUNT1, u8_sinx_count);
+	ret |= is_ois_i2c_read_multi(client, 0x00E4, u8_sinx_count, 2);
 	sinx_count_2nd = (u8_sinx_count[1] << 8) | u8_sinx_count[0];
 	if (sinx_count_2nd > 0x7FFF) {
 		sinx_count_2nd = -((sinx_count_2nd ^ 0xFFFF) + 1);
 	}
-	ret |= is_ois_get_reg_u16(client, R_OIS_CMD_REAR2_SINY_COUNT1, u8_siny_count);
+	ret |= is_ois_i2c_read_multi(client, 0x00E6, u8_siny_count, 2);
 	siny_count_2nd = (u8_siny_count[1] << 8) | u8_siny_count[0];
 	if (siny_count_2nd > 0x7FFF) {
 		siny_count_2nd = -((siny_count_2nd ^ 0xFFFF) + 1);
 	}
-	ret |= is_ois_get_reg_u16(client, R_OIS_CMD_REAR2_SINX_DIFF1, u8_sinx);
+	ret |= is_ois_i2c_read_multi(client, 0x00E8, u8_sinx, 2);
 	*sinx_2nd = (u8_sinx[1] << 8) | u8_sinx[0];
 	if (*sinx_2nd > 0x7FFF) {
 		*sinx_2nd = -((*sinx_2nd ^ 0xFFFF) + 1);
 	}
-	ret |= is_ois_get_reg_u16(client, R_OIS_CMD_REAR2_SINY_DIFF1, u8_siny);
+	ret |= is_ois_i2c_read_multi(client, 0x00EA, u8_siny, 2);
 	*siny_2nd = (u8_siny[1] << 8) | u8_siny[0];
 	if (*siny_2nd > 0x7FFF) {
 		*siny_2nd = -((*siny_2nd ^ 0xFFFF) + 1);
@@ -3136,7 +2805,7 @@ int is_ois_set_power_mode_mcu(struct v4l2_subdev *subdev)
 	struct is_device_sensor_peri *sensor_peri = NULL;
 
 	mcu = (struct is_mcu*)v4l2_get_subdevdata(subdev);
-	if (!mcu) {
+	if(!mcu) {
 		err("%s, mcu subdev is NULL", __func__);
 		ret = -EINVAL;
 		return ret;
@@ -3169,7 +2838,7 @@ int is_ois_set_power_mode_mcu(struct v4l2_subdev *subdev)
 	}
 
 	ois = mcu->ois;
-	if (!ois) {
+	if(!ois) {
 		err("%s, ois subdev is NULL", __func__);
 		return -EINVAL;
 	}
@@ -3180,10 +2849,10 @@ int is_ois_set_power_mode_mcu(struct v4l2_subdev *subdev)
 	if ((dual_info->mode != IS_DUAL_MODE_NOTHING)
 		|| (dual_info->mode == IS_DUAL_MODE_NOTHING &&
 			module->position == SENSOR_POSITION_REAR2)) {
-		ret = is_ois_set_reg(client, R_OIS_CMD_OIS_SEL, 0x03);
+		ret = is_ois_i2c_write(client, 0x00BE, 0x03);
 		ois->ois_power_mode = OIS_POWER_MODE_DUAL;
 	} else {
-		ret = is_ois_set_reg(client, R_OIS_CMD_OIS_SEL, 0x01);
+		ret = is_ois_i2c_write(client, 0x00BE, 0x01);
 		ois->ois_power_mode = OIS_POWER_MODE_SINGLE;
 	}
 
@@ -3226,19 +2895,18 @@ void is_ois_enable_mcu(struct is_core *core)
 {
 	int ret = 0;
 	struct i2c_client *client = is_mcu_i2c_get_client(core);
-	u16 reg;
 
 	dbg_ois("%s : E\n", __func__);
 
-	reg = R_OIS_CMD_MODE;
-	ret = is_ois_set_reg(client, reg, 0x00);
-	if (ret)
-		MCU_SET_ERR_PRINT(reg);
+	ret = is_ois_i2c_write(client, 0x02, 0x00);
+	if (ret) {
+		err("i2c write fail\n");
+	}
 
-	reg = R_OIS_CMD_START;
-	ret = is_ois_set_reg(client, reg, 0x01);
-	if (ret)
-		MCU_SET_ERR_PRINT(reg);
+	ret = is_ois_i2c_write(client, 0x00, 0x01);
+	if (ret) {
+		err("i2c write fail\n");
+	}
 
 	dbg_ois("%s : X\n", __func__);
 }
@@ -3251,7 +2919,6 @@ void is_ois_reset_mcu(void *ois_core)
 	struct is_device_sensor *device = NULL;
 	struct i2c_client *client = NULL;
 	bool camera_running = false;
-	u16 reg;
 
 	info("%s : E\n", __func__);
 
@@ -3269,10 +2936,10 @@ void is_ois_reset_mcu(void *ois_core)
 	if (camera_running) {
 		info("%s : camera is running. reset ois gyro.\n", __func__);
 
-		reg = R_OIS_CMD_MODE;
-		ret = is_ois_set_reg(client, reg, 0x16);
-		if (ret)
-			MCU_SET_ERR_PRINT(reg);
+		ret = is_ois_i2c_write(client, 0x0002, 0x16);
+		if (ret) {
+			err("i2c write fail\n");
+		}
 
 		ois_pinfo.reset_check= true;
 	} else {
@@ -3289,23 +2956,17 @@ bool is_ois_gyro_cal_mcu(struct is_core *core, long *x_value, long *y_value, lon
 	int ret = 0;
 	u8 val = 0, x = 0, y = 0, z = 0;
 	int retries = 30;
-	int scale_factor = OIS_GYRO_SCALE_FACTOR;
+	int scale_factor = OIS_GYRO_SCALE_FACTOR_LSM6DSO;
 	int x_sum = 0, y_sum = 0, z_sum = 0;
 	bool result = false;
 	struct i2c_client *client = is_mcu_i2c_get_client(core);
-	u16 reg;
 
 	info("%s : E\n", __func__);
-#if IS_ENABLED(CONFIG_CAMERA_USE_AOIS)
-	cam_ois_set_aois_fac_mode_on();
-#endif
 
 	/* check ois status */
 	do {
-		reg = R_OIS_CMD_STATUS;
-		ret = is_ois_get_reg(client, reg, &val);
+		ret = is_ois_i2c_read(client, 0x0001, &val);
 		if (ret != 0) {
-			MCU_GET_ERR_PRINT(reg);
 			val = -EIO;
 			break;
 		}
@@ -3318,16 +2979,15 @@ bool is_ois_gyro_cal_mcu(struct is_core *core, long *x_value, long *y_value, lon
 
 	retries = 30;
 
-	reg = R_OIS_CMD_GYRO_CAL;
-	ret = is_ois_set_reg(client, reg, 0x01);
-	if (ret)
-		MCU_SET_ERR_PRINT(reg);
+	ret = is_ois_i2c_write(client, 0x0014, 0x01);
+	if (ret) {
+		err("i2c write fail (0x0014)\n");
+	}
 
 	do {
-		reg = R_OIS_CMD_GYRO_CAL;
-		ret = is_ois_get_reg(client, reg, &val);
+		ret = is_ois_i2c_read(client, 0x0014, &val);
 		if (ret != 0) {
-			MCU_GET_ERR_PRINT(reg);
+			err("i2c read fail (0x0014)\n");
 			val = -EIO;
 			break;
 		}
@@ -3339,11 +2999,10 @@ bool is_ois_gyro_cal_mcu(struct is_core *core, long *x_value, long *y_value, lon
 	} while (val);
 
 	/* Gyro result check */
-	reg = R_OIS_CMD_ERROR_STATUS;
-	ret = is_ois_get_reg(client, reg, &val);
+	ret = is_ois_i2c_read(client, 0x0004, &val);
 	if (ret != 0) {
-		MCU_GET_ERR_PRINT(reg);
 		val = -EIO;
+		err("i2c read fail (0x0004)\n");
 		goto exit;
 	}
 
@@ -3351,25 +3010,25 @@ bool is_ois_gyro_cal_mcu(struct is_core *core, long *x_value, long *y_value, lon
 		result = true;
 	}
 
-	is_ois_get_reg(client, R_OIS_CMD_RAW_DEBUG_X1, &val);
+	is_ois_i2c_read(client, 0x0248, &val);
 	x = val;
-	is_ois_get_reg(client, R_OIS_CMD_RAW_DEBUG_X2, &val);
+	is_ois_i2c_read(client, 0x0249, &val);
 	x_sum = (val << 8) | x;
 	if (x_sum > 0x7FFF) {
 		x_sum = -((x_sum ^ 0xFFFF) + 1);
 	}
 
-	is_ois_get_reg(client, R_OIS_CMD_RAW_DEBUG_Y1, &val);
+	is_ois_i2c_read(client, 0x024A, &val);
 	y = val;
-	is_ois_get_reg(client, R_OIS_CMD_RAW_DEBUG_Y2, &val);
+	is_ois_i2c_read(client, 0x024B, &val);
 	y_sum = (val << 8) | y;
 	if (y_sum > 0x7FFF) {
 		y_sum = -((y_sum ^ 0xFFFF) + 1);
 	}
 
-	is_ois_get_reg(client, R_OIS_CMD_RAW_DEBUG_Z1, &val);
+	is_ois_i2c_read(client, 0x024C, &val);
 	z = val;
-	is_ois_get_reg(client, R_OIS_CMD_RAW_DEBUG_Z2, &val);
+	is_ois_i2c_read(client, 0x024D, &val);
 	z_sum = (val << 8) | z;
 	if (z_sum > 0x7FFF) {
 		z_sum = -((z_sum ^ 0xFFFF) + 1);
@@ -3380,9 +3039,6 @@ bool is_ois_gyro_cal_mcu(struct is_core *core, long *x_value, long *y_value, lon
 	*z_value = z_sum * 1000 / scale_factor;
 
 exit:
-#if IS_ENABLED(CONFIG_CAMERA_USE_AOIS)
-	cam_ois_set_aois_fac_mode_off();
-#endif
 	info("%s X (x = %ld, y = %ld, z = %ld) : result = %d\n", __func__, *x_value, *y_value, *z_value, result);
 
 	return result;
@@ -3395,26 +3051,20 @@ bool is_ois_offset_test_mcu(struct is_core *core, long *raw_data_x, long *raw_da
 	int x_sum = 0, y_sum = 0, z_sum = 0, sum = 0;
 	int retries = 0, avg_count = 30;
 	bool result = false;
-	int scale_factor = OIS_GYRO_SCALE_FACTOR;
+	int scale_factor = OIS_GYRO_SCALE_FACTOR_LSM6DSO;
 	struct i2c_client *client = is_mcu_i2c_get_client(core);
-	u16 reg;
 
 	info("%s : E\n", __func__);
-#if IS_ENABLED(CONFIG_CAMERA_USE_AOIS)
-	cam_ois_set_aois_fac_mode_on();
-#endif
 
-	reg = R_OIS_CMD_GYRO_CAL;
-	ret = is_ois_set_reg(client, reg, 0x01);
-	if (ret)
-		MCU_SET_ERR_PRINT(reg);
+	ret = is_ois_i2c_write(client, 0x0014, 0x01);
+	if (ret) {
+		err("i2c write fail (0x0015)\n");
+	}
 
 	retries = avg_count;
 	do {
-		reg = R_OIS_CMD_GYRO_CAL;
-		ret = is_ois_get_reg(client, reg, &val);
+		ret = is_ois_i2c_read(client, 0x0014, &val);
 		if (ret != 0) {
-			MCU_GET_ERR_PRINT(reg);
 			break;
 		}
 		msleep(20);
@@ -3425,11 +3075,10 @@ bool is_ois_offset_test_mcu(struct is_core *core, long *raw_data_x, long *raw_da
 	} while (val);
 
 	/* Gyro result check */
-	reg = R_OIS_CMD_ERROR_STATUS;
-	ret = is_ois_get_reg(client, reg, &val);
+	ret = is_ois_i2c_read(client, 0x0004, &val);
 	if (ret != 0) {
-		MCU_GET_ERR_PRINT(reg);
 		val = -EIO;
+		err("i2c read fail (0x0004)\n");
 		goto exit;
 	}
 
@@ -3444,9 +3093,9 @@ bool is_ois_offset_test_mcu(struct is_core *core, long *raw_data_x, long *raw_da
 	sum = 0;
 	retries = avg_count;
 	for (i = 0; i < retries; retries--) {
-		is_ois_get_reg(client, R_OIS_CMD_RAW_DEBUG_X1, &val);
+		is_ois_i2c_read(client, 0x0248, &val);
 		x = val;
-		is_ois_get_reg(client, R_OIS_CMD_RAW_DEBUG_X2, &val);
+		is_ois_i2c_read(client, 0x0249, &val);
 		x_sum = (val << 8) | x;
 		if (x_sum > 0x7FFF) {
 			x_sum = -((x_sum ^ 0xFFFF) + 1);
@@ -3459,9 +3108,9 @@ bool is_ois_offset_test_mcu(struct is_core *core, long *raw_data_x, long *raw_da
 	sum = 0;
 	retries = avg_count;
 	for (i = 0; i < retries; retries--) {
-		is_ois_get_reg(client, R_OIS_CMD_RAW_DEBUG_Y1, &val);
+		is_ois_i2c_read(client, 0x024A, &val);
 		y = val;
-		is_ois_get_reg(client, R_OIS_CMD_RAW_DEBUG_Y2, &val);
+		is_ois_i2c_read(client, 0x024B, &val);
 		y_sum = (val << 8) | y;
 		if (y_sum > 0x7FFF) {
 			y_sum = -((y_sum ^ 0xFFFF) + 1);
@@ -3474,9 +3123,9 @@ bool is_ois_offset_test_mcu(struct is_core *core, long *raw_data_x, long *raw_da
 	sum = 0;
 	retries = avg_count;
 	for (i = 0; i < retries; retries--) {
-		is_ois_get_reg(client, R_OIS_CMD_RAW_DEBUG_Z1, &val);
+		is_ois_i2c_read(client, 0x024C, &val);
 		z = val;
-		is_ois_get_reg(client, R_OIS_CMD_RAW_DEBUG_Z2, &val);
+		is_ois_i2c_read(client, 0x024D, &val);
 		z_sum = (val << 8) | z;
 		if (z_sum > 0x7FFF) {
 			z_sum = -((z_sum ^ 0xFFFF) + 1);
@@ -3488,9 +3137,6 @@ bool is_ois_offset_test_mcu(struct is_core *core, long *raw_data_x, long *raw_da
 
 exit:
 	//is_mcu_fw_version(core);
-#if IS_ENABLED(CONFIG_CAMERA_USE_AOIS)
-	cam_ois_set_aois_fac_mode_off();
-#endif
 	info("%s : X raw_x = %ld, raw_y = %ld, raw_z = %ld\n", __func__, *raw_data_x, *raw_data_y, *raw_data_z);
 
 	return result;
@@ -3503,19 +3149,16 @@ void is_ois_get_offset_data_mcu(struct is_core *core, long *raw_data_x, long *ra
 	u8 val = 0, x = 0, y = 0;
 	int x_sum = 0, y_sum = 0, sum = 0;
 	int retries = 0, avg_count = 30;
-	int scale_factor = OIS_GYRO_SCALE_FACTOR;
+	int scale_factor = OIS_GYRO_SCALE_FACTOR_LSM6DSO;
 	struct i2c_client *client = is_mcu_i2c_get_client(core);
-	u16 reg;
 
 	info("%s : E\n", __func__);
 
 	/* check ois status */
 	retries = avg_count;
 	do {
-		reg = R_OIS_CMD_STATUS;
-		ret = is_ois_get_reg(client, reg, &val);
+		ret = is_ois_i2c_read(client, 0x01, &val);
 		if (ret != 0) {
-			MCU_GET_ERR_PRINT(reg);
 			val = -EIO;
 			break;
 		}
@@ -3528,9 +3171,9 @@ void is_ois_get_offset_data_mcu(struct is_core *core, long *raw_data_x, long *ra
 
 	retries = avg_count;
 	for (i = 0; i < retries; retries--) {
-		is_ois_get_reg(client, R_OIS_CMD_RAW_DEBUG_X1, &val);
+		is_ois_i2c_read(client, 0x0248, &val);
 		x = val;
-		is_ois_get_reg(client, R_OIS_CMD_RAW_DEBUG_X2, &val);
+		is_ois_i2c_read(client, 0x0249, &val);
 		x_sum = (val << 8) | x;
 		if (x_sum > 0x7FFF) {
 			x_sum = -((x_sum ^ 0xFFFF) + 1);
@@ -3543,9 +3186,9 @@ void is_ois_get_offset_data_mcu(struct is_core *core, long *raw_data_x, long *ra
 	sum = 0;
 	retries = avg_count;
 	for (i = 0; i < retries; retries--) {
-		is_ois_get_reg(client, R_OIS_CMD_RAW_DEBUG_Y1, &val);
+		is_ois_i2c_read(client, 0x024A, &val);
 		y = val;
-		is_ois_get_reg(client, R_OIS_CMD_RAW_DEBUG_Y2, &val);
+		is_ois_i2c_read(client, 0x024B, &val);
 		y_sum = (val << 8) | y;
 		if (y_sum > 0x7FFF) {
 			y_sum = -((y_sum ^ 0xFFFF) + 1);
@@ -3566,18 +3209,15 @@ void is_ois_gyro_sleep_mcu(struct is_core *core)
 	u8 val = 0;
 	int retries = 20;
 	struct i2c_client *client = is_mcu_i2c_get_client(core);
-	u16 reg;
 
-	reg = R_OIS_CMD_START;
-	ret = is_ois_set_reg(client, reg, 0x00);
-	if (ret)
-		MCU_SET_ERR_PRINT(reg);
+	ret = is_ois_i2c_write(client, 0x0000, 0x00);
+	if (ret) {
+		err("i2c read fail\n");
+	}
 
 	do {
-		reg = R_OIS_CMD_STATUS;
-		ret = is_ois_get_reg(client, reg, &val);
+		ret = is_ois_i2c_read(client, 0x0001, &val);
 		if (ret != 0) {
-			MCU_GET_ERR_PRINT(reg);
 			break;
 		}
 
@@ -3591,11 +3231,10 @@ void is_ois_gyro_sleep_mcu(struct is_core *core)
 		err("Read register failed!!!!, data = 0x%04x\n", val);
 	}
 
-	reg = R_OIS_CMD_GYRO_SLEEP;
-	ret = is_ois_set_reg(client, reg, 0x03);
-	if (ret)
-		MCU_SET_ERR_PRINT(reg);
-
+	ret = is_ois_i2c_write(client, 0x0030, 0x03);
+	if (ret) {
+		err("i2c read fail\n");
+	}
 	msleep(1);
 
 	return;
@@ -3607,24 +3246,24 @@ void is_ois_exif_data_mcu(struct is_core *core)
 	u8 error_reg[2], status_reg;
 	u16 error_sum;
 	struct i2c_client *client = is_mcu_i2c_get_client(core);
-	u16 reg;
 
-	reg = R_OIS_CMD_ERROR_STATUS;
-	ret = is_ois_get_reg(client, reg, &error_reg[0]);
-	if (ret)
-		MCU_GET_ERR_PRINT(reg);
+	ret = is_ois_i2c_read(client, 0x0004, &error_reg[0]);
+	if (ret) {
+		err("i2c read fail\n");
 
-	reg = R_OIS_CMD_CHECKSUM;
-	ret = is_ois_get_reg(client, reg, &error_reg[1]);
-	if (ret)
-		MCU_GET_ERR_PRINT(reg);
+	}
+
+	ret = is_ois_i2c_read(client, 0x0005, &error_reg[1]);
+	if (ret) {
+		err("i2c read fail\n");
+	}
 
 	error_sum = (error_reg[1] << 8) | error_reg[0];
 
-	reg = R_OIS_CMD_STATUS;
-	ret = is_ois_get_reg(client, reg, &status_reg);
-	if (ret)
-		MCU_GET_ERR_PRINT(reg);
+	ret = is_ois_i2c_read(client, 0x0001, &status_reg);
+	if (ret) {
+		err("i2c read fail\n");
+	}
 
 	ois_exif_data.error_data = error_sum;
 	ois_exif_data.status_data = status_reg;
@@ -3637,12 +3276,11 @@ u8 is_ois_read_status_mcu(struct is_core *core)
 	int ret = 0;
 	u8 status = 0;
 	struct i2c_client *client = is_mcu_i2c_get_client(core);
-	u16 reg;
 
-	reg = R_OIS_CMD_READ_STATUS;
-	ret = is_ois_get_reg(client, reg, &status);
-	if (ret)
-		MCU_GET_ERR_PRINT(reg);
+	ret = is_ois_i2c_read(client, 0x0006, &status);
+	if (ret) {
+		err("i2c read fail\n");
+	}
 
 	return status;
 }
@@ -3652,12 +3290,11 @@ u8 is_ois_read_cal_checksum_mcu(struct is_core *core)
 	int ret = 0;
 	u8 status = 0;
 	struct i2c_client *client = is_mcu_i2c_get_client(core);
-	u16 reg;
 
-	reg = R_OIS_CMD_CHECKSUM;
-	ret = is_ois_get_reg(client, reg, &status);
-	if (ret)
-		MCU_GET_ERR_PRINT(reg);
+	ret = is_ois_i2c_read(client, 0x0005, &status);
+	if (ret) {
+		err("i2c read fail\n");
+	}
 
 	return status;
 }
@@ -3668,12 +3305,11 @@ int is_ois_set_coef_mcu(struct v4l2_subdev *subdev, u8 coef)
 	struct is_ois *ois = NULL;
 	struct is_mcu *mcu = NULL;
 	struct i2c_client *client = NULL;
-	u16 reg;
 
 	WARN_ON(!subdev);
 
 	mcu = (struct is_mcu *)v4l2_get_subdevdata(subdev);
-	if (!mcu) {
+	if(!mcu) {
 		err("%s, mcu is NULL", __func__);
 		ret = -EINVAL;
 		return ret;
@@ -3693,10 +3329,9 @@ int is_ois_set_coef_mcu(struct v4l2_subdev *subdev, u8 coef)
 	dbg_ois("%s %d\n", __func__, coef);
 
 	I2C_MUTEX_LOCK(ois->i2c_lock);
-	reg = R_OIS_CMD_SET_COEF;
-	ret = is_ois_set_reg(client, reg, coef);
+	ret = is_ois_i2c_write(client, 0x005e, coef);
 	if (ret) {
-		MCU_SET_ERR_PRINT(reg);
+		err("%s i2c write fail\n", __func__);
 		I2C_MUTEX_UNLOCK(ois->i2c_lock);
 		return ret;
 	}
@@ -3707,14 +3342,17 @@ int is_ois_set_coef_mcu(struct v4l2_subdev *subdev, u8 coef)
 	return ret;
 }
 
-#ifdef USE_KERNEL_VFS_READ_WRITE
 int is_mcu_read_fw_ver(char *name, char *ver)
 {
 	int ret = 0;
 	ulong size = 0;
 	char buf[100] = {0, };
 	struct file *fp = NULL;
+	mm_segment_t old_fs;
 	long nread;
+
+	old_fs = get_fs();
+	set_fs(KERNEL_DS);
 
 	fp = filp_open(name, O_RDONLY, 0);
 	if (IS_ERR_OR_NULL(fp)) {
@@ -3736,78 +3374,57 @@ int is_mcu_read_fw_ver(char *name, char *ver)
 exit:
 	if (!IS_ERR_OR_NULL(fp))
 		filp_close(fp, current->files);
+	set_fs(old_fs);
+
 	memcpy(ver, &buf[4], 3);
 	memcpy(&ver[3], buf, 4);
 	return ret;
 }
-#else
-int is_mcu_read_fw_ver(struct is_core *core, char *name, char *ver)
+
+int is_ois_shift_mcu(struct v4l2_subdev *subdev)
 {
-	int ret = 0;
-	char buf[100] = {0, };
-	struct is_binary bin;
-	struct i2c_client *client = NULL;
-
-	client = is_mcu_i2c_get_client(core);
-
-	setup_binary_loader(&bin, 3, -EAGAIN, NULL, NULL);
-	ret = request_binary(&bin, NULL, name, &client->dev);
-	if (ret) {
-		info("failed to open fw!!!\n");
-		goto exit;
-	}
-
-	memcpy(buf, (char *)(bin.data + 0x80F8), 4);
-exit:
-	memcpy(ver, &buf[4], 3);
-	memcpy(&ver[3], buf, 4);
-	release_binary(&bin);
-	return ret;
-}
-#endif
-
-void ois_mcu_set_center_shift(struct v4l2_subdev *subdev, int16_t *shiftValue)
-{
-	int ret = 0;
-	int i = 0;
-	int j = 0;
-	u8 data[2];
+	struct is_ois *ois = NULL;
 	struct is_mcu *mcu = NULL;
 	struct i2c_client *client = NULL;
-	u16 reg;
-	WARN_ON(!subdev);
+	u8 data[2];
+	int ret = 0;
 
 	mcu = (struct is_mcu *)v4l2_get_subdevdata(subdev);
-	if (!mcu) {
+	if(!mcu) {
 		err("%s, mcu is NULL", __func__);
-		return;
+		ret = -EINVAL;
+		return ret;
 	}
+
+	ois = mcu->ois;
 
 	client = mcu->client;
 	if (!client) {
 		err("client is NULL");
-		return;
+		return -EINVAL;
 	}
 
-	info("%s wide x = %hd, wide y = %hd, tele x = %hd, tele y = %hd, tele2 x = %hd, tele2 y = %hd",
-		__func__, shiftValue[0], shiftValue[1], shiftValue[2], shiftValue[3], shiftValue[4], shiftValue[5]);
+	I2C_MUTEX_LOCK(ois->i2c_lock);
 
-	for (i = 0; i < 6; i++) {
-		data[0] = shiftValue[i] & 0xFF;
-		data[1] = (shiftValue[i] >> 8) & 0xFF;
-		reg = R_OIS_CMD_XCOEF_M1_1 + j++;
-		ret = is_ois_set_reg(client, reg, data[0]);
-		if (ret) {
-			MCU_SET_ERR_PRINT(reg);
-			return;
-		}
-		reg = R_OIS_CMD_XCOEF_M1_1 + j++;
-		ret = is_ois_set_reg(client, reg, data[1]);
-		if (ret) {
-			MCU_SET_ERR_PRINT(reg);
-			return;
-		}		
-	}
+	data[0] = (ois_center_x & 0xFF);
+	data[1] = (ois_center_x & 0xFF00) >> 8;
+	ret = is_ois_i2c_write_multi(client, 0x0022, data, 4);
+	if (ret < 0)
+		err("i2c write multi is fail\n");
+
+	data[0] = (ois_center_y & 0xFF);
+	data[1] = (ois_center_y & 0xFF00) >> 8;
+	ret = is_ois_i2c_write_multi(client, 0x0024, data, 4);
+	if (ret < 0)
+		err("i2c write multi is fail\n");
+
+	ret = is_ois_i2c_write(client, 0x0002, 0x02);
+	if (ret < 0)
+		err("i2c write multi is fail\n");
+
+	I2C_MUTEX_UNLOCK(ois->i2c_lock);
+
+	return ret;
 }
 
 int is_ois_set_centering_mcu(struct v4l2_subdev *subdev)
@@ -3816,12 +3433,11 @@ int is_ois_set_centering_mcu(struct v4l2_subdev *subdev)
 	struct is_ois *ois = NULL;
 	struct is_mcu *mcu = NULL;
 	struct i2c_client *client = NULL;
-	u16 reg;
 
 	WARN_ON(!subdev);
 
 	mcu = (struct is_mcu *)v4l2_get_subdevdata(subdev);
-	if (!mcu) {
+	if(!mcu) {
 		err("%s, mcu is NULL", __func__);
 		ret = -EINVAL;
 		return ret;
@@ -3835,10 +3451,9 @@ int is_ois_set_centering_mcu(struct v4l2_subdev *subdev)
 
 	ois = mcu->ois;
 
-	reg = R_OIS_CMD_MODE;
-	ret = is_ois_set_reg(client, reg, 0x05);
+	ret = is_ois_i2c_write(client, 0x0002, 0x05);
 	if (ret) {
-		MCU_SET_ERR_PRINT(reg);
+		err("i2c write fail\n");
 		return ret;
 	}
 
@@ -3853,10 +3468,9 @@ u8 is_read_ois_mode_mcu(struct v4l2_subdev *subdev)
 	u8 mode = OPTICAL_STABILIZATION_MODE_OFF;
 	struct is_mcu *mcu = NULL;
 	struct i2c_client *client = NULL;
-	u16 reg;
 
 	mcu = (struct is_mcu *)v4l2_get_subdevdata(subdev);
-	if (!mcu) {
+	if(!mcu) {
 		err("%s, mcu is NULL", __func__);
 		return OPTICAL_STABILIZATION_MODE_OFF;
 	}
@@ -3867,10 +3481,9 @@ u8 is_read_ois_mode_mcu(struct v4l2_subdev *subdev)
 		return OPTICAL_STABILIZATION_MODE_OFF;
 	}
 
-	reg = R_OIS_CMD_MODE;
-	ret = is_ois_get_reg(client, reg, &mode);
+	ret = is_ois_i2c_read(client, 0x0002, &mode);
 	if (ret) {
-		MCU_GET_ERR_PRINT(reg);
+		err("i2c read fail\n");
 		return OPTICAL_STABILIZATION_MODE_OFF;
 	}
 
@@ -3910,7 +3523,7 @@ int ois_mcu_init_factory_mcu(struct v4l2_subdev *subdev)
 	info("%s E\n", __func__);
 
 	mcu = (struct is_mcu *)v4l2_get_subdevdata(subdev);
-	if (!mcu) {
+	if(!mcu) {
 		err("%s, mcu is NULL", __func__);
 		ret = -EINVAL;
 		return ret;
@@ -3948,31 +3561,22 @@ void ois_mcu_check_valid_mcu(struct v4l2_subdev *subdev, u8 *value)
 	struct i2c_client *client = NULL;
 	u8 data[2] = {0, };
 	u16 temp = 0;
-	u16 reg;
 
 	mcu = (struct is_mcu *)v4l2_get_subdevdata(subdev);
-	if (!mcu) {
+	if(!mcu) {
 		err("%s, mcu is NULL", __func__);
-		return;
 	}
 
 	client = mcu->client;
 	if (!client) {
 		err("client is NULL");
-		return;
 	}
 
 	ois_mcu_init_factory_mcu(subdev);
 
-#if IS_ENABLED(CONFIG_CAMERA_USE_AOIS)
-	cam_ois_set_aois_fac_mode_on();
-#endif
-
-	reg = R_OIS_CMD_ERROR_STATUS;
-	ret = is_ois_get_reg_u16(client, reg, data);
+	ret = is_ois_i2c_read_multi(client, 0x0004, data, 2);
 	if (ret != 0) {
-		MCU_GET_ERR_PRINT(reg);
-		goto p_err;
+		err("i2c read fail\n");
 	} else {
 		temp = (data[1] << 8) | data[0];
 	}
@@ -3980,17 +3584,11 @@ void ois_mcu_check_valid_mcu(struct v4l2_subdev *subdev, u8 *value)
 	err("%s error reg value = 0x%04x", __func__, temp);
 
 	*value = ((temp & 0x0600) >> 8);
-
-p_err:
-#if IS_ENABLED(CONFIG_CAMERA_USE_AOIS)
-	cam_ois_set_aois_fac_mode_off();
-#endif
-	return;
 }
 
 bool ois_mcu_read_gyro_noise_mcu(struct is_core *core, long *x_value, long *y_value)
 {
-	int scale_factor = OIS_GYRO_SCALE_FACTOR;
+	int scale_factor = OIS_GYRO_SCALE_FACTOR_LSM6DSO;
 	int xgnoise_val = 0, ygnoise_val = 0;
 	int retries = 30;
 	int ret = 0;
@@ -3998,44 +3596,32 @@ bool ois_mcu_read_gyro_noise_mcu(struct is_core *core, long *x_value, long *y_va
 	struct is_mcu *mcu = NULL;
 	struct i2c_client *client = NULL;
 	u8 status = 0;
-	u8 gyro_noise_status = 0;
+	u8 temp = 0;
 	u8 RcvData[2] = {0, };
 	int data = 0;
-	u16 reg;
 
 	mcu = core->sensor[0].mcu;
-	if (!mcu) {
+	if(!mcu) {
 		err("%s, mcu is NULL", __func__);
-		return false;
 	}
 
 	client = mcu->client;
 	if (!client) {
 		err("client is NULL");
-		return false;
 	}
 
-#if IS_ENABLED(CONFIG_CAMERA_USE_AOIS)
-	cam_ois_set_aois_fac_mode_on();
-#endif
-
 	/* OIS Servo Off */
-	reg = R_OIS_CMD_START;
-	ret = is_ois_set_reg(client, reg, 0x00);
+	ret = is_ois_i2c_write(client, 0x0000, 0x00);
 	if (ret) {
-		MCU_SET_ERR_PRINT(reg);
-#if IS_ENABLED(CONFIG_CAMERA_USE_AOIS)
-		cam_ois_set_aois_fac_mode_off();
-#endif
-		return false;
+		err("i2c write fail (0x0000)\n");
+		return ret;
 	}
 
 	/* Waiting for Idle */
 	do {
-		reg = R_OIS_CMD_STATUS;
-		ret = is_ois_get_reg(client, reg, &status);
+		ret = is_ois_i2c_read(client, 0x0001, &status);
 		if (ret != 0) {
-			MCU_GET_ERR_PRINT(reg);
+			err("is_ois_i2c_read failed!! (0x0001) (retries:%d)", retries);
 			status = -EIO;
 			break;
 		}
@@ -4056,38 +3642,32 @@ bool ois_mcu_read_gyro_noise_mcu(struct is_core *core, long *x_value, long *y_va
 	} while (status != 0x01);
 
 	/* Gyro Noise Measure Start */
-	reg = R_OIS_CMD_SET_GYRO_NOISE;
-	ret = is_ois_set_reg(client, reg, 0x01);
+	ret = is_ois_i2c_write(client, 0x0029, 0x01);
 	if (ret) {
-		MCU_SET_ERR_PRINT(reg);
-#if IS_ENABLED(CONFIG_CAMERA_USE_AOIS)
-		cam_ois_set_aois_fac_mode_off();
-#endif
-		return false;
+		err("i2c write fail (0x0029) %d", ret);
+		return 0;
 	}
 
 	/* Check Noise Measure End */
 	retries = 100;
 	do {
-		reg = R_OIS_CMD_SET_GYRO_NOISE;
-		ret = is_ois_get_reg(client, reg, &gyro_noise_status);
+		ret = is_ois_i2c_read(client, 0x0029, &temp);
 		if (ret) {
-			MCU_GET_ERR_PRINT(reg);
+			err("i2c read fail (0x0029) %d", ret);
 			result = 0;
 		}
 
-		if (--retries < 0) {
-			err("0x0029 is still 0x0.(gyro_noise_status: %d) (retries: %d)", gyro_noise_status, retries);
+		if(--retries < 0){
+			err("0x0029 is still 0. try again (retries : %d)", temp, retries);
 			ret = -1;
 			break;
 		}
 		usleep_range(10000, 11000);
-	} while (gyro_noise_status != 0);
+	} while (temp != 0);
 
-	reg = R_OIS_CMD_READ_GYRO_NOISE_X1;
-	ret = is_ois_get_reg_u16(client, reg, RcvData);
+	ret = is_ois_i2c_read_multi(client, 0x024E, RcvData, 2);
 	if (ret) {
-		MCU_GET_ERR_PRINT(reg);
+		err("i2c read fail (0x024E) %d", ret);
 		result = 0;
 	}
 	data = (RcvData[0] << 8) | RcvData[1];
@@ -4096,10 +3676,9 @@ bool ois_mcu_read_gyro_noise_mcu(struct is_core *core, long *x_value, long *y_va
 	if (xgnoise_val > 0x7FFF)
 		xgnoise_val = -((xgnoise_val ^ 0xFFFF) + 1);
 
-	reg = R_OIS_CMD_READ_GYRO_NOISE_Y1;
-	ret = is_ois_get_reg_u16(client, reg, RcvData);
+	ret = is_ois_i2c_read_multi(client, 0x0250, RcvData, 2);
 	if (ret) {
-		MCU_GET_ERR_PRINT(reg);
+		err("i2c read fail (0x0250) %d", ret);
 		result = 0;
 	}
 	data = (RcvData[0] << 8) | RcvData[1];
@@ -4113,181 +3692,7 @@ bool ois_mcu_read_gyro_noise_mcu(struct is_core *core, long *x_value, long *y_va
 
 	info("result: %d, stdev_x: %ld (0x%x), stdev_y: %ld (0x%x)", result, *x_value, xgnoise_val, *y_value, ygnoise_val);
 
-#if IS_ENABLED(CONFIG_CAMERA_USE_AOIS)
-	cam_ois_set_aois_fac_mode_off();
-#endif
-
 	return result;
-}
-
-#ifdef USE_OIS_HALL_DATA_FOR_VDIS
-int ois_mcu_get_hall_data_mcu(struct v4l2_subdev *subdev, struct is_ois_hall_data *halldata)
-{
-	int ret = 0;
-	struct is_ois *ois = NULL;
-	struct is_mcu *mcu = NULL;
-	struct i2c_client *client = NULL;
-#ifdef OIS_ANGLE_SUPPORT
-	u16 hall_data[24] = {0, };
-	u8 arr[52];
-#else
-	u16 hall_data[12] = {0, };
-	u8 arr[28];
-#endif
-	int count = 0;
-	int i = 0;
-	u16 reg;
-	WARN_ON(!subdev);
-
-	mcu = (struct is_mcu *)v4l2_get_subdevdata(subdev);
-	if (!mcu) {
-		err("%s, mcu subdev is NULL", __func__);
-		ret = -EINVAL;
-		return ret;
-	}
-
-	ois = mcu->ois;
-
-	client = mcu->client;
-	if (!client) {
-		err("client is NULL");
-		ret = -EINVAL;
-		return ret;
-	}
-
-	I2C_MUTEX_LOCK(ois->i2c_lock);
-
-	reg = R_OIS_CMD_VDIS_TIME_STAMP_1;
-#ifdef OIS_ANGLE_SUPPORT
-	ret = is_ois_get_reg_multi(client, reg, &arr[0], 52);
-#else
-	ret = is_ois_get_reg_multi(client, reg, &arr[0], 28);
-#endif
-	if (ret) {
-		MCU_GET_ERR_PRINT(reg);
-		I2C_MUTEX_UNLOCK(ois->i2c_lock);
-		return ret;
-	}
-	I2C_MUTEX_UNLOCK(ois->i2c_lock);
-#ifdef OIS_ANGLE_SUPPORT
-	halldata->defaultAngle = (arr[3] << 24) | (arr[2] << 16) | (arr[1] << 8) | arr[0];
-	for (i = 4; i < 52; i += 2) {
-		hall_data[count] = arr[i] & 0x00ff;
-		hall_data[count] |= (arr[i + 1] << 8) & 0xff00;
-
-		count++;
-	}
-#else
-	halldata->counter = (arr[3] << 24) | (arr[2] << 16) | (arr[1] << 8) | arr[0];
-	for (i = 4; i < 28; i += 2) {
-		hall_data[count] = arr[i] & 0x00ff;
-		hall_data[count] |= (arr[i + 1] << 8) & 0xff00;
-
-		count++;
-	}
-#endif
-	halldata->X_AngVel[0] = hall_data[0];
-	halldata->Y_AngVel[0] = hall_data[1];
-	halldata->Z_AngVel[0] = hall_data[2];
-	halldata->X_AngVel[1] = hall_data[3];
-	halldata->Y_AngVel[1] = hall_data[4];
-	halldata->Z_AngVel[1] = hall_data[5];
-	halldata->X_AngVel[2] = hall_data[6];
-	halldata->Y_AngVel[2] = hall_data[7];
-	halldata->Z_AngVel[2] = hall_data[8];
-	halldata->X_AngVel[3] = hall_data[9];
-	halldata->Y_AngVel[3] = hall_data[10];
-	halldata->Z_AngVel[3] = hall_data[11];
-#ifdef OIS_ANGLE_SUPPORT
-	halldata->X_Angle[0] = hall_data[12];
-	halldata->Y_Angle[0] = hall_data[13];
-	//halldata->Z_Angle[0] = hall_data[14]; //not required
-	halldata->X_Angle[1] = hall_data[15];
-	halldata->Y_Angle[1] = hall_data[16];
-	//halldata->Z_Angle[1] = hall_data[17]; //not required
-	halldata->X_Angle[2] = hall_data[18];
-	halldata->Y_Angle[2] = hall_data[19];
-	//halldata->Z_Angle[2] = hall_data[20]; //not required
-	halldata->X_Angle[3] = hall_data[21];
-	halldata->Y_Angle[3] = hall_data[22];
-	//halldata->Z_Angle[3] = hall_data[23]; //not required
-	
-	dbg_ois("%s :(X_AngVel[0]= %d,X_AngVel[1]=%d,X_AngVel[2]=%d,X_AngVel[3]=%d)\n", __func__, halldata->X_AngVel[0], halldata->X_AngVel[1], halldata->X_AngVel[2], halldata->X_AngVel[3]);
-	dbg_ois("%s :(X_Angle[0]= %d,X_Angle[1]=%d,X_Angle[2]=%d,X_AngVel[3]=%d)\n", __func__, halldata->X_Angle[0], halldata->X_Angle[1], halldata->X_Angle[2], halldata->X_Angle[3]);
-#endif
-	return ret;
-}
-#endif
-
-void ois_mcu_get_hall_position_mcu(struct is_core *core, u16 *targetPos, u16 *hallPos)
-{
-	int ret = 0;
-	struct is_mcu *mcu = NULL;
-	struct i2c_client *client = NULL;
-	u8 pos_temp[2] = {0, };
-	u16 pos = 0;
-	u16 reg;
-
-	info("%s : E\n", __func__);
-
-	mcu = core->sensor[0].mcu;
-	if (!mcu) {
-		err("%s, mcu is NULL", __func__);
-		return;
-	}
-
-	client = mcu->client;
-	if (!client) {
-		err("client is NULL");
-		ret = -EINVAL;
-		return;
-	}
-
-#if IS_ENABLED(CONFIG_CAMERA_USE_AOIS)
-	cam_ois_set_aois_fac_mode_on();
-#endif
-
-	/* set centering mode */
-	reg = R_OIS_CMD_MODE;
-	ret = is_ois_set_reg(client, reg, 0x05);
-	if (ret) {
-		MCU_SET_ERR_PRINT(reg);
-	}
-
-	/* enable position data read */
-	reg = R_OIS_CMD_FWINFO_CTRL;
-	ret = is_ois_set_reg(client, reg, 0x01);
-	if (ret) {
-		MCU_SET_ERR_PRINT(reg);
-	}
-
-	msleep(150);
-
-	is_ois_get_reg_u16(client, R_OIS_CMD_TARGET_POS_REAR_X, pos_temp);
-	pos = (pos_temp[1] << 8) | pos_temp[0];
-	targetPos[0] = pos;
-
-	is_ois_get_reg_u16(client, R_OIS_CMD_TARGET_POS_REAR_Y, pos_temp);
-	pos = (pos_temp[1] << 8) | pos_temp[0];
-	targetPos[1] = pos;
-
-	is_ois_get_reg_u16(client, R_OIS_CMD_HALL_POS_REAR_X, pos_temp);
-	pos = (pos_temp[1] << 8) | pos_temp[0];
-	hallPos[0] = pos;
-
-	is_ois_get_reg_u16(client, R_OIS_CMD_HALL_POS_REAR_Y, pos_temp);
-	pos = (pos_temp[1] << 8) | pos_temp[0];
-	hallPos[1] = pos;
-
-	/* disable position data read */
-	is_ois_set_reg(client, R_OIS_CMD_FWINFO_CTRL, 0x00);
-
-#if IS_ENABLED(CONFIG_CAMERA_USE_AOIS)
-	cam_ois_set_aois_fac_mode_off();
-#endif
-
-	info("%s : X (wide pos = 0x%04x, 0x%04x, 0x%04x, 0x%04x)\n", __func__, targetPos[0], targetPos[1], hallPos[0], hallPos[1]);
-	return;
 }
 
 bool ois_mcu_get_active_mcu(void)
@@ -4297,14 +3702,12 @@ bool ois_mcu_get_active_mcu(void)
 
 void ois_mcu_parsing_raw_data_mcu(uint8_t *buf, long efs_size, long *raw_data_x, long *raw_data_y, long *raw_data_z)
 {
-	int i = 0;	/* i : Position of string */
-	int j = 0;	/* j : Position below decimal point */
+	int i = 0, j = 0;
 	char efs_data_pre[MAX_GYRO_EFS_DATA_LENGTH + 1];
 	char efs_data_post[MAX_GYRO_EFS_DATA_LENGTH + 1];
 	bool detect_point = false;
 	int sign = 1;
 	long raw_pre = 0, raw_post = 0;
-	int ret;
 
 	memset(efs_data_pre, 0x0, sizeof(efs_data_pre));
 	memset(efs_data_post, 0x0, sizeof(efs_data_post));
@@ -4336,19 +3739,8 @@ void ois_mcu_parsing_raw_data_mcu(uint8_t *buf, long efs_size, long *raw_data_x,
 		}
 	}
 	i++;
-
-	ret = kstrtol(efs_data_pre, 10, &raw_pre);
-	if (ret < 0) {
-		err("Failed to convert efs_data_pre: %d", ret);
-		return;
-	}
-	
-	ret = kstrtol(efs_data_post, 10, &raw_post);
-	if (ret < 0) {
-		err("Failed to convert efs_data_post: %d", ret);
-		return;
-	}
-	
+	kstrtol(efs_data_pre, 10, &raw_pre);
+	kstrtol(efs_data_post, 10, &raw_post);
 	*raw_data_x = sign * (raw_pre * 1000 + raw_post);
 
 	detect_point = false;
@@ -4383,20 +3775,8 @@ void ois_mcu_parsing_raw_data_mcu(uint8_t *buf, long efs_size, long *raw_data_x,
 			break;
 		}
 	}
-	i++;
-
-	ret = kstrtol(efs_data_pre, 10, &raw_pre);
-	if (ret < 0) {
-		err("Failed to convert efs_data_pre: %d", ret);
-		return;
-	}
-
-	ret = kstrtol(efs_data_post, 10, &raw_post);
-	if (ret < 0) {
-		err("Failed to convert efs_data_post: %d", ret);
-		return;
-	}
-
+	kstrtol(efs_data_pre, 10, &raw_pre);
+	kstrtol(efs_data_post, 10, &raw_post);
 	*raw_data_y = sign * (raw_pre * 1000 + raw_post);
 
 	detect_point = false;
@@ -4431,47 +3811,11 @@ void ois_mcu_parsing_raw_data_mcu(uint8_t *buf, long efs_size, long *raw_data_x,
 			break;
 		}
 	}
-
-	ret = kstrtol(efs_data_pre, 10, &raw_pre);
-	if (ret < 0) {
-		err("Failed to convert efs_data_pre: %d", ret);
-		return;
-	}
-
-	ret = kstrtol(efs_data_post, 10, &raw_post);
-	if (ret < 0) {
-		err("Failed to convert efs_data_post: %d", ret);
-		return;	
-	}
+	kstrtol(efs_data_pre, 10, &raw_pre);
+	kstrtol(efs_data_post, 10, &raw_post);
 	*raw_data_z = sign * (raw_pre * 1000 + raw_post);
 
 	info("%s : X raw_x = %ld, raw_y = %ld, raw_z = %ld\n", __func__, *raw_data_x, *raw_data_y, *raw_data_z);
-}
-
-long ois_mcu_get_efs_data(struct i2c_client *client)
-{
-	long efs_size = 0;
-	struct is_core *core = NULL;
-	struct is_vender_specific *specific;
-	long raw_data_x = 0, raw_data_y = 0, raw_data_z = 0;
-
-	core = is_get_is_core();
-	specific = core->vender.private_data;
-
-	efs_size = specific->gyro_efs_size;
-	if (efs_size == 0) {
-		err("efs read failed.");
-		goto p_err;
-	}
-
-	info("%s : E\n", __func__);
-
-	ois_mcu_parsing_raw_data_mcu(specific->gyro_efs_data, efs_size, &raw_data_x, &raw_data_y, &raw_data_z);
-	if (efs_size > 0)
-		is_ois_set_gyro_raw(client, raw_data_x, raw_data_y, raw_data_z);
-
-p_err:
-	return efs_size;
 }
 
 static struct is_ois_ops ois_ops_mcu = {
@@ -4496,19 +3840,15 @@ static struct is_ois_ops ois_ops_mcu = {
 	.ois_read_cal_checksum = is_ois_read_cal_checksum_mcu,
 	.ois_set_coef = is_ois_set_coef_mcu,
 	.ois_read_fw_ver = is_mcu_read_fw_ver,
+	.ois_center_shift = is_ois_shift_mcu,
 	.ois_set_center = is_ois_set_centering_mcu,
 	.ois_read_mode = is_read_ois_mode_mcu,
 	.ois_calibration_test = is_ois_gyro_cal_mcu,
 	.ois_init_fac = ois_mcu_init_factory_mcu,
 	.ois_check_valid = ois_mcu_check_valid_mcu,
 	.ois_read_gyro_noise = ois_mcu_read_gyro_noise_mcu,
-#ifdef USE_OIS_HALL_DATA_FOR_VDIS
-	.ois_get_hall_data = ois_mcu_get_hall_data_mcu,
-#endif
-	.ois_get_hall_pos = ois_mcu_get_hall_position_mcu,
 	.ois_get_active = ois_mcu_get_active_mcu,
 	.ois_parsing_raw_data = ois_mcu_parsing_raw_data_mcu,
-	.ois_center_shift = ois_mcu_set_center_shift,
 };
 
 static struct is_aperture_ops aperture_ops_mcu = {
@@ -4531,7 +3871,8 @@ extern int ois_reset_register(struct ois_sensor_interface *ois);
 extern void ois_reset_unregister(void);
 #endif
 
-static int is_mcu_probe(struct i2c_client *client)
+static int is_mcu_probe(struct i2c_client *client,
+		const struct i2c_device_id *id)
 {
 	int ret = 0;
 	struct is_core *core;
@@ -4572,7 +3913,7 @@ static int is_mcu_probe(struct i2c_client *client)
 	dnode = dev->of_node;
 
 	WARN_ON(!dev);
-	
+
 	sensor_id_spec = of_get_property(dnode, "id", &sensor_id_len);
 	if (!sensor_id_spec) {
 		err("sensor_id num read is fail(%d)", ret);
@@ -4584,11 +3925,6 @@ static int is_mcu_probe(struct i2c_client *client)
 	ret = of_property_read_u32_array(dnode, "id", sensor_id, sensor_id_len);
 	if (ret) {
 		err("sensor_id read is fail(%d)", ret);
-		goto p_err;
-	}
-
-	if (sensor_id_len <= 0) {
-		err("sensor_id_len is not valid");
 		goto p_err;
 	}
 
@@ -4668,7 +4004,6 @@ static int is_mcu_probe(struct i2c_client *client)
 		goto p_err;
 	}
 
-#if !IS_ENABLED(CONFIG_CAMERA_USE_AOIS)
 	gpio_mcu_boot0 = of_get_named_gpio(dnode, "gpio_mcu_boot0", 0);
 	if (gpio_is_valid(gpio_mcu_boot0)) {
 		gpio_request_one(gpio_mcu_boot0, GPIOF_OUT_INIT_LOW, "CAM_GPIO_OUTPUT_LOW");
@@ -4686,7 +4021,6 @@ static int is_mcu_probe(struct i2c_client *client)
 		err("[MCU] Fail to get mcu reset gpio.");
 		gpio_mcu_reset = 0;
 	}
-#endif
 
 	specific = core->vender.private_data;
 	ois_device->ois_ops = &ois_ops_mcu;
@@ -4786,13 +4120,16 @@ p_err:
 	return ret;
 }
 
-static void mcu_remove(struct i2c_client *client)
+static int mcu_remove(struct i2c_client *client)
 {
+	int ret = 0;
+
 #ifdef CONFIG_SENSORCORE_MCU_CONTROL
 	ois_fw_update_unregister();
 	ois_reset_unregister();
 #endif
-	return;
+
+	return ret;
 }
 
 #ifdef CONFIG_OF

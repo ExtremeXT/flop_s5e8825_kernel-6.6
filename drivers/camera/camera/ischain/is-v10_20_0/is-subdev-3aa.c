@@ -505,7 +505,7 @@ static int __taa_dma_out_cfg(struct is_device_ischain *device,
 	fmt = is_find_format(node->pixelformat, node->flags);
 	if (!fmt) {
 		mlverr("[F%d][%d] pixelformat(%c%c%c%c) is not found",
-			device, node->vid, ldr_frame->fcount, pindex,
+			device, node->vid, ldr_frame->fcount,
 			(char)((node->pixelformat >> 0) & 0xFF),
 			(char)((node->pixelformat >> 8) & 0xFF),
 			(char)((node->pixelformat >> 16) & 0xFF),
@@ -966,6 +966,9 @@ static int is_ischain_3aa_tag(struct is_subdev *subdev,
 			mrerr("__taa_dma_in_cfg is fail(%d)", device, frame, ret);
 			return ret;
 		}
+
+		out_node->result = 1;
+
 		for (i = 0; i < CAPTURE_NODE_MAX; i++) {
 			cap_node = &frame->shot_ext->node_group.capture[i];
 			if (!cap_node->vid)
@@ -993,6 +996,8 @@ static int is_ischain_3aa_tag(struct is_subdev *subdev,
 					return ret;
 				}
 			}
+
+			cap_node->result = 1;
 		}
 
 		/* buffer tagging */

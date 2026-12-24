@@ -11,7 +11,7 @@
 
 #include <dt-bindings/camera/exynos_is_dt.h>
 
-/* GH1 sensor setting version - S5KGH1SM16_EVT0_ver_1.7 */
+/* GH1 sensor setting version - S5KGH1SM16_EVT0_ver_2.5 */
 /* Global setting */
 /* sensor_gh1_setfile_A_Global */
 
@@ -30,6 +30,9 @@
 /* D15	19.2Mhz_3216x2208_1299Msps_30FPS MIPI lane: 4, MIPI data rate(Mbps/lane): 1299.1, MIPI Mclk(Mhz): 19.2 */
 /* D17	19.2Mhz_3648x2736_1395Msps_60FPS MIPI lane: 4, MIPI data rate(Mbps/lane): 1395.1, MIPI Mclk(Mhz): 19.2 */
 /* D18	19.2Mhz_1472x1104_1299Msps_30FPS MIPI lane: 4, MIPI data rate(Mbps/lane): 1299.1, MIPI Mclk(Mhz): 19.2 */
+/* D19	19.2Mhz_1616x912_1299Msps_30FPS MIPI lane: 4, MIPI data rate(Mbps/lane): 1299.1, MIPI Mclk(Mhz): 19.2 */
+/* D20	19.2Mhz_3648x2052_1299Msps_30FPS MIPI lane: 4, MIPI data rate(Mbps/lane): 1299.1, MIPI Mclk(Mhz): 19.2 */
+/* D21	19.2Mhz_7936x4464_1299Msps_15FPS MIPI lane: 4, MIPI data rate(Mbps/lane): 1299.1, MIPI Mclk(Mhz): 19.2 */
 /* F1	19.2Mhz_3648x2736_1395Msps_30FPS MIPI lane: 4, MIPI data rate(Mbps/lane): 1395.2, MIPI Mclk(Mhz): 19.2 PD tail off, FD mode */
 /* F2	19.2Mhz_3648x2736_1395Msps_30FPS MIPI lane: 4, MIPI data rate(Mbps/lane): 1395.2, MIPI Mclk(Mhz): 19.2 PD tail on, FD mode */
 
@@ -126,6 +129,14 @@
 						vc3 = </* in */ 3 HW_FORMAT_UNKNOWN 0 0	/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
 						option { votf = <0>; };
 					};
+					mode2_remosaic_cal {/* D14	19.2Mhz_3968x2232_1299Msps_30FPS MIPI lane: 4, MIPI data rate(Mbps/lane): 1299.1, MIPI Mclk(Mhz): 19.2 */
+						common = <3968 2232 30 0 2 CSI_DATA_LANES_3 1299 CSI_MODE_VC_ONLY LRTE_ENABLE PD_MSPD_TAIL EX_REMOSAIC_CAL>;
+						vc0 = </* in */ 0 HW_FORMAT_RAW10 3968 2232 	/* out */ HW_FORMAT_RAW10 VC_NOTHING 3968 2232>;
+						vc1 = </* in */ 2 HW_FORMAT_UNKNOWN 0 0	/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
+						vc2 = </* in */ 1 HW_FORMAT_RAW10_POTF 496 2192	/* out */ HW_FORMAT_RAW10_POTF VC_TAILPDAF 496 2192>;
+						vc3 = </* in */ 3 HW_FORMAT_UNKNOWN 0 0	/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
+						option { votf = <0>; };
+					};
 					mode3 {/* D4	19.2Mhz_3968x2232_1517Msps_60FPS MIPI lane: 4, MIPI data rate(Mbps/lane): 1516.7, MIPI Mclk(Mhz): 19.2 */
 						common = <3968 2232 60 0 3 CSI_DATA_LANES_3 1517 CSI_MODE_VC_ONLY LRTE_ENABLE PD_MSPD_TAIL>;
 						vc0 = </* in */ 0 HW_FORMAT_RAW10 3968 2232	/* out */ HW_FORMAT_RAW10 VC_NOTHING 3968 2232>;
@@ -156,7 +167,7 @@
 						vc1 = </* in */ 2 HW_FORMAT_UNKNOWN 0 0	/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
 						vc2 = </* in */ 1 HW_FORMAT_RAW10_POTF 496 552	/* out */ HW_FORMAT_RAW10_POTF VC_TAILPDAF 496 552>;
 						vc3 = </* in */ 3 HW_FORMAT_UNKNOWN 0 0	/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
-						option { votf = <0>; vvalid_time = <5303>; };
+						option { votf = <0>; vvalid_time = <5303>; req_vvalid_time = <12000>; };
 					};
 					mode7 {/* D9	19.2Mhz_2944x2208_1395Msps_30FPS MIPI lane: 4, MIPI data rate(Mbps/lane): 1395.1, MIPI Mclk(Mhz): 19.2 */
 						common = <2944 2208 30 0 7 CSI_DATA_LANES_3 1395 CSI_MODE_VC_ONLY LRTE_ENABLE PD_MSPD_TAIL>;
@@ -230,6 +241,30 @@
 						vc3 = </* in */ 3 HW_FORMAT_UNKNOWN 0 0	/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
 						option { votf = <0>; };
 					};
+					mode16 {/* D19	19.2Mhz_1616x912_1299Msps_30FPS MIPI lane: 4, MIPI data rate(Mbps/lane): 1299.1, MIPI Mclk(Mhz): 19.2 */
+						common = <1616 912 30 0 17 CSI_DATA_LANES_3 1299 CSI_MODE_VC_ONLY LRTE_ENABLE PD_MSPD_TAIL>;
+						vc0 = </* in */ 0 HW_FORMAT_RAW10 1616 912	/* out */ HW_FORMAT_RAW10 VC_NOTHING 1616 912>;
+						vc1 = </* in */ 2 HW_FORMAT_UNKNOWN 0 0	/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
+						vc2 = </* in */ 1 HW_FORMAT_RAW10_POTF 404 456	/* out */ HW_FORMAT_RAW10_POTF VC_TAILPDAF 404 456>;
+						vc3 = </* in */ 3 HW_FORMAT_UNKNOWN 0 0	/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
+						option { votf = <0>; };
+					};
+					mode17 {/* D20	19.2Mhz_3648x2052_1299Msps_30FPS MIPI lane: 4, MIPI data rate(Mbps/lane): 1299.1, MIPI Mclk(Mhz): 19.2 */
+						common = <3648 2052 30 0 18 CSI_DATA_LANES_3 1299 CSI_MODE_VC_ONLY LRTE_ENABLE PD_MSPD_TAIL>;
+						vc0 = </* in */ 0 HW_FORMAT_RAW10 3648 2052	/* out */ HW_FORMAT_RAW10 VC_NOTHING 3648 2052>;
+						vc1 = </* in */ 2 HW_FORMAT_UNKNOWN 0 0	/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
+						vc2 = </* in */ 1 HW_FORMAT_RAW10_POTF 456 2048	/* out */ HW_FORMAT_RAW10_POTF VC_TAILPDAF 456 2048>;
+						vc3 = </* in */ 3 HW_FORMAT_UNKNOWN 0 0	/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
+						option { votf = <0>; };
+					};
+					mode18 {/* D21	19.2Mhz_7936x4464_1299Msps_15FPS MIPI lane: 4, MIPI data rate(Mbps/lane): 1299.1, MIPI Mclk(Mhz): 19.2 */
+						common = <7936 4464 15 0 19 CSI_DATA_LANES_3 1299 CSI_MODE_VC_ONLY LRTE_ENABLE PD_NONE EX_NONE>;
+						vc0 = </* in */ 0 HW_FORMAT_RAW10 7936 4464	/* out */ HW_FORMAT_RAW10 VC_NOTHING 7936 4464>;
+						vc1 = </* in */ 2 HW_FORMAT_UNKNOWN 0 0	/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
+						vc2 = </* in */ 1 HW_FORMAT_UNKNOWN 0 0	/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
+						vc3 = </* in */ 3 HW_FORMAT_UNKNOWN 0 0	/* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
+						option { votf = <0>; };
+					};
 				};
 
 				power_seq {
@@ -241,7 +276,7 @@
 
 						/* A start node number should be over the 10 for reserved number 0~9. */
 						/* pname = "name"; pin = <act value dealy voltage>; gpio = <gpx# # 0x1>; */
-						10 { pname = "VDDAF_2.8V_VT"; pin = <PIN_REGULATOR 1 0>; };
+						10 { pname = "VDDAF_2.8V_VT"; pin = <PIN_REGULATOR 1 0>; actuator_i2c_delay = <10000>; };
 						20 { pname = "VDDA_2.8V_VT"; pin = <PIN_REGULATOR 1 0>; };
 						30 { pname = "VDDIO_1.8V_COMMON"; pin = <PIN_REGULATOR 1 0>; share = <SRT_ACQUIRE SHARED_PIN0 1>; };
 						40 { pname = "VDDD_1.0V_VT"; pin = <PIN_REGULATOR 1 1>; };
@@ -275,7 +310,7 @@
 
 						/* A start node number should be over the 10 for reserved number 0~9. */
 						/* pname = "name"; pin = <act value dealy voltage>; gpio = <gpx# # 0x1>; */
-						10 { pname = "VDDAF_2.8V_VT"; pin = <PIN_REGULATOR 1 0>; };
+						10 { pname = "VDDAF_2.8V_VT"; pin = <PIN_REGULATOR 1 0>; actuator_i2c_delay = <10000>; };
 						20 { pname = "VDDA_2.8V_VT"; pin = <PIN_REGULATOR 1 0>; };
 						30 { pname = "VDDIO_1.8V_COMMON"; pin = <PIN_REGULATOR 1 0>; share = <SRT_ACQUIRE SHARED_PIN0 1>; };
 						40 { pname = "VDDD_1.0V_VT"; pin = <PIN_REGULATOR 1 1>; };

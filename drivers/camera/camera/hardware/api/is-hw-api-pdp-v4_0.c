@@ -291,7 +291,7 @@ u32 pdp_hw_g_ip_version(void __iomem *base)
 {
 	u32 version = PDP_GET_R(base, PDP_R_IP_VERSION);
 
-	info_hw("[PDP] use v%d.%d.%d",
+	info_hw("[PDP] use v%d.%d.%d\n",
 			(version >> 24) & 0xFF,
 			(version >> 16) & 0xFF,
 			(version >> 0) & 0xFFFF);
@@ -625,7 +625,7 @@ void pdp_hw_s_wdma_init(void __iomem *base, u32 ch)
 	PDP_SET_F(base, PDP_R_WDMA_STAT_HEIGHT, PDP_F_WDMA_STAT_HEIGHT, height);
 	PDP_SET_F(base, PDP_R_WDMA_STAT_IMG_STRIDE_1P, PDP_F_WDMA_STAT_IMG_STRIDE_1P, stride);
 
-	info("[PDP%d] pdstat_in_size (x:%d, y:%d)", ch, roi_w, roi_h);
+	info("[PDP%d] pdstat_in_size (x:%d, y:%d)\n", ch, roi_w, roi_h);
 }
 
 u32 pdp_hw_g_wdma_addr(void __iomem *base)
@@ -743,7 +743,7 @@ int pdp_hw_wait_idle(void __iomem *base, unsigned long state, u32 frame_time)
 		idle = pdp_hw_g_idle_state(base);
 
 		if (++try_cnt >= max_try_cnt) {
-			err_hw("[PDP] timeout waiting idle - disable fail, state %lx frame_time %d",
+			err_hw("[PDP] timeout waiting idle - disable fail, state %x frame_time %d",
 					state, frame_time);
 			pdp_hw_dump(base);
 			ret = -ETIME;

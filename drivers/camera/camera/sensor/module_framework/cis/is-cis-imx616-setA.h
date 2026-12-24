@@ -16,17 +16,20 @@
 #include "is-cis-imx616.h"
 
 /*
+ * [Mode Information]
+ *
  * Reference File : IMX616-AAJH5_SAM-DPHY_26MHz_RegisterSetting_ver3.00-8.00_190422.xlsx
  *
- * Sensor Modes
+ * - Global Setting -
  *
  * - 2x2 BIN For Single Still Preview / Capture -
- *    [ 0 ] REG_Z_G : 2x2 Binning 3264x2448 30fps : Single Still Preview (4:3)    ,  MIPI lane: 4, MIPI data rate(Mbps/lane): 800
+ *    [ 0 ] REG_Z_G : 2x2 Binning 3264x2448 30fps    : Single Still Preview (4:3)    ,  MIPI lane: 4, MIPI data rate(Mbps/lane): 800
  *
  * - FULL Remosaic For Single Still Remosaic Capture -
- *    [ 1 ] REG_Z_F  : Full Remosaic 6528x4896 24fps : Single Still Remosaic Capture (4:3) , MIPI lane: 4, MIPI data rate(Mbps/lane): 800
+ *    [ 1 ] REG_Z_F  : Full Remosaic 6528x4896 24fps       : Single Still Remosaic Capture (4:3) , MIPI lane: 4, MIPI data rate(Mbps/lane): 800
  *
  */
+
 
 const u32 sensor_imx616_setfile_A_Global[] = {
 	//External Clock Setting

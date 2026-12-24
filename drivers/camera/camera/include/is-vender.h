@@ -17,12 +17,14 @@
 #include <linux/platform_device.h>
 #include <linux/videodev2.h>
 #include <linux/device.h>
+#if IS_ENABLED(CONFIG_SEC_ABC)
+#include <linux/sti/abc_common.h>
+#endif
 
 #include "exynos-is-sensor.h"
 #include "is-device-csi.h"
 #include "is-device-sensor.h"
 #include "is-vendor-mipi.h"
-#include "is-vendor-interface.h"
 
 #define IS_PATH_LEN 100
 #define VENDER_S_CTRL 0
@@ -35,8 +37,9 @@
 #define EV_LIST_SIZE  24
 #endif
 
-#define CALL_VENDOR_INTERFACE_OPS(s, op, args...) \
-	(((s).is_vendor_interface_ops->op) ? ((s).is_vendor_interface_ops->op(args)) : 0);
+#ifndef MANUAL_LIST_SIZE
+#define MANUAL_LIST_SIZE  5
+#endif
 
 struct is_vender {
 	char fw_path[IS_PATH_LEN];
@@ -49,7 +52,6 @@ struct is_vender {
 	int closing_hint;
 	int isp_max_width;
 	int isp_max_height;
-	struct is_vendor_interface_ops *is_vendor_interface_ops;
 };
 
 enum {
@@ -118,7 +120,12 @@ struct capture_intent_info_t {
 	u16 captureCount;
 	s16 captureEV;
 	u32 captureExtraInfo;
+	u32 captureIso;
+	u16 captureAeExtraMode;
 	char captureMultiEVList[EV_LIST_SIZE];
+	uint32_t captureMultiIsoList[MANUAL_LIST_SIZE];
+	uint32_t CaptureMultiExposureList[MANUAL_LIST_SIZE];
+	u16 captureAeMode;
 };
 
 #define TOF_CAL_SIZE_MAX 10

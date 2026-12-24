@@ -14,9 +14,9 @@
 #include <linux/delay.h>
 #include <linux/wait.h>
 
-#include <soc/samsung/exynos/debug-snapshot.h>
+#include <soc/samsung/debug-snapshot.h>
 #include <soc/samsung/exynos-bcm_dbg.h>
-#include <soc/samsung/exynos/memlogger.h>
+#include <soc/samsung/memlogger.h>
 
 #include "is-config.h"
 #include "is-debug.h"
@@ -474,8 +474,8 @@ void is_dbg_draw_digit(struct is_debug_dma_info *dinfo, u64 digit)
 	u32 bytesperline, pixelsize;
 
 	if (!dinfo || !dinfo->addr) {
-		err("Invalid parameters. dinfo  addr(0x%lx)\n",
-				dinfo ? dinfo->addr : 0);
+		err("Invalid parameters. dinfo(0x%lx) addr(0x%lx)\n",
+				dinfo, dinfo ? dinfo->addr : 0);
 		return;
 	}
 
@@ -542,6 +542,7 @@ int is_get_debug_param(int param_idx)
 
     return debug_param[param_idx];
 }
+EXPORT_SYMBOL_GPL(is_get_debug_param);
 
 int is_set_debug_param(int param_idx, int val)
 {
@@ -592,30 +593,35 @@ unsigned int is_get_digit_ctrl(void)
 	return dbg_draw_digit_ctrl;
 }
 
-void is_dmsg_init(void)
+void is_dmsg_init(u32 instance)
 {
-	is_debug.dsentence_pos = 0;
-	memset(is_debug.dsentence, 0x0, DEBUG_SENTENCE_MAX);
+	is_debug.dsentence_pos[instance] = 0;
+	memset(is_debug.dsentence[instance], 0x0, DEBUG_SENTENCE_MAX);
 }
 
-void is_dmsg_concate(const char *fmt, ...)
+void is_dmsg_concate(u32 instance, const char *fmt, ...)
 {
 	va_list ap;
 	char term[50];
 	u32 copy_len;
+	size_t dsentence_len = 0;
 
 	va_start(ap, fmt);
 	vsnprintf(term, sizeof(term), fmt, ap);
 	va_end(ap);
 
-	copy_len = (u32)min((DEBUG_SENTENCE_MAX - is_debug.dsentence_pos), strlen(term));
-	strncpy(is_debug.dsentence + is_debug.dsentence_pos, term, copy_len);
-	is_debug.dsentence_pos += copy_len;
+	dsentence_len = abs(DEBUG_SENTENCE_MAX - is_debug.dsentence_pos[instance]);
+
+	copy_len = (u32)min(dsentence_len, strlen(term));
+	if (is_debug.dsentence_pos[instance] + copy_len <= DEBUG_SENTENCE_MAX) {
+		strncpy(is_debug.dsentence[instance] + is_debug.dsentence_pos[instance], term, copy_len);
+		is_debug.dsentence_pos[instance] += copy_len;
+	}
 }
 
-char *is_dmsg_print(void)
+char *is_dmsg_print(u32 instance)
 {
-	return is_debug.dsentence;
+	return is_debug.dsentence[instance];
 }
 
 void is_print_buffer(char *buffer, size_t len)
@@ -675,7 +681,7 @@ int is_debug_memlog_alloc_dump(phys_addr_t paddr, size_t size, const char *name)
 	strncpy(is_debug.mobj_dump[idx].name, name, (PATH_MAX - 1));
 	atomic_inc(&is_debug.mobj_dump_nums);
 
-	info("[MEMLOG][I:%d] memlog_alloc_dump for %s(addr:0x%llx, size:0x%zx)",
+	info("[MEMLOG][I:%d] memlog_alloc_dump for %s(addr:0x%x, size:0x%x)\n",
 			atomic_read(&is_debug.mobj_dump_nums), name, paddr, size);
 
 	return 0;
@@ -689,7 +695,7 @@ void is_debug_memlog_dump_cr_all(int log_level)
 	for (i = 0; i < nums; i++) {
 		if (is_debug.mobj_dump[i].obj) {
 			memlog_do_dump(is_debug.mobj_dump[i].obj, log_level);
-			info("[MEMLOG][Lv:%d][I:%d] %s CR dumped(addr:0x%llx, size:0x%zx)",
+			info("[MEMLOG][Lv:%d][I:%d] %s CR dumped(addr:0x%x, size:0x%x)\n",
 					log_level, i,
 					is_debug.mobj_dump[i].name,
 					is_debug.mobj_dump[i].paddr,
@@ -702,6 +708,8 @@ void is_debug_memlog_dump_cr_all(int log_level)
 int is_debug_probe(struct device *dev)
 {
 	int ret = 0;
+	int its = 0;
+
 	struct exynos_platform_is *pdata;
 
 	is_debug.read_vptr = 0;
@@ -710,8 +718,10 @@ int is_debug_probe(struct device *dev)
 	spin_lock_init(&is_debug.slock_cdump);
 	is_debug.cdump_ptr = 0;
 
-	is_debug.dsentence_pos = 0;
-	memset(is_debug.dsentence, 0x0, DEBUG_SENTENCE_MAX);
+	for (its = 0; its < IS_STREAM_COUNT; its++) {
+		is_debug.dsentence_pos[its] = 0;
+		memset(is_debug.dsentence[its], 0x0, DEBUG_SENTENCE_MAX);
+	}
 
 
 #ifdef ENABLE_DBG_FS
@@ -1147,12 +1157,12 @@ void is_debug_event_print(is_event_store_type_t event_store_type,
 	/* ptrdata should be used in non-atomic context */
 	if (!in_atomic()) {
 		if (event_log->ptrdata) {
-			vfree(event_log->ptrdata);
+			pablo_free(event_log->ptrdata);
 			event_log->ptrdata = NULL;
 		}
 
 		if (datasize) {
-			event_log->ptrdata = vmalloc(datasize);
+			event_log->ptrdata = pablo_malloc(datasize, GFP_KERNEL);
 			if (event_log->ptrdata)
 				memcpy(event_log->ptrdata, ptrdata, datasize);
 			else
@@ -1243,7 +1253,7 @@ int is_debug_info_dump(struct seq_file *s, struct is_debug_event *debug_event)
 				critical_done = 1;
 
 			tv = ktime_to_timespec64(log_print->time);
-			seq_printf(s, "[%d][%6lld.%06ld] num(%d) ", log_print->cpu,
+			seq_printf(s, "[%d][%6ld.%06ld] num(%d) ", log_print->cpu,
 				tv.tv_sec, tv.tv_nsec / 1000, log_print->log_num);
 			seq_printf(s, "%s\n", log_print->dbg_msg);
 
@@ -1278,9 +1288,6 @@ void is_debug_s2d(bool en_s2d, const char *fmt, ...)
 	vsnprintf(buf, sizeof(buf), fmt, args);
 	va_end(args);
 
-	if (is_get_debug_param(IS_DEBUG_PARAM_PHY_TUNE))
-		return;
-
 	is_debug_bcm(false, PANIC_HANDLE);
 	is_debug_memlog_dump_cr_all(MEMLOG_LEVEL_EMERG);
 
@@ -1289,7 +1296,7 @@ void is_debug_s2d(bool en_s2d, const char *fmt, ...)
 		dump_stack();
 
 		if (dbg_snapshot_expire_watchdog() < 0)
-			panic("DSS doesn't support S2D %s", buf);
+			panic("DSS doesn't support S2D", buf);
 	} else {
 		panic(buf);
 	}

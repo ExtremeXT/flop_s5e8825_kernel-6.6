@@ -555,13 +555,6 @@ inline int is_hw_slot_id(int hw_id)
 
 	return slot_id;
 }
-#if IS_ENABLED(CONFIG_PABLO_KUNIT_TEST)
-int pablo_hw_slot_id_wrap(int hw_id)
-{
-	return is_hw_slot_id(hw_id);
-}
-KUNIT_EXPORT_SYMBOL(pablo_hw_slot_id_wrap);
-#endif
 
 int is_get_hw_list(int group_id, int *hw_list)
 {
@@ -2196,4 +2189,9 @@ struct is_mem *is_hw_get_iommu_mem(u32 vid)
 		err("Invalid vid(%d)", vid);
 		return NULL;
 	}
+}
+
+void is_hw_update_prfi(struct is_hardware *hardware, struct is_group *group,
+			struct is_frame *frame)
+{
 }

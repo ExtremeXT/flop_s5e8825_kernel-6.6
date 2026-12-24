@@ -1,16 +1,12 @@
 #ifndef IS_VENDOR_CONFIG_AAV_V53X_H
 #define IS_VENDOR_CONFIG_AAV_V53X_H
 
-/***** HW DEFENDANT DEFINE *****/
-#define VENDER_PATH
+//#define USE_AP_PDAF						/* Support sensor PDAF SW Solution */
 
-#define USE_CAMERA_HEAP
-#ifdef USE_CAMERA_HEAP
-#define CAMERA_HEAP_NAME	"camera"
-#define CAMERA_HEAP_NAME_LEN	6
-#define CAMERA_HEAP_UNCACHED_NAME	"camera-uncached"
-#define CAMERA_HEAP_UNCACHED_NAME_LEN	15
-#endif
+/***** HW DEFENDANT DEFINE *****/
+#define CONFIG_LEDS_SM5714
+
+#define VENDER_PATH
 
 #define USE_HI1336C_SETFILE
 #define CAMERA_UWIDE_DUALIZED SENSOR_NAME_HI1336
@@ -28,17 +24,6 @@
 
 #define CAMERA_REAR_DUAL_CAL
 
-#define READ_DUAL_CAL_FIRMWARE_DATA
-
-#ifdef USE_KERNEL_VFS_READ_WRITE
-#define DUAL_CAL_DATA_PATH "/vendor/firmware/SetMultiCalInfo.bin"
-#else
-#define DUAL_CAL_DATA_PATH "/vendor/firmware/"
-#define DUAL_CAL_DATA_BIN_NAME "SetMultiCalInfo.bin"
-#endif
-
-#define DUAL_CAL_DATA_SIZE_DEFAULT (0x080C)
-
 #define CAMERA_REAR2_MODULEID
 #define CAMERA_REAR3_MODULEID
 #define CAMERA_REAR4_MODULEID
@@ -47,9 +32,6 @@
 
 #define CONFIG_SECURE_CAMERA_USE 1
 
-#define USES_STANDARD_CAL_RELOAD
-#define USE_PERSISTENT_DEVICE_PROPERTIES_FOR_CAL /* For cal reload */
-
 /* To handle CSI error issue, disable the dual sync setting */
 #define DISABLE_DUAL_SYNC
 
@@ -57,6 +39,4 @@
 #define CONFIG_CAMERA_EEPROM_DUALIZED
 #define CAMERA_CAL_VERSION_GC5035B 'Q'
 #define CAMERA_STANDARD_CAL_ISP_VERSION 'E'
-
-#define USE_OIS_HALL_DATA_FOR_VDIS
 #endif /* IS_VENDOR_CONFIG_AAV_V53X_H */

@@ -544,6 +544,7 @@ static const struct sensor_pll_info_compact *sensor_4ha_pllinfos_A[] = {
 	&sensor_4ha_pllinfo_A_768x576_120fps,
 };
 
+#ifdef USE_CAMERA_MIPI_CLOCK_VARIATION
 /* merge into sensor driver */
 enum {
 	CAM_4HA_SET_A_FULL_DEFAULT_MIPI_CLOCK = 0, /* Default - mipi clock = 903.5  Mhz, mipi rate = 1807 Mhz */
@@ -917,4 +918,7 @@ static const struct cam_mipi_sensor_mode sensor_4ha_setfile_A_mipi_sensor_mode[]
 const int sensor_4ha_setfile_A_verify_sensor_mode[] = {
 	SENSOR_4HA_3104X2326_24FPS, /* sensor_4ha_setfile_A_mipi_channel_FULL */
 };
+
+#endif
+
 #endif

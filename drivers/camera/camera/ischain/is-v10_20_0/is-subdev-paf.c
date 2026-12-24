@@ -16,7 +16,6 @@
 #include "is-param.h"
 #include "is-video.h"
 #include "is-type.h"
-#include "pablo-obte.h"
 
 void is_ischain_paf_stripe_cfg(struct is_subdev *subdev,
 		struct is_frame *frame,
@@ -218,13 +217,6 @@ static int is_ischain_paf_tag(struct is_subdev *subdev,
 		inparm.h = paf_param->dma_input.dma_crop_height;
 	}
 
-	if (IS_RUNNING_TUNING_SYSTEM()) {
-		incrop->x = 0;
-		incrop->y = 0;
-		incrop->w = leader->input.width;
-		incrop->h = leader->input.height;
-	}
-
 	if (IS_NULL_CROP(incrop))
 		*incrop = inparm;
 
@@ -314,6 +306,8 @@ skip_check_format:
 		mrerr("is_itf_s_param is fail(%d)", device, frame, ret);
 		goto p_err;
 	}
+
+	node->result = 1;
 
 p_err:
 	return ret;

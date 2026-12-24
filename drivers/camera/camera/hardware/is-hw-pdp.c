@@ -16,6 +16,8 @@
 
 #include <media/v4l2-subdev.h>
 
+#include <soc/samsung/exynos-sci_dbg.h>
+
 #include "votf/camerapp-votf.h"
 #include "is-config.h"
 #include "is-hw-pdp.h"
@@ -218,10 +220,10 @@ static inline void is_pdp_frame_start_inline(struct is_hw_ip *hw_ip)
 		is_hw_pdp_set_pdstat_reg(pdp);
 
 	fcount = atomic_add_return(1, &hw_ip->count.fs);
-	_is_hw_frame_dbg_trace(hw_ip, fcount, DEBUG_POINT_FRAME_START);
+	CALL_HW_OPS(hw_ip, dbg_trace, hw_ip, fcount, DEBUG_POINT_FRAME_START);
 
 	if (hw_ip->is_leader)
-		is_hardware_frame_start(hw_ip, instance);
+		CALL_HW_OPS(hw_ip, frame_start, hw_ip, instance);
 	else
 		atomic_set(&hw_ip->status.Vvalid, V_VALID);
 
@@ -291,11 +293,11 @@ static inline void is_pdp_frame_end_inline(struct is_hw_ip *hw_ip)
 
 	atomic_add(1, &hw_ip->count.fe);
 
-	_is_hw_frame_dbg_trace(hw_ip, atomic_read(&hw_ip->count.fs),
+	CALL_HW_OPS(hw_ip, dbg_trace, hw_ip, atomic_read(&hw_ip->count.fs),
 				DEBUG_POINT_FRAME_END);
 
 	if (hw_ip->is_leader)
-		is_hardware_frame_done(hw_ip, NULL, -1, IS_HW_CORE_END,
+		CALL_HW_OPS(hw_ip, frame_done, hw_ip, NULL, -1, IS_HW_CORE_END,
 				IS_SHOT_SUCCESS, false);
 	else
 		atomic_set(&hw_ip->status.Vvalid, V_BLANK);
@@ -660,7 +662,7 @@ int pdp_set_param(struct v4l2_subdev *subdev, struct cr_set *regs, u32 regs_size
 	}
 
 	if (test_bit(IS_PDP_WAITING_IDLE, &pdp->state)) {
-		info("%s, skip PDP(%pK) RTA setting during streaming off", __func__, pdp->base);
+		info("%s, skip PDP(%08x) RTA setting during streaming off", __func__, pdp->base);
 		return 0;
 	}
 
@@ -668,13 +670,13 @@ int pdp_set_param(struct v4l2_subdev *subdev, struct cr_set *regs, u32 regs_size
 	pdp_hw_s_pdstat_path(pdp->base, true);
 
 	pdp_hw_g_corex_state(pdp->base, &corex_enable);
-	dbg_pdp(1, "state[0x%lX], corex[%d]", pdp, pdp->state, corex_enable);
+	dbg_pdp(1, "state[0x%X], corex[%d]", pdp, pdp->state, corex_enable);
 
 	if (test_bit(IS_PDP_SET_PARAM, &pdp->state) && corex_enable) {
-		dbg_pdp(1, "PDP(%pa) store RTA set, size(%d)\n", pdp, &pdp->regs_start, regs_size);
+		dbg_pdp(0, "PDP(%pa) store RTA set, size(%d)\n", pdp, &pdp->regs_start, regs_size);
 
 		for (i = 0; i < regs_size; i++)
-			dbg_pdp(1, "[PDP%d][%d] store ofs: 0x%x, val: 0x%x\n", pdp, pdp->id,
+			info("[PDP%d][%d] store ofs: 0x%x, val: 0x%x\n", pdp->id,
 					i, regs[i].reg_addr, regs[i].reg_data);
 
 		spin_lock_irqsave(&pdp->slock_paf_s_param, flag);
@@ -751,7 +753,7 @@ int pdp_register_notifier(struct v4l2_subdev *subdev, enum itf_vc_stat_type type
 	case VC_STAT_TYPE_PDP_4_0_PDAF_STAT1:
 	case VC_STAT_TYPE_PDP_4_1_PDAF_STAT0:
 	case VC_STAT_TYPE_PDP_4_1_PDAF_STAT1:
-		pa = kzalloc(sizeof(struct paf_action), GFP_ATOMIC);
+		pa = pablo_zalloc(sizeof(struct paf_action), GFP_ATOMIC);
 		if (!pa) {
 			err_lib("failed to allocate a PAF action");
 			return -ENOMEM;
@@ -807,7 +809,7 @@ int pdp_unregister_notifier(struct v4l2_subdev *subdev, enum itf_vc_stat_type ty
 			if ((pa->notifier == notifier)
 					&& (pa->type == type)) {
 				list_del(&pa->list);
-				kfree(pa);
+				pablo_free(pa);
 			}
 		}
 		spin_unlock_irqrestore(&pdp->slock_paf_action, flag);
@@ -858,7 +860,7 @@ void __nocfi pdp_notify(struct v4l2_subdev *subdev, unsigned int type, void *dat
 			}
 		}
 		spin_unlock_irqrestore(&pdp->slock_paf_action, flag);
-		break;
+
 	default:
 		break;
 	}
@@ -1479,7 +1481,7 @@ static int is_hw_pdp_close(struct is_hw_ip *hw_ip, u32 instance)
 		list_for_each_entry_safe(pa, temp,
 				&pdp->list_of_paf_action, list) {
 			list_del(&pa->list);
-			kfree(pa);
+			pablo_free(pa);
 		}
 		spin_unlock_irqrestore(&pdp->slock_paf_action, flag);
 	}
@@ -1562,7 +1564,7 @@ static int is_hw_pdp_set_subdev(struct is_hw_ip *hw_ip, u32 instance)
 		mserr_hw("failed to get group", instance, hw_ip);
 		return -ENODEV;
 	} else if (test_bit(IS_GROUP_USE_MULTI_CH, &group->state)) {
-		msinfo_hw("Skip set_subdev", instance, hw_ip);
+		msinfo_hw("Skip set_subdev\n", instance, hw_ip);
 		return 0;
 	}
 
@@ -1734,7 +1736,7 @@ static int is_hw_pdp_enable(struct is_hw_ip *hw_ip, u32 instance, ulong hw_map)
 				pdp_tmp->bpc_rod_size = ALIGN(max_w, 16);
 				prev_offset += pdp_tmp->bpc_rod_size;
 
-				msinfo_hw("BPC/REORDER sram [CH%d] offset = %d, size = %d",
+				msinfo_hw("BPC/REORDER sram [CH%d] offset = %d, size = %d\n",
 						instance, hw_ip, pdp_tmp->id,
 						pdp_tmp->bpc_rod_offset, pdp_tmp->bpc_rod_size);
 			}
@@ -1953,7 +1955,7 @@ static int is_hw_pdp_frame_ndone(struct is_hw_ip *hw_ip, struct is_frame *frame,
 	FIMC_BUG(!frame);
 
 	if (test_bit_variables(hw_ip->id, &frame->core_flag))
-		ret = is_hardware_frame_done(hw_ip, frame, -1,
+		ret = CALL_HW_OPS(hw_ip, frame_done, hw_ip, frame, -1,
 				IS_HW_CORE_END, done_type, false);
 
 	return ret;
@@ -2187,7 +2189,7 @@ static int is_hw_pdp_change_chain(struct is_hw_ip *hw_ip, u32 instance,
 		msinfo_hw("increase next_hw_ip rsccount(%d)", instance, next_hw_ip, atomic_read(&next_hw_ip->rsccount));
 	}
 
-	msinfo_hw("change_chain done (state: curr(0x%lx) next(0x%lx))", instance, hw_ip,
+	msinfo_hw("change_chain done (state: curr(0x%lx) next(0x%lx))\n", instance, hw_ip,
 		hw_ip->state, next_hw_ip->state);
 p_err:
 	return ret;
@@ -2200,7 +2202,7 @@ static void is_hw_pdp_show_status(struct is_hw_ip *hw_ip, u32 instance)
 
 	pdp_hw_get_line(pdp->base, &total_line, &curr_line);
 	msinfo_hw("total_line:%d, curr_line:%d", instance, hw_ip,
-			total_line, curr_line);
+			pdp->id, total_line, curr_line);
 }
 
 static const struct v4l2_subdev_core_ops core_ops = {
@@ -2489,7 +2491,7 @@ static int pdp_probe(struct platform_device *pdev)
 	hw_ip->regs[REG_SETA] = pdp->base;
 
 	reg_size = (hw_ip->regs_end[REG_SETA] - hw_ip->regs_start[REG_SETA] + 1);
-	hw_ip->sfr_dump[REG_SETA] = kzalloc(reg_size, GFP_KERNEL);
+	hw_ip->sfr_dump[REG_SETA] = pablo_zalloc(reg_size, GFP_KERNEL);
 	if (IS_ERR_OR_NULL(hw_ip->sfr_dump[REG_SETA])) {
 		serr_hw("sfr dump memory alloc fail", hw_ip);
 		goto err_sfr_dump_alloc;
@@ -2641,7 +2643,7 @@ err_get_en_base:
 err_get_mux_base:
 	devm_iounmap(dev, pdp->cmn_base);
 err_get_cmn_base:
-	kfree(hw_ip->sfr_dump[REG_SETA]);
+	pablo_free(hw_ip->sfr_dump[REG_SETA]);
 err_sfr_dump_alloc:
 	devm_iounmap(dev, pdp->base);
 err_ioremap:

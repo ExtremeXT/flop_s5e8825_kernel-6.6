@@ -33,9 +33,14 @@
 #define I2C_WRITE 3
 #define I2C_BYTE  2
 #define I2C_DATA  1
+
 #define I2C_ADDR  0
 
-#define NUM_OF_DUALIZATION_CHECK 6
+enum i2c_write {
+	I2C_WRITE_ADDR8_DATA8 = 0x0,
+	I2C_WRITE_ADDR16_DATA8,
+	I2C_WRITE_ADDR16_DATA16
+};
 
 bool force_caldata_dump = false;
 
@@ -51,11 +56,6 @@ static struct is_rom_info sysfs_pinfo[ROM_ID_MAX];
 static bool rear3_dualized_rom_probe = false;
 static struct is_rom_info sysfs_finfo_rear3_otp;
 #endif
-#if defined(FRONT_OTPROM_EEPROM)
-static bool front_dualized_rom_probe = false;
-static struct is_rom_info sysfs_finfo_front_otp;
-#endif
-
 static char rom_buf[ROM_ID_MAX][IS_MAX_CAL_SIZE];
 #if defined(CONFIG_CAMERA_FROM) && defined(CAMERA_MODULE_DUALIZE)
 static char fw_buf[IS_MAX_FW_BUFFER_SIZE];
@@ -191,21 +191,21 @@ int is_sec_set_registers(struct i2c_client *client, const u32 *regs, const u32 s
 	BUG_ON(!regs);
 
 	for (i = 0; i < size; i += I2C_WRITE) {
-		if (regs[i + I2C_BYTE] == I2C_WRITE_FORMAT_ADDR8_DATA8) {
+		if (regs[i + I2C_BYTE] == I2C_WRITE_ADDR8_DATA8) {
 			ret = is_sensor_addr8_write8(client, regs[i + I2C_ADDR], regs[i + I2C_DATA]);
 			if (ret < 0) {
 				err("is_sensor_addr8_write8 fail, ret(%d), addr(%#x), data(%#x)",
 					ret, regs[i + I2C_ADDR], regs[i + I2C_DATA]);
 				break;
 			}
-		} else if (regs[i + I2C_BYTE] == I2C_WRITE_FORMAT_ADDR16_DATA8) {
+		} else if (regs[i + I2C_BYTE] == I2C_WRITE_ADDR16_DATA8) {
 			ret = is_sensor_write8(client, regs[i + I2C_ADDR], regs[i + I2C_DATA]);
 			if (ret < 0) {
 				err("is_sensor_write8 fail, ret(%d), addr(%#x), data(%#x)",
 					ret, regs[i + I2C_ADDR], regs[i + I2C_DATA]);
 				break;
 			}
-		} else if (regs[i + I2C_BYTE] == I2C_WRITE_FORMAT_ADDR16_DATA16) {
+		} else if (regs[i + I2C_BYTE] == I2C_WRITE_ADDR16_DATA16) {
 			ret = is_sensor_write16(client, regs[i + I2C_ADDR], regs[i + I2C_DATA]);
 			if (ret < 0) {
 				err("is_sensor_write16 fail, ret(%d), addr(%#x), data(%#x)",
@@ -224,13 +224,6 @@ void is_sec_set_rear3_dualized_rom_probe(void) {
 EXPORT_SYMBOL_GPL(is_sec_set_rear3_dualized_rom_probe);
 #endif
 
-#if defined(FRONT_OTPROM_EEPROM)
-void is_sec_set_front_dualized_rom_probe(void) {
-	front_dualized_rom_probe = true;
-}
-EXPORT_SYMBOL_GPL(is_sec_set_front_dualized_rom_probe);
-#endif
-
 int is_sec_get_sysfs_finfo(struct is_rom_info **finfo, int rom_id)
 {
 #if defined(CAMERA_UWIDE_DUALIZED)
@@ -239,18 +232,16 @@ int is_sec_get_sysfs_finfo(struct is_rom_info **finfo, int rom_id)
 		rear3_dualized_rom_probe = false;
 	}
 	else {
-		*finfo = &sysfs_finfo[rom_id];
-	}
-#elif defined(FRONT_OTPROM_EEPROM)
-	if(rom_id == ROM_ID_FRONT && front_dualized_rom_probe) {
-		*finfo = &sysfs_finfo_front_otp;
-		front_dualized_rom_probe = false;
-	}
-	else {
-		*finfo = &sysfs_finfo[rom_id];
+		if (rom_id < ROM_ID_MAX)
+			*finfo = &sysfs_finfo[rom_id];
+		else
+			*finfo = NULL;
 	}
 #else
-	*finfo = &sysfs_finfo[rom_id];
+	if (rom_id < ROM_ID_MAX)
+		*finfo = &sysfs_finfo[rom_id];
+	else
+		*finfo = NULL;
 #endif
 	return 0;
 }
@@ -264,25 +255,7 @@ bool is_sec_sec2lsi_check_cal_reload(void)
 	info("%s is_sec_sec2lsi_check_cal_reload=%d\n", __func__, sec2lsi_reload);
 	return sec2lsi_reload;
 }
-
-void is_sec_sec2lsi_set_cal_reload(bool val)
-{
-	sec2lsi_reload = val;
-}
 #endif
-
-int is_sec_get_sysfs_finfo_by_position(int position, struct is_rom_info **finfo)
-{
-	*finfo = &sysfs_finfo[position];
-
-	if (*finfo == NULL) {
-		err("finfo addr is null. postion %d", position);
-		/*WARN(true, "finfo is null\n");*/
-		return -EINVAL;
-	}
-
-	return 0;
-}
 
 bool is_sec_readcal_dump_post_sec2lsi(struct is_core *core, char *buf, int position)
 {
@@ -523,7 +496,7 @@ out:
 	// todo cal reaload part
 	info("%s: Sensor running = %d\n", __func__, is_running_camera);
 	if (crc32_check_temp && is_cal_reload == true && is_running_camera == true) {
-		for (i = 0; i < SENSOR_POSITION_MAX; i++) {
+		for (i = 0; i < IS_SENSOR_COUNT; i++) {
 			is_search_sensor_module_with_position(&core->sensor[i], position, &module);
 			if (module)
 				break;
@@ -1141,7 +1114,7 @@ int is_sec_rom_power_on(struct is_core *core, int position)
 
 	info("%s: Sensor position = %d.", __func__, position);
 
-	for (i = 0; i < SENSOR_POSITION_MAX; i++) {
+	for (i = 0; i < IS_SENSOR_COUNT; i++) {
 		is_search_sensor_module_with_position(&core->sensor[i], position, &module);
 		if (module)
 			break;
@@ -1180,7 +1153,7 @@ int is_sec_rom_power_off(struct is_core *core, int position)
 
 	info("%s: Sensor position = %d.", __func__, position);
 
-	for (i = 0; i < SENSOR_POSITION_MAX; i++) {
+	for (i = 0; i < IS_SENSOR_COUNT; i++) {
 		is_search_sensor_module_with_position(&core->sensor[i], position, &module);
 		if (module)
 			break;
@@ -1210,135 +1183,75 @@ p_err:
 	return ret;
 }
 
-int is_sec_check_is_sensor(struct is_core *core, int position, int nextSensorId,
-			   bool *bVerified)
-{
-	int ret;
+#if IS_REACHABLE(CONFIG_CAMERA_OTPROM_SUPPORT_REAR)
+static int is_sec_update_dualized_sensor(struct is_core *core, int rom_id) {
+	int ret = 0;
+	int i, position, sensorid_2nd;
+	u32 i2c_channel;
 	struct is_device_sensor_peri *sensor_peri = NULL;
 	struct v4l2_subdev *subdev_cis = NULL;
-	struct is_vender_specific *specific = core->vender.private_data;
-	int i;
-	u32 i2c_channel;
-	struct exynos_platform_is_module *module_pdata;
-	struct is_module_enum *module = NULL;
-	const u32 scenario = SENSOR_SCENARIO_NORMAL;
+	position = is_vendor_get_position_from_rom_id(rom_id);
+	sensorid_2nd = is_vender_get_dualized_sensorid(position);
 
-	for (i = 0; i < IS_SENSOR_COUNT; i++) {
-		is_search_sensor_module_with_position(&core->sensor[i],
-							  position, &module);
-		if (module)
-			break;
-	}
+	if (sensorid_2nd != SENSOR_NAME_NOTHING && !is_check_dualized_sensor[position]) {
+		struct exynos_platform_is_module *module_pdata;
+		struct is_module_enum *module = NULL;
+		u32 scenario = SENSOR_SCENARIO_NORMAL;
 
-	if (!module) {
-		err("%s: Could not find sensor id.", __func__);
-		ret = -EINVAL;
-		goto p_err;
-	}
-	module_pdata = module->pdata;
-	if (!module_pdata->gpio_cfg) {
-		err("gpio_cfg is NULL");
-		ret = -EINVAL;
-		goto p_err;
-	}
+		for (i = 0; i < IS_SENSOR_COUNT; i++) {
+			is_search_sensor_module_with_position(&core->sensor[i], position, &module);
+			if (module)
+				break;
+		}
 
-	ret = module_pdata->gpio_cfg(module, scenario, GPIO_SCENARIO_ON);
-	if (ret) {
-		err("gpio_cfg is fail(%d)", ret);
-	} else {
-		sensor_peri =
-			(struct is_device_sensor_peri *)module->private_data;
-		if (sensor_peri->subdev_cis) {
-			i2c_channel = module_pdata->sensor_i2c_ch;
-			if (i2c_channel < SENSOR_CONTROL_I2C_MAX) {
-				sensor_peri->cis.i2c_lock =
-					&core->i2c_lock[i2c_channel];
-			} else {
-				warn("%s: wrong cis i2c_channel(%d)", __func__,
-					 i2c_channel);
-				ret = -EINVAL;
-				goto p_err;
-			}
-		} else {
-			err("%s: subdev cis is NULL. dual_sensor check failed",
-				__func__);
+		if (!module) {
+			err("%s: Could not find sensor id.", __func__);
 			ret = -EINVAL;
 			goto p_err;
 		}
 
-		subdev_cis = sensor_peri->subdev_cis;
-		ret = CALL_CISOPS(&sensor_peri->cis, cis_check_rev_on_init,
-				  subdev_cis);
-		if (ret < 0) {
-			*bVerified = false;
-			specific->sensor_id[position] = nextSensorId;
-			warn("CIS test failed, check the nextSensor");
-		} else {
-			*bVerified = true;
-			specific->sensor_name[position] =
-				module->sensor_name;
-			info("%s CIS test passed (sensorId[%d] = %d)", __func__,
-				 module->device, specific->sensor_id[position]);
-		}
+		module_pdata = module->pdata;
 
-		ret = module_pdata->gpio_cfg(module, scenario,
-						 GPIO_SCENARIO_OFF);
+		if (!module_pdata->gpio_cfg) {
+			err("gpio_cfg is NULL");
+			ret = -EINVAL;
+			goto p_err;
+		}
+		ret = module_pdata->gpio_cfg(module, scenario, GPIO_SCENARIO_ON);
 		if (ret) {
-			err("%s gpio_cfg is fail(%d)", __func__, ret);
+			err("gpio_cfg is fail(%d)", ret);
+		} else {
+			sensor_peri = (struct is_device_sensor_peri *)module->private_data;
+			if (sensor_peri->subdev_cis) {
+				i2c_channel = module_pdata->sensor_i2c_ch;
+				if (i2c_channel < SENSOR_CONTROL_I2C_MAX) {
+					sensor_peri->cis.i2c_lock = &core->i2c_lock[i2c_channel];
+				} else {
+					warn("%s: wrong cis i2c_channel(%d)", __func__, i2c_channel);
+					ret = -EINVAL;
+					goto p_err;
+				}
+				subdev_cis = sensor_peri->subdev_cis;
+				ret = CALL_CISOPS(&sensor_peri->cis, cis_check_rev_on_init, subdev_cis);
+				if (ret < 0) {
+					err("%s CIS active test failed", __func__);
+					is_vender_replace_sensorid_with_second_sensorid(&core->vender, position);
+				} else {
+					info("%s CIS test passed", __func__);
+				}
+				ret = module_pdata->gpio_cfg(module, scenario, GPIO_SCENARIO_OFF);
+				if (ret) {
+					err("%s gpio_cfg is fail(%d)", __func__, ret);
+				}
+			} else {
+				err("%s: subdev cis is NULL. dual_sensor check failed", __func__);
+				ret = -EINVAL;
+				goto p_err;
+			}
 		}
-
-		/* Requested by HQE to meet the power guidance, add 20ms delay */
-#ifdef PUT_30MS_BETWEEN_EACH_CAL_LOADING
-		msleep(30);
-#else
-		msleep(20);
-#endif
 	}
+	is_check_dualized_sensor[position] = true;
 p_err:
-	return ret;
-}
-
-#if IS_REACHABLE(CONFIG_CAMERA_OTPROM_SUPPORT_REAR)
-static int is_sec_update_dualized_sensor(struct is_core *core, int rom_id) {
-	int ret = 0;
-	int position, sensorid_1st, sensorid_2nd;
-	struct is_vender_specific *specific = core->vender.private_data;
-
-	position = is_vendor_get_position_from_rom_id(rom_id);
-	sensorid_1st = specific->sensor_id[position];
-	sensorid_2nd = is_vender_get_dualized_sensorid(position);
-
-	if (sensorid_2nd != SENSOR_NAME_NOTHING && !is_check_dualized_sensor[position]) {
-		int count_check = NUM_OF_DUALIZATION_CHECK;
-		bool bVerified = false;
-
-		while (count_check-- > 0) {
-			ret = is_sec_check_is_sensor(core, position,
-							 sensorid_2nd, &bVerified);
-			if (ret) {
-				err("%s: Failed to check corresponding sensor equipped",
-					__func__);
-				break;
-			}
-
-			if (bVerified) {
-				is_check_dualized_sensor[position] = true;
-				break;
-			}
-
-			sensorid_2nd = sensorid_1st;
-			sensorid_1st = specific->sensor_id[position];
-
-			if (count_check < NUM_OF_DUALIZATION_CHECK - 2) {
-				err("Failed to find out both sensors on this device !!! (count : %d)",
-					count_check);
-				if (count_check <= 0)
-					err("None of camera was equipped (sensorid : %d, %d)",
-						sensorid_1st, sensorid_2nd);
-			}
-		}
-	}
-
 	return ret;
 }
 #endif
@@ -1777,670 +1690,6 @@ int is_sec_read_otprom_header(int rom_id)
 	return ret;
 }
 
-int is_sec_readcal_otprom_hi1339(int rom_id)
-{
-	int ret = 0;
-	char *buf = NULL;
-	int retry = IS_CAL_RETRY_CNT;
-	struct is_core *core = is_get_is_core();
-	struct is_rom_info *finfo = NULL;
-	struct is_vender_specific *specific = core->vender.private_data;
-	int cal_size = 0;
-	struct i2c_client *client = NULL;
-	bool camera_running;
-	int position = is_vendor_get_position_from_rom_id(rom_id);
-	u32 read_addr;
-	struct v4l2_subdev *subdev_cis = NULL;
-	struct is_device_sensor_peri *sensor_peri = NULL;
-	struct is_module_enum *module = NULL;
-	u32 i2c_channel;
-	u8 bank;
-	u16 start_addr = 0;
-#ifdef CONFIG_SEC_CAL_ENABLE
-	char *buf_rom_data = NULL;
-#endif
-
-	is_vendor_get_module_from_position(position,&module);
-	info("Camera: read cal data from OTPROM (rom_id:%d)\n", rom_id);
-
-	sensor_peri = (struct is_device_sensor_peri *)module->private_data;
-	subdev_cis = sensor_peri->subdev_cis;
-
-#if defined(FRONT_OTPROM_EEPROM)
-	sysfs_finfo[ROM_ID_FRONT] = sysfs_finfo_front_otp;
-#endif
-	is_sec_get_sysfs_finfo(&finfo, rom_id);
-	is_sec_get_cal_buf(&buf, rom_id);
-	client = specific->otprom_client[rom_id];
-
-	cal_size = finfo->rom_size;
-	info("%s: rom_id : %d, cal_size :%d\n", __func__, rom_id, cal_size);
-
-	camera_running = is_vendor_check_camera_running(position);
-	/* sensor initial settings */
-i2c_write_retry_global:
-	if (camera_running == false) {
-		i2c_channel = module->pdata->sensor_i2c_ch;
-		if (i2c_channel < SENSOR_CONTROL_I2C_MAX) {
-			sensor_peri->cis.i2c_lock = &core->i2c_lock[i2c_channel];
-		} else {
-			warn("%s: wrong cis i2c_channel(%d)", __func__, i2c_channel);
-			ret = -EINVAL;
-			goto exit;
-		}
-		ret = CALL_CISOPS(&sensor_peri->cis, cis_set_global_setting, subdev_cis);
-
-		if (unlikely(ret)) {
-			err("failed to apply global settings (%d)\n", ret);
-			if (retry >= 0) {
-				retry--;
-				msleep(50);
-				goto i2c_write_retry_global;
-			}
-			ret = -EINVAL;
-			goto exit;
-		}
-	}
-
-	ret = CALL_CISOPS(&sensor_peri->cis, cis_mode_change, subdev_cis, 1);
-	if (unlikely(ret)) {
-		err("failed to apply cis_mode_change (%d)\n", ret);
-		ret = -EINVAL;
-		goto exit;
-	}
-
-	read_addr = 0x0308;
-crc_retry:
-	is_i2c_write(client, 0x0808, 0x0001); /* stream on */
-
-	//is_i2c_write(client, 0x0B02, 0x01); /* fast standby on */
-	//is_i2c_write(client, 0x0809, 0x00); /* stream off */
-	is_i2c_write(client, 0x0B00, 0x00); /* stream off */
-	usleep_range(10000,10000); /* sleep 10msec */
-	is_i2c_write(client, 0x0260, 0x10); /* OTP test mode enable */
-	//is_i2c_write(client, 0x0809, 0x01); /* stream on */
-	is_i2c_write(client, 0x0b00, 0x01); /* stream on */
-	usleep_range(1000,1000); /* sleep 1msec */
-
-	/* read otp bank */
-	is_i2c_write(client, 0x030A, ((0x73A) >> 8) & 0xFF); /* upper 16bit */
-	is_i2c_write(client, 0x030B, 0x73A & 0xFF); /* lower 16bit */
-	is_i2c_write(client, 0x0302, 0x01); /* read mode */
-
-	ret = is_i2c_read(client, &bank, read_addr, 1);
-	if (unlikely(ret)) {
-		err("failed to read OTP bank address (%d)\n", ret);
-		goto exit;
-	}
-
-	/* select start address */
-	switch (bank) {
-	case 0x01 :
-		start_addr = HI1339_OTP_START_ADDR_BANK1;
-		break;
-	case 0x03 :
-		start_addr = HI1339_OTP_START_ADDR_BANK2;
-		break;
-	case 0x07 :
-		start_addr = HI1339_OTP_START_ADDR_BANK3;
-		break;
-	default :
-		start_addr = HI1339_OTP_START_ADDR_BANK1;
-		break;
-	}
-	info("%s: otp_bank = %d start_addr = %x\n", __func__, bank, start_addr);
-
-	/* OTP burst read */
-	is_i2c_write(client, 0x030A, ((start_addr) >> 8) & 0xFF); /* upper 16bit */
-	is_i2c_write(client, 0x030B, start_addr & 0xFF); /* lower 16bit */
-	is_i2c_write(client, 0x0302, 0x01); /* read mode */
-	is_i2c_write(client, 0x0712, 0x01); /* burst read register on */
-
-	info("Camera: I2C read cal data for rom_id:%d\n",rom_id);
-	ret = is_i2c_read(client, &buf[0], read_addr, IS_READ_MAX_HI1339_OTP_CAL_SIZE);
-	if (ret) {
-		err("failed to is_i2c_read (%d)\n", ret);
-		ret = -EINVAL;
-		goto exit;
-	}
-	
-	is_sensor_write16(client, 0x0712, 0x00); /* burst read register off */
-
-	if (finfo->rom_header_cal_map_ver_start_addr != -1)
-		memcpy(finfo->cal_map_ver, &buf[finfo->rom_header_cal_map_ver_start_addr], IS_CAL_MAP_VER_SIZE);
-
-	if (finfo->rom_header_version_start_addr != -1)
-		memcpy(finfo->header_ver, &buf[finfo->rom_header_version_start_addr], IS_HEADER_VER_SIZE);
-
-	if (!is_sec_check_rom_ver(core, rom_id)) {
-		info("Camera: Do not read eeprom cal data. EEPROM version is low.\n");
-		return -EINVAL;
-	}
-
-	is_sec_parse_rom_info(finfo, buf, rom_id);
-
-#ifdef CAMERA_REAR_TOF
-	if (rom_id == REAR_TOF_ROM_ID) {
-#ifdef REAR_TOF_CHECK_SENSOR_ID
-		is_sec_sensorid_find_rear_tof(core);
-		if (specific->rear_tof_sensor_id == SENSOR_NAME_IMX316) {
-			finfo->rom_tof_cal_size_addr_len = 1;
-			if (finfo->cal_map_ver[3] == '1') {
-				finfo->crc_check_list[1] = REAR_TOF_IMX316_CRC_ADDR1_MAP001;
-			} else {
-				finfo->crc_check_list[1] = REAR_TOF_IMX316_CRC_ADDR1_MAP002;
-			}
-		}
-#endif
-		is_sec_sensor_find_rear_tof_mode_id(core, buf);
-	}
-#endif
-
-#ifdef CAMERA_FRONT_TOF
-	if (rom_id == FRONT_TOF_ROM_ID) {
-		is_sec_sensor_find_front_tof_mode_id(core, buf);
-	}
-#endif
-
-#ifdef DEBUG_FORCE_DUMP_ENABLE
-	{
-		char file_path[100];
-
-		loff_t pos = 0;
-
-		memset(file_path, 0x00, sizeof(file_path));
-		snprintf(file_path, sizeof(file_path), "%srom%d_dump.bin", IS_FW_DUMP_PATH, rom_id);
-
-		if (write_data_to_file(file_path, buf, cal_size, &pos) < 0) {
-			info("Failed to dump cal data. rom_id:%d\n", rom_id);
-		}
-	}
-#endif
-	/* CRC check */
-	retry = IS_CAL_RETRY_CNT;
-	if (!is_sec_check_cal_crc32(buf, rom_id) && (retry > 0)) {
-		retry--;
-		goto crc_retry;
-	}
-
-	is_sec_check_module_state(finfo);
-
-#ifdef USE_CAMERA_NOTIFY_WACOM
-	if (!test_bit(IS_CRC_ERROR_HEADER, &finfo->crc_error))
-		is_eeprom_info_update(rom_id, finfo->header_ver);
-#endif
-
-#ifdef CONFIG_SEC_CAL_ENABLE
-	/* Store original rom data before conversion for intrinsic cal */
-	if (is_sec_check_cal_crc32(buf, rom_id) == true && is_need_use_standard_cal(rom_id)) {
-		is_sec_get_cal_buf_rom_data(&buf_rom_data, rom_id);
-		if (buf != NULL && buf_rom_data != NULL)
-			memcpy(buf_rom_data, buf, is_sec_get_max_cal_size(core, rom_id));
-	}
-#endif
-exit:
-	/* streaming mode change */
-	//is_i2c_write(client, 0x0809, 0x00); /* stream off */
-	is_i2c_write(client, 0x0b00, 0x00); /* stream off */
-	usleep_range(10000, 10000); /* sleep 10msec */
-	is_i2c_write(client, 0x0302, 0x00); //OTP r/w mode off
-	is_i2c_write(client, 0x0260, 0x00); /* OTP mode off */
-	//is_i2c_write(client, 0x0809, 0x01); /* stream on */
-	//is_i2c_write(client, 0x0b00, 0x01); /* stream on */
-	usleep_range(1000, 1000); /* sleep 1msec */
-	return ret;
-}
-
-
-int is_sec_clear_and_initialize_command_4ha(struct i2c_client *client) {
-	int ret = 0;
-	ret = is_sensor_write8(client, S5K4HA_OTP_R_W_MODE_ADDR, 0x04); /* clear error bit */
-	if (ret < 0) {
-		err("%s is->ixc_ops->write8 fail, ret(%d), addr(%#x), data(%#x)\n",
-			__func__, ret, S5K4HA_OTP_R_W_MODE_ADDR, 0x04);
-	}
-	msleep(1); /* sleep 1msec */
-
-	ret = is_sensor_write8(client, S5K4HA_OTP_R_W_MODE_ADDR, 0x00); /* initial command */
-	if (ret < 0) {
-		err("%s is->ixc_ops->write8 fail, ret(%d), addr(%#x), data(%#x)\n",
-			__func__, ret, S5K4HA_OTP_R_W_MODE_ADDR, 0x00);
-	}
-
-	return ret;
-}
-
-int is_sec_write_read_command_4ha(struct i2c_client *client) {
-	int ret = 0;
-	int retry = IS_CAL_RETRY_CNT;
-	u8 read_command_complete_check = 0;
-
-	ret = is_sensor_write8(client, S5K4HA_OTP_R_W_MODE_ADDR, 0x01); /* write "read" command */
-	if (unlikely(ret)) {
-		err("%s is->ixc_ops->write8 fail, ret(%d), addr(%#x), data(%#x)\n",
-			__func__, ret, S5K4HA_OTP_R_W_MODE_ADDR, 0x01);
-		goto exit;
-	}
-
-	/* confirm write complete */
-write_complete_retry:
-	msleep(1);
-
-	ret = is_sensor_read8(client, S5K4HA_OTP_CHECK_ADDR, &read_command_complete_check);
-	if (unlikely(ret)) {
-		err("is->ixc_ops->read8 fail, ret(%d), addr(%#x), retry = %d\n",
-			ret, S5K4HA_OTP_CHECK_ADDR, retry);
-		goto exit;
-	}
-	if (read_command_complete_check != 1) {
-		if (retry >= 0) {
-			retry--;
-			goto write_complete_retry;
-		}
-		ret = -EINVAL;
-		goto exit;
-	}
-exit:
-	return ret;
-}
-
-
-u16 is_i2c_select_otp_bank_4ha(struct i2c_client *client) {
-	int ret = 0;
-	u8 otp_bank = 0;
-	u16 curr_page = 0;
-
-	//The Bank details itself is present in bank-1 page-0
-	ret = is_sensor_write8(client, S5K4HA_OTP_PAGE_SELECT_ADDR, S5K4HA_OTP_START_PAGE_BANK1);
-	if (ret < 0) {
-		err("is_sensor_write8 fail, ret(%d), addr(%#x), data(%#x)\n",
-			ret, S5K4HA_OTP_PAGE_SELECT_ADDR, S5K4HA_OTP_START_PAGE_BANK1);
-		goto exit;
-	}	
-	ret = is_sensor_read8(client, S5K4HA_OTP_BANK_SELECT, &otp_bank);
-	if (unlikely(ret)) {
-		err("failed to is_sensor_read8 (%d). OTP Bank selection failed\n", ret);
-		goto exit;
-	}
-	info("%s otp_bank = %d\n", __func__, otp_bank);
-
-	switch(otp_bank) {
-	case 0x01 :
-		curr_page = S5K4HA_OTP_START_PAGE_BANK1;
-		break;
-	case 0x03 :
-		curr_page = S5K4HA_OTP_START_PAGE_BANK2;
-		break;
-	case 0x07 :
-		curr_page = S5K4HA_OTP_START_PAGE_BANK3;
-		break;
-	case 0x0F :
-		curr_page = S5K4HA_OTP_START_PAGE_BANK4;
-		break;
-	case 0x1F :
-		curr_page = S5K4HA_OTP_START_PAGE_BANK5;
-		break;
-	default :
-		curr_page = S5K4HA_OTP_START_PAGE_BANK1;
-		break;
-	}
-
-exit:
-	return curr_page;
-}
-
-int is_sec_i2c_read_otp_4ha(struct i2c_client *client, char *buf, u16 start_addr, size_t size)
-{
-	int ret = 0;
-	int index = 0;
-	u16 curr_addr = start_addr;
-	u16 curr_page;
-
-	curr_page = is_i2c_select_otp_bank_4ha(client);
-
-	is_sec_clear_and_initialize_command_4ha(client);
-	is_sec_write_read_command_4ha(client);
-	ret = is_sensor_write8(client, S5K4HA_OTP_PAGE_SELECT_ADDR, curr_page);
-	if (ret < 0) {
-		err("is->ixc_ops->write8 fail, ret(%d), addr(%#x), data(%#x)\n",
-			ret, S5K4HA_OTP_PAGE_SELECT_ADDR, curr_page);
-		goto exit;
-	}
-
-	for (index = 0; index < size ; index++) {
-		ret = is_sensor_read8(client, curr_addr, &buf[index]); /* OTP read */
-		if (unlikely(ret)) {
-			err("failed to is_sensor_read8 (%d)\n", ret);
-			goto exit;
-		}
-		curr_addr++;
-		if (curr_addr > S5K4HA_OTP_PAGE_ADDR_H) {
-			curr_addr = S5K4HA_OTP_PAGE_ADDR_L;
-			curr_page++;
-			is_sec_clear_and_initialize_command_4ha(client);
-			is_sec_write_read_command_4ha(client);
-			ret = is_sensor_write8(client, S5K4HA_OTP_PAGE_SELECT_ADDR, curr_page);
-			if (ret < 0) {
-				err("is_sensor_write8, ret(%d), addr(%#x), data(%#x)\n",
-					ret, S5K4HA_OTP_PAGE_SELECT_ADDR, curr_page);
-				goto exit;
-			}
-		}
-	}
-exit:
-	return ret;
-}
-
-int is_sec_readcal_otprom_4ha(int rom_id)
-{
-	int ret = 0;
-	int retry = IS_CAL_RETRY_CNT;
-	char *buf = NULL;
-	//u8 read_command_complete_check = 0;
-	bool camera_running;
-
-	struct is_core *core = is_get_is_core();
-	struct is_vender_specific *specific = core->vender.private_data;
-	struct is_rom_info *finfo = NULL;
-	struct i2c_client *client = NULL;
-	struct v4l2_subdev *subdev_cis = NULL;
-	struct is_device_sensor_peri *sensor_peri = NULL;
-	struct is_module_enum *module = NULL;
-	int position = is_vendor_get_position_from_rom_id(rom_id);
-
-	is_vendor_get_module_from_position(position,&module);
-	info("Camera: read cal data from OTPROM (rom_id:%d)\n", rom_id);
-
-	sensor_peri = (struct is_device_sensor_peri *)module->private_data;
-	subdev_cis = sensor_peri->subdev_cis;
-	is_sec_get_sysfs_finfo(&finfo, rom_id);
-	is_sec_get_cal_buf(&buf, rom_id);
-	client = specific->otprom_client[rom_id];
-
-	camera_running = is_vendor_check_camera_running(finfo->rom_power_position);
-
-	/* Sensor Initial Settings (Global) */
-i2c_write_retry_global:
-	if (camera_running == false) {
-		ret = is_sec_set_registers(client, sensor_otp_4ha_global, sensor_otp_4ha_global_size);
-		if (unlikely(ret)) {
-			err("failed to apply otprom global settings (%d)\n", ret);
-			if (retry >= 0) {
-				retry--;
-				msleep(50);
-				goto i2c_write_retry_global;
-			}
-			ret = -EINVAL;
-			goto exit;
-		}
-	}
-
-	ret = is_sensor_write8(client, S5K4HA_STREAM_ON_ADDR, 0x01); /* streaming on */
-	if (ret < 0) {
-		err("is_sensor_write8 fail, ret(%d), addr(%#x), data(%#x)\n",
-			ret, S5K4HA_STREAM_ON_ADDR, 0x01);
-		return ret;
-	}
-	msleep(50); /* sleep 50msec */
-
-	ret = is_sec_write_read_command_4ha(client);
-	if (unlikely(ret)) {
-		err("failed to write \"read\" OTP 4HA (%d)\n", ret);
-		goto exit;
-	}
-
-crc_retry:
-	/* Read OTP Cal Data */
-	info("I2C read cal data\n");
-	ret = is_sec_i2c_read_otp_4ha(client, buf, S5K4HA_OTP_START_ADDR, S5K4HA_OTP_USED_CAL_SIZE);
-	if (unlikely(ret)) {
-		err("failed to read otp 4ha (%d)\n", ret);
-		ret = -EINVAL;
-		goto exit;
-	}
-
-	/* Parse Cal */
-	retry = IS_CAL_RETRY_CNT;
-	ret = is_sec_read_otprom_header(rom_id);
-	if (unlikely(ret)) {
-		if (retry >= 0) {
-			retry--;
-			goto crc_retry;
-		}
-		err("OTPROM CRC failed, retry %d", retry);
-	}
-	info("OTPROM CRC passed\n");
-	is_sec_parse_rom_info(finfo, buf, rom_id);
-
-exit:
-	/* streaming mode change */
-	is_sec_clear_and_initialize_command_4ha(client);
-
-	ret = is_sensor_write8(client, S5K4HA_STREAM_ON_ADDR, 0x00); /* streaming off */
-	if (ret < 0) {
-		err("failed to turn off streaming");
-		return ret;
-	}
-	
-	info("%s X\n", __func__);
-	return ret;
-}
-
-#if defined(CAMERA_UWIDE_DUALIZED)
-int is_sec_readcal_otprom_hi1336(int rom_id)
-{
-	int ret = 0;
-	char *buf = NULL;
-	int retry = IS_CAL_RETRY_CNT;
-	struct is_core *core = is_get_is_core();
-	struct is_rom_info *finfo = NULL;
-	struct is_vender_specific *specific = core->vender.private_data;
-	int cal_size = 0;
-	struct i2c_client *client = NULL;
-	bool camera_running;
-	int position = is_vendor_get_position_from_rom_id(rom_id);
-	u32 read_addr;
-	struct v4l2_subdev *subdev_cis = NULL;
-	struct is_device_sensor_peri *sensor_peri = NULL;
-	struct is_module_enum *module = NULL;
-	u32 i2c_channel;
-	u8 bank;
-	u16 start_addr = 0;
-#ifdef CONFIG_SEC_CAL_ENABLE
-	char *buf_rom_data = NULL;
-#endif
-
-	is_vendor_get_module_from_position(position,&module);
-	info("Camera: read cal data from OTPROM (rom_id:%d)\n", rom_id);
-
-	sensor_peri = (struct is_device_sensor_peri *)module->private_data;
-	subdev_cis = sensor_peri->subdev_cis;
-
-	is_sec_get_sysfs_finfo(&finfo, rom_id);
-	is_sec_get_cal_buf(&buf, rom_id);
-	client = specific->otprom_client[rom_id];
-
-	cal_size = finfo->rom_size;
-	info("%s: rom_id : %d, cal_size :%d\n", __func__, rom_id, cal_size);
-
-	camera_running = is_vendor_check_camera_running(position);
-	/* sensor initial settings */
-i2c_write_retry_global:
-	if (camera_running == false) {
-		i2c_channel = module->pdata->sensor_i2c_ch;
-		if (i2c_channel < SENSOR_CONTROL_I2C_MAX) {
-			sensor_peri->cis.i2c_lock = &core->i2c_lock[i2c_channel];
-		} else {
-			warn("%s: wrong cis i2c_channel(%d)", __func__, i2c_channel);
-			ret = -EINVAL;
-			goto exit;
-		}
-		ret = CALL_CISOPS(&sensor_peri->cis, cis_set_global_setting, subdev_cis);
-
-		if (unlikely(ret)) {
-			err("failed to apply global settings (%d)\n", ret);
-			if (retry >= 0) {
-				retry--;
-				msleep(50);
-				goto i2c_write_retry_global;
-			}
-			ret = -EINVAL;
-			goto exit;
-		}
-	}
-
-	ret = CALL_CISOPS(&sensor_peri->cis, cis_mode_change, subdev_cis, 1);
-	if (unlikely(ret)) {
-		err("failed to apply cis_mode_change (%d)\n", ret);
-		ret = -EINVAL;
-		goto exit;
-	}
-
-	read_addr = 0x0308;
-crc_retry:
-	is_i2c_write(client, 0x0808, 0x0001); /* stream on */
-
-	is_i2c_write(client, 0x0B02, 0x01); /* fast standby on */
-	is_i2c_write(client, 0x0809, 0x00); /* stream off */
-	is_i2c_write(client, 0x0B00, 0x00); /* stream off */
-	usleep_range(10000,10000); /* sleep 10msec */
-	is_i2c_write(client, 0x0260, 0x10); /* OTP test mode enable */
-	is_i2c_write(client, 0x0809, 0x01); /* stream on */
-	is_i2c_write(client, 0x0b00, 0x01); /* stream on */
-	usleep_range(1000,1000); /* sleep 1msec */
-
-	/* read otp bank */
-	is_i2c_write(client, 0x030A, ((0x400) >> 8) & 0xFF); /* upper 16bit */
-	is_i2c_write(client, 0x030B, 0x400 & 0xFF); /* lower 16bit */
-	is_i2c_write(client, 0x0302, 0x01); /* read mode */
-
-	ret = is_i2c_read(client, &bank, read_addr, 1);
-	if (unlikely(ret)) {
-		err("failed to read OTP bank address (%d)\n", ret);
-		goto exit;
-	}
-
-	/* select start address */
-	switch (bank) {
-	case 0x01 :
-		start_addr = HI1336_OTP_START_ADDR_BANK1;
-		break;
-	case 0x03 :
-		start_addr = HI1336_OTP_START_ADDR_BANK2;
-		break;
-	case 0x07 :
-		start_addr = HI1336_OTP_START_ADDR_BANK3;
-		break;
-	case 0x0F :
-		start_addr = HI1336_OTP_START_ADDR_BANK4;
-		break;
-	default :
-		start_addr = HI1336_OTP_START_ADDR_BANK1;
-		break;
-	}
-	info("%s: otp_bank = %d start_addr = %x\n", __func__, bank, start_addr);
-
-	/* OTP burst read */
-	is_i2c_write(client, 0x030A, ((start_addr) >> 8) & 0xFF); /* upper 16bit */
-	is_i2c_write(client, 0x030B, start_addr & 0xFF); /* lower 16bit */
-	is_i2c_write(client, 0x0302, 0x01); /* read mode */
-	is_i2c_write(client, 0x0712, 0x01); /* burst read register on */
-
-	info("Camera: I2C read cal data for rom_id:%d\n",rom_id);
-	ret = is_i2c_read(client, &buf[0], read_addr, IS_READ_MAX_HI1336_OTP_CAL_SIZE);
-	if (ret) {
-		err("failed to is_i2c_read (%d)\n", ret);
-		ret = -EINVAL;
-		goto exit;
-	}
-	
-	is_sensor_write16(client, 0x0712, 0x00); /* burst read register off */
-
-	if (finfo->rom_header_cal_map_ver_start_addr != -1)
-		memcpy(finfo->cal_map_ver, &buf[finfo->rom_header_cal_map_ver_start_addr], IS_CAL_MAP_VER_SIZE);
-
-	if (finfo->rom_header_version_start_addr != -1)
-		memcpy(finfo->header_ver, &buf[finfo->rom_header_version_start_addr], IS_HEADER_VER_SIZE);
-
-	if (!is_sec_check_rom_ver(core, rom_id)) {
-		info("Camera: Do not read eeprom cal data. EEPROM version is low.\n");
-		return -EINVAL;
-	}
-
-	is_sec_parse_rom_info(finfo, buf, rom_id);
-
-#ifdef CAMERA_REAR_TOF
-	if (rom_id == REAR_TOF_ROM_ID) {
-#ifdef REAR_TOF_CHECK_SENSOR_ID
-		is_sec_sensorid_find_rear_tof(core);
-		if (specific->rear_tof_sensor_id == SENSOR_NAME_IMX316) {
-			finfo->rom_tof_cal_size_addr_len = 1;
-			if (finfo->cal_map_ver[3] == '1') {
-				finfo->crc_check_list[1] = REAR_TOF_IMX316_CRC_ADDR1_MAP001;
-			} else {
-				finfo->crc_check_list[1] = REAR_TOF_IMX316_CRC_ADDR1_MAP002;
-			}
-		}
-#endif
-		is_sec_sensor_find_rear_tof_mode_id(core, buf);
-	}
-#endif
-
-#ifdef CAMERA_FRONT_TOF
-	if (rom_id == FRONT_TOF_ROM_ID) {
-		is_sec_sensor_find_front_tof_mode_id(core, buf);
-	}
-#endif
-
-#ifdef DEBUG_FORCE_DUMP_ENABLE
-	{
-		char file_path[100];
-
-		loff_t pos = 0;
-
-		memset(file_path, 0x00, sizeof(file_path));
-		snprintf(file_path, sizeof(file_path), "%srom%d_dump.bin", IS_FW_DUMP_PATH, rom_id);
-
-		if (write_data_to_file(file_path, buf, cal_size, &pos) < 0) {
-			info("Failed to dump cal data. rom_id:%d\n", rom_id);
-		}
-	}
-#endif
-	/* CRC check */
-	retry = IS_CAL_RETRY_CNT;
-	if (!is_sec_check_cal_crc32(buf, rom_id) && (retry > 0)) {
-		retry--;
-		goto crc_retry;
-	}
-
-	is_sec_check_module_state(finfo);
-
-#ifdef USE_CAMERA_NOTIFY_WACOM
-	if (!test_bit(IS_CRC_ERROR_HEADER, &finfo->crc_error))
-		is_eeprom_info_update(rom_id, finfo->header_ver);
-#endif
-
-#ifdef CONFIG_SEC_CAL_ENABLE
-	/* Store original rom data before conversion for intrinsic cal */
-	if (is_sec_check_cal_crc32(buf, rom_id) == true && is_need_use_standard_cal(rom_id)) {
-		is_sec_get_cal_buf_rom_data(&buf_rom_data, rom_id);
-		if (buf != NULL && buf_rom_data != NULL)
-			memcpy(buf_rom_data, buf, is_sec_get_max_cal_size(core, rom_id));
-	}
-#endif
-exit:
-	/* streaming mode change */
-	is_i2c_write(client, 0x0809, 0x00); /* stream off */
-	is_i2c_write(client, 0x0b00, 0x00); /* stream off */
-	usleep_range(10000, 10000); /* sleep 10msec */
-	is_i2c_write(client, 0x0260, 0x00); /* OTP mode display */
-	is_i2c_write(client, 0x0809, 0x01); /* stream on */
-	is_i2c_write(client, 0x0b00, 0x01); /* stream on */
-	usleep_range(1000, 1000); /* sleep 1msec */
-	return ret;
-}
-#endif /* CAMERA_UWIDE_DUALIZED */
-
 int is_sec_i2c_read_otp_gc5035(struct i2c_client *client, char *buf, u16 start_addr, size_t size)   
 {
 	u16 curr_addr = start_addr; 
@@ -2455,30 +1704,13 @@ int is_sec_i2c_read_otp_gc5035(struct i2c_client *client, char *buf, u16 start_a
 	{
 		start_addr_h = ((curr_addr>>8) & 0xFF);
 		start_addr_l = (curr_addr & 0xFF);
-		ret = is_sensor_addr8_write8(client, GC5035_OTP_PAGE_ADDR, GC5035_OTP_PAGE);
-		ret |= is_sensor_addr8_write8(client, GC5035_OTP_ACCESS_ADDR_HIGH, start_addr_h);
-		ret |= is_sensor_addr8_write8(client, GC5035_OTP_ACCESS_ADDR_LOW, start_addr_l);
-		ret |= is_sensor_addr8_write8(client, GC5035_OTP_MODE_ADDR, 0x20);
-		if (unlikely(ret))
-		{
-			err("failed to is_sensor_addr8_write8 (%d)\n", ret);
-			goto exit;
-		}
-
-		ret = is_sensor_addr8_read8(client, GC5035_OTP_BUSY_ADDR, &busy_flag);
-		if (unlikely(ret))
-		{
-			err("failed to is_sensor_addr8_read8 (%d)\n", ret);
-			goto exit;
-		}
-
+		is_sensor_addr8_write8(client, GC5035_OTP_PAGE_ADDR, GC5035_OTP_PAGE);
+		is_sensor_addr8_write8(client, GC5035_OTP_ACCESS_ADDR_HIGH, start_addr_h);
+		is_sensor_addr8_write8(client, GC5035_OTP_ACCESS_ADDR_LOW, start_addr_l);
+		is_sensor_addr8_write8(client, GC5035_OTP_MODE_ADDR, 0x20);
+		is_sensor_addr8_read8(client, GC5035_OTP_BUSY_ADDR, &busy_flag);
 		while ((busy_flag & 0x2) > 0 && retry > 0) {
-			ret = is_sensor_addr8_read8(client, GC5035_OTP_BUSY_ADDR, &busy_flag);
-			if (unlikely(ret))
-			{
-				err("failed to is_sensor_addr8_read8 (%d)\n", ret);
-				goto exit;
-			}
+			is_sensor_addr8_read8(client, GC5035_OTP_BUSY_ADDR, &busy_flag);
 			retry--;
 			msleep(1);
 		}
@@ -2501,6 +1733,348 @@ int is_sec_i2c_read_otp_gc5035(struct i2c_client *client, char *buf, u16 start_a
 exit:
 	return ret;
 }
+
+#if defined(CAMERA_UWIDE_DUALIZED)
+u16 is_i2c_select_otp_bank_4ha(struct i2c_client *client) {
+	int ret = 0;
+	u8 otp_bank = 0;
+	u16 curr_page = 0;
+	
+	//The Bank details itself is present in bank-1 page-0
+	is_sensor_write8(client, S5K4HA_OTP_PAGE_SELECT_ADDR, S5K4HA_OTP_START_PAGE_BANK1);
+	ret = is_sensor_read8(client, S5K4HA_OTP_BANK_SELECT, &otp_bank);
+
+	if (unlikely(ret)) {
+		err("failed to is_sensor_read8 (%d). OTP Bank selection failed\n", ret);
+		goto exit;
+	}
+	info("%s otp_bank = %d\n", __func__, otp_bank);
+
+	switch(otp_bank) {
+	case 0x01 :
+		curr_page = S5K4HA_OTP_START_PAGE_BANK1;
+		break;
+	case 0x03 :
+		curr_page = S5K4HA_OTP_START_PAGE_BANK2;
+		break;
+	default :
+		curr_page = S5K4HA_OTP_START_PAGE_BANK1;
+		break;
+	}
+	is_sensor_write8(client, S5K4HA_OTP_PAGE_SELECT_ADDR, curr_page);
+exit:
+	return curr_page;
+}
+
+int is_sec_i2c_read_otp_4ha(struct i2c_client *client, char *buf, u16 start_addr, size_t size)   
+{
+	int ret = 0;
+	int index = 0;
+	u16 curr_addr = start_addr;
+	u16 curr_page;
+
+	curr_page = is_i2c_select_otp_bank_4ha(client);
+	for (index = 0; index < size ; index++) {
+		ret = is_sensor_read8(client, curr_addr, &buf[index]); /* OTP read */
+		if (unlikely(ret)) {
+			err("failed to is_sensor_read8 (%d)\n", ret);
+			goto exit;
+		}
+		curr_addr++;
+		if (curr_addr > S5K4HA_OTP_PAGE_ADDR_H) {
+			curr_addr = S5K4HA_OTP_PAGE_ADDR_L;
+			curr_page++;
+			is_sensor_write8(client, S5K4HA_OTP_PAGE_SELECT_ADDR, curr_page);
+		}
+	}
+exit:
+	return ret;
+}
+
+int is_sec_readcal_otprom_4ha(int rom_id)
+{
+	int ret = 0;
+	int retry = IS_CAL_RETRY_CNT;
+	char *buf = NULL;
+	u8 read_command_complete_check = 0;
+	bool camera_running;
+
+	struct is_core *core = is_get_is_core();
+	struct is_vender_specific *specific = core->vender.private_data;
+	struct is_rom_info *finfo = NULL;
+	struct i2c_client *client = NULL;
+	struct v4l2_subdev *subdev_cis = NULL;
+	struct is_device_sensor_peri *sensor_peri = NULL;
+	struct is_module_enum *module = NULL;
+	int position = is_vendor_get_position_from_rom_id(rom_id);
+
+	is_vendor_get_module_from_position(position,&module);
+	info("Camera: read cal data from OTPROM (rom_id:%d)\n", rom_id);
+
+	sensor_peri = (struct is_device_sensor_peri *)module->private_data;
+	subdev_cis = sensor_peri->subdev_cis;
+	is_sec_get_sysfs_finfo(&finfo, rom_id);
+	is_sec_get_cal_buf(&buf, rom_id);
+	client = specific->otprom_client[rom_id];
+
+	camera_running = is_vendor_check_camera_running(finfo->rom_power_position);
+
+	/* 0. Sensor Initial Settings (Global) */
+i2c_write_retry_global:
+	if (camera_running == false) {
+		ret = is_sec_set_registers(client, sensor_otp_4ha_global, sensor_otp_4ha_global_size);
+		if (unlikely(ret)) {
+			err("failed to is_sec_set_registers (%d)\n", ret);
+			if (retry >= 0) {
+				retry--;
+				msleep(50);
+				goto i2c_write_retry_global;
+			}
+			ret = -EINVAL;
+			goto exit;
+		}
+	}
+	
+	/* 1. Stream On */
+	is_sensor_write8(client, 0x0100, 0x01);
+	msleep(50);
+
+	is_sensor_write8(client, S5K4HA_STANDBY_ADDR, 0x00); /* standby on */
+	msleep(10); /* sleep 10msec */
+
+	is_sensor_write8(client, S5K4HA_OTP_R_W_MODE_ADDR, 0x01); //write "read" command
+
+	retry = IS_CAL_RETRY_CNT;
+	/* confirm write complete*/
+write_complete_retry:
+	msleep(1);
+	is_sensor_read8(client, S5K4HA_OTP_CHECK_ADDR, &read_command_complete_check);
+	pr_info("CBLog: read_command_complete_check = %d\n", read_command_complete_check);
+	if (read_command_complete_check!=1) {
+		if (retry>=0) {
+			retry--;
+			goto write_complete_retry;
+		}
+		goto exit;
+	}
+	retry = IS_CAL_RETRY_CNT;
+
+crc_retry:
+	/* 3. Read OTP Cal Data */
+	info("I2C read cal data\n");
+	is_sec_i2c_read_otp_4ha(client, buf, S5K4HA_OTP_START_ADDR, S5K4HA_OTP_USED_CAL_SIZE);
+
+	/* 4. Parse Cal */
+	ret = is_sec_read_otprom_header(rom_id);
+	if (unlikely(ret)) {
+		if (retry >= 0) {
+			retry--;
+			goto crc_retry;
+		}
+		pr_err("%s OTPROM CRC failed for 4HA, retry %d\n", __func__, retry);
+	}
+	pr_info("%s OTPROM CRC passed for 4HA\n", __func__);
+	is_sec_parse_rom_info(finfo, buf, rom_id);
+
+exit:
+	/* 5. streaming mode change */
+	is_sensor_write8(client, S5K4HA_OTP_R_W_MODE_ADDR, 0x04); /* clear error bit */
+	msleep(1); /* sleep 1msec */
+	is_sensor_write8(client, S5K4HA_OTP_R_W_MODE_ADDR, 0x00); /* initial command */
+	info("%s X\n", __func__);
+	return ret;
+}
+
+int is_sec_readcal_otprom_hi1336(int rom_id)
+{
+	int ret = 0;
+	char *buf = NULL;
+	int retry = IS_CAL_RETRY_CNT;
+	struct is_core *core = is_get_is_core();
+	struct is_rom_info *finfo = NULL;
+	struct is_vender_specific *specific = core->vender.private_data;
+	int cal_size = 0;
+	struct i2c_client *client = NULL;
+	bool camera_running;
+	int position = is_vendor_get_position_from_rom_id(rom_id);
+	u32 read_addr;
+	struct v4l2_subdev *subdev_cis = NULL;
+	struct is_device_sensor_peri *sensor_peri = NULL;
+	struct is_module_enum *module = NULL;
+	u32 i2c_channel;
+	u16 bank;
+#ifdef CONFIG_SEC_CAL_ENABLE
+	char *buf_rom_data = NULL;
+#endif
+
+	is_vendor_get_module_from_position(position,&module);
+	info("Camera: read cal data from OTPROM (rom_id:%d)\n", rom_id);
+
+	sensor_peri = (struct is_device_sensor_peri *)module->private_data;
+	subdev_cis = sensor_peri->subdev_cis;
+
+	is_sec_get_sysfs_finfo(&finfo, rom_id);
+	is_sec_get_cal_buf(&buf, rom_id);
+	client = specific->otprom_client[rom_id];
+
+	cal_size = finfo->rom_size;
+	info("%s: rom_id : %d, cal_size :%d\n", __func__, rom_id, cal_size);
+
+	camera_running = is_vendor_check_camera_running(position);
+	/* sensor initial settings */
+i2c_write_retry_global:
+	if (camera_running == false) {
+		i2c_channel = module->pdata->sensor_i2c_ch;
+		if (i2c_channel < SENSOR_CONTROL_I2C_MAX) {
+			sensor_peri->cis.i2c_lock = &core->i2c_lock[i2c_channel];
+		} else {
+			warn("%s: wrong cis i2c_channel(%d)", __func__, i2c_channel);
+			ret = -EINVAL;
+			goto exit;
+		}
+		ret = CALL_CISOPS(&sensor_peri->cis, cis_set_global_setting, subdev_cis);
+
+		if (unlikely(ret)) {
+			err("failed to apply global settings (%d)\n", ret);
+			if (retry >= 0) {
+				retry--;
+				msleep(50);
+				goto i2c_write_retry_global;
+			}
+			ret = -EINVAL;
+			goto exit;
+		}
+	}
+
+	ret = CALL_CISOPS(&sensor_peri->cis, cis_mode_change, subdev_cis, 1);
+
+	if (unlikely(ret)) {
+		err("failed to apply cis_mode_change (%d)\n", ret);
+		ret = -EINVAL;
+		goto exit;
+	}
+
+	retry = IS_CAL_RETRY_CNT;
+	read_addr = 0x0308;
+crc_retry:
+	is_i2c_write(client, 0x0808, 0x0001); // stream on
+
+	is_i2c_write(client, 0x0B02, 0x01); // fast standby on
+	is_i2c_write(client, 0x0809, 0x00); // stream off
+	is_i2c_write(client, 0x0B00, 0x00); // stream off
+	usleep_range(10000,10000); // sleep 10msec
+	is_i2c_write(client, 0x0260, 0x10); // OTP test mode enable
+	is_i2c_write(client, 0x0809, 0x01); // stream on
+	is_i2c_write(client, 0x0b00, 0x01); // stream on
+	usleep_range(1000,1000); // sleep 1msec
+
+	//read otp bank
+	is_i2c_write(client, 0x030A, ((0x400) >> 8) & 0xFF); // upper 16bit
+	is_i2c_write(client, 0x030B, 0x400 & 0xFF); // lower 16bit
+	is_i2c_write(client, 0x0302, 0x01); // read mode
+
+	ret = is_i2c_read(client,&bank,read_addr,1);
+
+	//OTP burst read
+	is_i2c_write(client, 0x030A, ((0x404) >> 8) & 0xFF); // upper 16bit
+	is_i2c_write(client, 0x030B, 0x404 & 0xFF); // lower 16bit
+	is_i2c_write(client, 0x0302, 0x01); // read mode
+	is_i2c_write(client, 0x0712, 0x01); // burst read register on
+
+	info("Camera: I2C read cal data for rom_id:%d\n",rom_id);
+	ret = is_i2c_read(client, &buf[0], read_addr, IS_READ_MAX_EEP_CAL_SIZE);
+	if (ret) {
+		err("failed to is_i2c_read (%d)\n", ret);
+		ret = -EINVAL;
+		goto exit;
+	}
+	
+	is_sensor_write16(client, 0x0712, 0x00); // burst read register off
+
+	if (finfo->rom_header_cal_map_ver_start_addr != -1)
+		memcpy(finfo->cal_map_ver, &buf[finfo->rom_header_cal_map_ver_start_addr], IS_CAL_MAP_VER_SIZE);
+
+	if (finfo->rom_header_version_start_addr != -1)
+		memcpy(finfo->header_ver, &buf[finfo->rom_header_version_start_addr], IS_HEADER_VER_SIZE);
+
+	if (!is_sec_check_rom_ver(core, rom_id)) {
+		info("Camera: Do not read eeprom cal data. EEPROM version is low.\n");
+		return -EINVAL;
+	}
+
+	is_sec_parse_rom_info(finfo, buf, rom_id);
+
+#ifdef CAMERA_REAR_TOF
+	if (rom_id == REAR_TOF_ROM_ID) {
+#ifdef REAR_TOF_CHECK_SENSOR_ID
+		is_sec_sensorid_find_rear_tof(core);
+		if (specific->rear_tof_sensor_id == SENSOR_NAME_IMX316) {
+			finfo->rom_tof_cal_size_addr_len = 1;
+			if (finfo->cal_map_ver[3] == '1') {
+				finfo->crc_check_list[1] = REAR_TOF_IMX316_CRC_ADDR1_MAP001;
+			} else {
+				finfo->crc_check_list[1] = REAR_TOF_IMX316_CRC_ADDR1_MAP002;
+			}
+		}
+#endif
+		is_sec_sensor_find_rear_tof_mode_id(core, buf);
+	}
+#endif
+
+#ifdef CAMERA_FRONT_TOF
+	if (rom_id == FRONT_TOF_ROM_ID) {
+		is_sec_sensor_find_front_tof_mode_id(core, buf);
+	}
+#endif
+
+#ifdef DEBUG_FORCE_DUMP_ENABLE
+	{
+		char file_path[100];
+
+		loff_t pos = 0;
+
+		memset(file_path, 0x00, sizeof(file_path));
+		snprintf(file_path, sizeof(file_path), "%srom%d_dump.bin", IS_FW_DUMP_PATH, rom_id);
+
+		if (write_data_to_file(file_path, buf, cal_size, &pos) < 0) {
+			info("Failed to dump cal data. rom_id:%d\n", rom_id);
+		}
+	}
+#endif
+	/* CRC check */
+	if (!is_sec_check_cal_crc32(buf, rom_id) && (retry > 0)) {
+		retry--;
+		goto crc_retry;
+	}
+
+	is_sec_check_module_state(finfo);
+
+#ifdef USE_CAMERA_NOTIFY_WACOM
+	if (!test_bit(IS_CRC_ERROR_HEADER, &finfo->crc_error))
+		is_eeprom_info_update(rom_id, finfo->header_ver);
+#endif
+
+#ifdef CONFIG_SEC_CAL_ENABLE
+	/* Store original rom data before conversion for intrinsic cal */
+	if (is_sec_check_cal_crc32(buf, rom_id) == true && is_need_use_standard_cal(rom_id)) {
+		is_sec_get_cal_buf_rom_data(&buf_rom_data, rom_id);
+		if (buf != NULL && buf_rom_data != NULL)
+			memcpy(buf_rom_data, buf, is_sec_get_max_cal_size(core, rom_id));
+	}
+#endif
+exit:
+	// streaming mode change
+	is_i2c_write(client, 0x0809, 0x00); // stream off
+	is_i2c_write(client, 0x0b00, 0x00); // stream off
+	usleep_range(10000, 10000); // sleep 10msec
+	is_i2c_write(client, 0x0260, 0x00); // OTP mode display
+	is_i2c_write(client, 0x0809, 0x01); // stream on
+	is_i2c_write(client, 0x0b00, 0x01); // stream on
+	usleep_range(1000, 1000); // sleep 1msec
+	return ret;
+}
+#endif /* CAMERA_UWIDE_DUALIZED */
+
 
 int is_sec_readcal_otprom_gc5035(int rom_id)
 {
@@ -2525,12 +2099,7 @@ int is_sec_readcal_otprom_gc5035(int rom_id)
 	u32 i2c_channel;
 	int position = is_vendor_get_position_from_rom_id(rom_id);
 
-	if(rom_id == 1) {
-		bank1_addr = GC5035_FRONT_OTP_START_ADDR_BANK1;
-		bank2_addr = GC5035_FRONT_OTP_START_ADDR_BANK2;
-		cal_size = GC5035_FRONT_OTP_USED_CAL_SIZE;
-	}
-	else if(rom_id == 2) {
+	if(rom_id == 2) {
 		bank1_addr = GC5035_BOKEH_OTP_START_ADDR_BANK1;
 		bank2_addr = GC5035_BOKEH_OTP_START_ADDR_BANK2;
 		cal_size = GC5035_BOKEH_OTP_USED_CAL_SIZE;
@@ -2566,9 +2135,9 @@ i2c_write_retry_global:
 			ret = -EINVAL;
 			goto exit;
 		}
-		ret = is_sec_set_registers(client, sensor_gc5035_setfile_otp_global, ARRAY_SIZE(sensor_gc5035_setfile_otp_global));
+		ret = CALL_CISOPS(&sensor_peri->cis, cis_set_global_setting, subdev_cis);
 		if (unlikely(ret)) {
-			err("failed to apply otprom global settings (%d)\n", ret);
+			err("failed to apply global settings (%d)\n", ret);
 			if (retry >= 0) {
 				retry--;
 				msleep(50);
@@ -2578,43 +2147,35 @@ i2c_write_retry_global:
 			goto exit;
 		}
 	}
+	ret = CALL_CISOPS(&sensor_peri->cis, cis_mode_change, subdev_cis, 1);
 
-	ret = is_sec_set_registers(client, sensor_gc5035_setfile_otp_init, ARRAY_SIZE(sensor_gc5035_setfile_otp_init));
 	if (unlikely(ret)) {
-		err("failed to apply otprom init setting (%d)\n", ret);
-		ret = -EINVAL;
-		goto exit;
-	}
-
-	/* Read OTP page */
-	ret = is_sensor_addr8_write8(client, GC5035_OTP_PAGE_ADDR, GC5035_OTP_PAGE);
-	ret |= is_sensor_addr8_write8(client, GC5035_OTP_ACCESS_ADDR_HIGH, (GC5035_BANK_SELECT_ADDR >> 8) & 0x1F);
-	ret |= is_sensor_addr8_write8(client, GC5035_OTP_ACCESS_ADDR_LOW, GC5035_BANK_SELECT_ADDR & 0xFF);
-	ret |= is_sensor_addr8_write8(client, GC5035_OTP_MODE_ADDR, 0x20);
-	if (unlikely(ret))
-	{
-		err("failed to is_sensor_addr8_write8 (%d)\n", ret);
-		ret = -EINVAL;
-		goto exit;
-	}
-	ret = is_sensor_addr8_read8(client, GC5035_OTP_BUSY_ADDR, &busy_flag);
-	if (unlikely(ret))
-	{
-		err("failed to is_sensor_addr8_read8 (%d)\n", ret);
+		err("failed to apply cis_mode_change (%d)\n", ret);
 		ret = -EINVAL;
 		goto exit;
 	}
 
 	retry = IS_CAL_RETRY_CNT;
 
+	/* OTP Initial Settings */
+	is_sensor_addr8_write8(client, 0xfa, 0x10);
+	is_sensor_addr8_write8(client, 0xf5, 0xe9);
+	is_sensor_addr8_write8(client, 0xfe, 0x02);
+	is_sensor_addr8_write8(client, 0x67, 0xc0);
+	is_sensor_addr8_write8(client, 0x59, 0x3f);
+	is_sensor_addr8_write8(client, 0x55, 0x80);
+	is_sensor_addr8_write8(client, 0x65, 0x80);
+	is_sensor_addr8_write8(client, 0x66, 0x03);
+
+
+	/* Read OTP page */
+	is_sensor_addr8_write8(client, GC5035_OTP_PAGE_ADDR, GC5035_OTP_PAGE);
+	is_sensor_addr8_write8(client, GC5035_OTP_ACCESS_ADDR_HIGH, (GC5035_BANK_SELECT_ADDR >> 8) & 0x1F);
+	is_sensor_addr8_write8(client, GC5035_OTP_ACCESS_ADDR_LOW, GC5035_BANK_SELECT_ADDR & 0xFF);
+	is_sensor_addr8_write8(client, GC5035_OTP_MODE_ADDR, 0x20);
+	is_sensor_addr8_read8(client, GC5035_OTP_BUSY_ADDR, &busy_flag);
 	while ((busy_flag & 0x2) > 0 && retry > 0) {
-		ret = is_sensor_addr8_read8(client, GC5035_OTP_BUSY_ADDR, &busy_flag);
-		if (unlikely(ret))
-		{
-			err("failed to is_sensor_addr8_read8 (%d)\n", ret);
-			ret = -EINVAL;
-			goto exit;
-		}
+		is_sensor_addr8_read8(client, GC5035_OTP_BUSY_ADDR, &busy_flag);
 		retry--;
 		msleep(1);
 	}
@@ -2626,12 +2187,6 @@ i2c_write_retry_global:
 	}
 
 	is_sensor_addr8_read8(client, GC5035_OTP_READ_ADDR, &otp_bank);
-	if (unlikely(ret))
-	{
-		err("failed to is_sensor_addr8_read8 (%d)\n", ret);
-		ret = -EINVAL;
-		goto exit;
-	}
 
 	/* select start address */
 	switch(otp_bank) {
@@ -2647,26 +2202,24 @@ i2c_write_retry_global:
 	}
 
 	info("%s: otp_bank = %d otp_start_addr = %x\n", __func__, otp_bank, start_addr);
-
-crc_retry:
-	/* read cal data */
-	info("I2C read cal data\n");
-	ret = is_sec_i2c_read_otp_gc5035(client, buf, start_addr, cal_size);
 	if (unlikely(ret)) {
-		err("failed to read otp gc5035 (%d)\n", ret);
+		err("failed to is_sec_set_registers (%d)\n", ret);
 		ret = -EINVAL;
 		goto exit;
 	}
 
+crc_retry:
+	/* read cal data */
+	info("I2C read cal data\n");
+	is_sec_i2c_read_otp_gc5035(client, buf, start_addr, cal_size);
+	
 	ret = is_sec_read_otprom_header(rom_id);
 	if (unlikely(ret)) {
 		if (retry >= 0) {
 			retry--;
 			goto crc_retry;
 		}
-		err("OTPROM CRC failed, retry %d", retry);
 	}
-	info("OTPROM CRC passed\n");
 
 #ifdef DEBUG_FORCE_DUMP_ENABLE
 	{
@@ -2702,23 +2255,18 @@ int is_sec_i2c_read_otp_gc02m1(struct i2c_client *client, char *buf, u16 start_a
 	int index;
 
 	for(index = 0; index < size; index++) {
-		ret = is_sensor_addr8_write8(client, GC02M1_OTP_PAGE_ADDR, GC02M1_OTP_PAGE);
-		ret |= is_sensor_addr8_write8(client, GC02M1_OTP_ACCESS_ADDR, curr_addr);
-		ret |= is_sensor_addr8_write8(client, GC02M1_OTP_MODE_ADDR, 0x34); // Read Pulse
-		if (unlikely(ret))
-		{
-			err("failed to is_sensor_addr8_write8 (%d)\n", ret);
-			goto exit;
-		}
-
+		is_sensor_addr8_write8(client, GC02M1_OTP_PAGE_ADDR, GC02M1_OTP_PAGE);
+		is_sensor_addr8_write8(client, GC02M1_OTP_ACCESS_ADDR, curr_addr);
+		is_sensor_addr8_write8(client, GC02M1_OTP_MODE_ADDR, 0x34); // Read Pulse
+		
 		ret = is_sensor_addr8_read8(client, GC02M1_OTP_READ_ADDR, &buf[index]);
 		if (unlikely(ret)) {
 			err("failed to is_sensor_addr8_read8 (%d)\n", ret);
-			goto exit;
+			break;
 		}
 		curr_addr += 8;
 	}
-exit:
+
 	return ret;
 }
 
@@ -2759,9 +2307,9 @@ i2c_write_retry_global:
 			ret = -EINVAL;
 			goto exit;
 		}
-		ret = is_sec_set_registers(client, sensor_gc02m1_setfile_otp_global, ARRAY_SIZE(sensor_gc02m1_setfile_otp_global));
+		ret = CALL_CISOPS(&sensor_peri->cis, cis_set_global_setting, subdev_cis);
 		if (unlikely(ret)) {
-			err("failed to apply otprom global settings (%d)\n", ret);
+			err("failed to apply global settings (%d)\n", ret);
 			if (retry >= 0) {
 				retry--;
 				msleep(50);
@@ -2771,42 +2319,53 @@ i2c_write_retry_global:
 			goto exit;
 		}
 	}
+	ret = CALL_CISOPS(&sensor_peri->cis, cis_mode_change, subdev_cis, 1);
 
-	ret = is_sec_set_registers(client, sensor_gc02m1_setfile_otp_mode, ARRAY_SIZE(sensor_gc02m1_setfile_otp_mode));
 	if (unlikely(ret)) {
-		err("failed to apply otprom mode (%d)\n", ret);
-		ret = -EINVAL;
-		goto exit;
-	}
-
-	ret = is_sec_set_registers(client, sensor_gc02m1_setfile_otp_init, ARRAY_SIZE(sensor_gc02m1_setfile_otp_init));
-	if (unlikely(ret)) {
-		err("failed to apply otprom init setting (%d)\n", ret);
-		ret = -EINVAL;
-		goto exit;
-	}
-
-crc_retry:
-	/* read cal data */
-	info("I2C read cal data\n");
-	ret = is_sec_i2c_read_otp_gc02m1(client, buf, GC02M1_OTP_START_ADDR, GC02M1_OTP_USED_CAL_SIZE);
-	if (unlikely(ret)) {
-		err("failed to read otp gc02m1 (%d)\n", ret);
+		err("failed to apply cis_mode_change (%d)\n", ret);
 		ret = -EINVAL;
 		goto exit;
 	}
 
 	retry = IS_CAL_RETRY_CNT;
 
+	/* OTP Initial Settings */
+	is_sensor_addr8_write8(client, 0xfc, 0x01);
+	is_sensor_addr8_write8(client, 0xf4, 0x41);
+	is_sensor_addr8_write8(client, 0xf5, 0xc0);
+	is_sensor_addr8_write8(client, 0xf6, 0x44);
+	is_sensor_addr8_write8(client, 0xf8, 0x38);
+	is_sensor_addr8_write8(client, 0xf9, 0x82);
+	is_sensor_addr8_write8(client, 0xfa, 0x00);
+	is_sensor_addr8_write8(client, 0xfd, 0x80);
+	is_sensor_addr8_write8(client, 0xfc, 0x81);
+	is_sensor_addr8_write8(client, 0xfe, 0x03);
+	is_sensor_addr8_write8(client, 0x01, 0x0b);
+	is_sensor_addr8_write8(client, 0xf7, 0x01);
+	is_sensor_addr8_write8(client, 0xfc, 0x80);
+	is_sensor_addr8_write8(client, 0xfc, 0x80);
+	is_sensor_addr8_write8(client, 0xfc, 0x80);
+	is_sensor_addr8_write8(client, 0xfc, 0x8e);
+	is_sensor_addr8_write8(client, 0xfe, 0x00);
+	is_sensor_addr8_write8(client, 0x87, 0x09);
+	is_sensor_addr8_write8(client, 0xee, 0x72);
+	is_sensor_addr8_write8(client, 0xfe, 0x01);
+	is_sensor_addr8_write8(client, 0x8c, 0x90);
+	is_sensor_addr8_write8(client, 0xf3, 0x30);
+	is_sensor_addr8_write8(client, 0xfe, 0x02);
+
+crc_retry:
+	/* read cal data */
+	info("I2C read cal data\n");
+	is_sec_i2c_read_otp_gc02m1(client, buf, GC02M1_OTP_START_ADDR, GC02M1_OTP_USED_CAL_SIZE);
+	
 	ret = is_sec_read_otprom_header(rom_id);
 	if (unlikely(ret)) {
 		if (retry >= 0) {
 			retry--;
 			goto crc_retry;
 		}
-		err("OTPROM CRC failed, retry %d", retry);
 	}
-	info("OTPROM CRC passed\n");
 
 #ifdef DEBUG_FORCE_DUMP_ENABLE
 	{
@@ -2856,13 +2415,10 @@ int is_sec_readcal_otprom(int rom_id)
 		case SENSOR_NAME_HI1336:
 			ret = is_sec_readcal_otprom_hi1336(rom_id);
 			break;
-#endif
 		case SENSOR_NAME_S5K4HA:
 			ret = is_sec_readcal_otprom_4ha(rom_id);
 			break;
-		case SENSOR_NAME_HI1339:
-			ret = is_sec_readcal_otprom_hi1339(rom_id);
-			break;
+#endif
 		default:
 			err("[%s] No supported sensor_id:%d for rom_id:%d",__func__,sensor_id,rom_id);
 			ret = -EINVAL;
@@ -2880,14 +2436,12 @@ int is_sec_readcal_eeprom_dualized(int rom_id)
 	struct is_rom_info *finfo = NULL;
 #ifdef CONFIG_SEC_CAL_ENABLE
 	struct rom_standard_cal_data *standard_cal_data;
-	struct rom_standard_cal_data *backup_standard_cal_data;
 #endif
 
 	is_sec_get_sysfs_finfo(&finfo, rom_id);
 
 #ifdef CONFIG_SEC_CAL_ENABLE
 	standard_cal_data = &(finfo->standard_cal_data);
-	backup_standard_cal_data = &(finfo->backup_standard_cal_data);
 #endif
 
 	if (finfo->is_read_dualized_values){
@@ -2943,6 +2497,7 @@ int is_sec_readcal_eeprom_dualized(int rom_id)
 	finfo->use_standard_cal = finfo->use_dualized_standard_cal;	
 	memcpy(&finfo->standard_cal_data, &finfo->standard_dualized_cal_data, sizeof(struct rom_standard_cal_data));
 	memcpy(&finfo->backup_standard_cal_data, &finfo->backup_standard_dualized_cal_data, sizeof(struct rom_standard_cal_data));
+
 #endif
 
 	finfo->rom_header_sensor2_id_addr = finfo->rom_dualized_header_sensor2_id_addr;
@@ -3022,31 +2577,6 @@ int is_sec_readcal_eeprom_dualized(int rom_id)
 	standard_cal_data->rom_shading_sec2lsi_checksum_addr = standard_cal_data->rom_dualized_shading_sec2lsi_checksum_addr;
 	standard_cal_data->rom_shading_sec2lsi_checksum_len = standard_cal_data->rom_dualized_shading_sec2lsi_checksum_len;
 	standard_cal_data->rom_factory_sec2lsi_start_addr = standard_cal_data->rom_dualized_factory_sec2lsi_start_addr;
-
-	backup_standard_cal_data->rom_standard_cal_start_addr = backup_standard_cal_data->rom_dualized_standard_cal_start_addr;
-	backup_standard_cal_data->rom_standard_cal_end_addr = backup_standard_cal_data->rom_dualized_standard_cal_end_addr;
-	backup_standard_cal_data->rom_standard_cal_module_crc_addr = backup_standard_cal_data->rom_dualized_standard_cal_module_crc_addr;
-	backup_standard_cal_data->rom_standard_cal_module_checksum_len = backup_standard_cal_data->rom_dualized_standard_cal_module_checksum_len;
-	backup_standard_cal_data->rom_standard_cal_sec2lsi_end_addr = backup_standard_cal_data->rom_dualized_standard_cal_sec2lsi_end_addr;
-	backup_standard_cal_data->rom_header_standard_cal_end_addr = backup_standard_cal_data->rom_dualized_header_standard_cal_end_addr;
-	backup_standard_cal_data->rom_header_main_shading_end_addr = backup_standard_cal_data->rom_dualized_header_main_shading_end_addr;
-	backup_standard_cal_data->rom_awb_start_addr = backup_standard_cal_data->rom_dualized_awb_start_addr;
-	backup_standard_cal_data->rom_awb_end_addr = backup_standard_cal_data->rom_dualized_awb_end_addr;
-	backup_standard_cal_data->rom_awb_section_crc_addr = backup_standard_cal_data->rom_dualized_awb_section_crc_addr;
-	backup_standard_cal_data->rom_shading_start_addr = backup_standard_cal_data->rom_dualized_shading_start_addr;
-	backup_standard_cal_data->rom_shading_end_addr = backup_standard_cal_data->rom_dualized_shading_end_addr;
-	backup_standard_cal_data->rom_shading_section_crc_addr = backup_standard_cal_data->rom_dualized_shading_section_crc_addr;
-	backup_standard_cal_data->rom_factory_start_addr = backup_standard_cal_data->rom_dualized_factory_start_addr;
-	backup_standard_cal_data->rom_factory_end_addr = backup_standard_cal_data->rom_dualized_factory_end_addr;
-	backup_standard_cal_data->rom_awb_sec2lsi_start_addr = backup_standard_cal_data->rom_dualized_awb_sec2lsi_start_addr;
-	backup_standard_cal_data->rom_awb_sec2lsi_end_addr = backup_standard_cal_data->rom_dualized_awb_sec2lsi_end_addr;
-	backup_standard_cal_data->rom_awb_sec2lsi_checksum_addr = backup_standard_cal_data->rom_dualized_awb_sec2lsi_checksum_addr;
-	backup_standard_cal_data->rom_awb_sec2lsi_checksum_len = backup_standard_cal_data->rom_dualized_awb_sec2lsi_checksum_len;
-	backup_standard_cal_data->rom_shading_sec2lsi_start_addr = backup_standard_cal_data->rom_dualized_shading_sec2lsi_start_addr;
-	backup_standard_cal_data->rom_shading_sec2lsi_end_addr = backup_standard_cal_data->rom_dualized_shading_sec2lsi_end_addr;
-	backup_standard_cal_data->rom_shading_sec2lsi_checksum_addr = backup_standard_cal_data->rom_dualized_shading_sec2lsi_checksum_addr;
-	backup_standard_cal_data->rom_shading_sec2lsi_checksum_len = backup_standard_cal_data->rom_dualized_shading_sec2lsi_checksum_len;
-	backup_standard_cal_data->rom_factory_sec2lsi_start_addr = backup_standard_cal_data->rom_dualized_factory_sec2lsi_start_addr;
 #endif
 
 	finfo->is_read_dualized_values = true;
@@ -3101,7 +2631,7 @@ int is_sec_readcal_eeprom(int rom_id)
 	}
 	rom_type = module->pdata->rom_type;
 
-	if (!(sensor_id == SENSOR_NAME_S5KGD2))	//put all dualized sensor names here
+	if (!(sensor_id==SENSOR_NAME_S5KGD2))	//put all dualized sensor names here
 		finfo->is_read_dualized_values = true;
 	if (!(finfo->is_read_dualized_values)){
 		is_sec_readcal_eeprom_dualized(rom_id); // call this function only once for EEPROM dualized sensors
@@ -3130,6 +2660,12 @@ int is_sec_readcal_eeprom(int rom_id)
 			ret = -EINVAL;
 			goto exit;
 		}
+	}
+
+	if (unlikely(ret)) {
+		err("failed to is_i2c_read (%d)\n", ret);
+		ret = -EINVAL;
+		goto exit;
 	}
 
 	info("Camera : EEPROM Cal map_version = %s(%x%x%x%x)\n", finfo->cal_map_ver, finfo->cal_map_ver[0],
@@ -4667,10 +4203,8 @@ int is_sec_sensorid_find_front(struct is_core *core)
 
 	if (is_sec_fw_module_compare(finfo->header_ver, FW_IMX576_C)) {
 		specific->sensor_id[SENSOR_POSITION_FRONT] = SENSOR_NAME_IMX576;
-	} else if (is_sec_fw_module_compare(finfo->header_ver, FW_IMX616_PAPAYA)) {
+	} else if (is_sec_fw_module_compare(finfo->header_ver, FW_IMX616_S)) {
 		specific->sensor_id[SENSOR_POSITION_FRONT] = SENSOR_NAME_IMX616;
-	} else if (is_sec_fw_module_compare(finfo->header_ver, FW_S5KGD2)) {
-		specific->sensor_id[SENSOR_POSITION_FRONT] = SENSOR_NAME_S5KGD2;
 	}
 
 	info("%s sensor id %d\n", __func__, specific->sensor_id[SENSOR_POSITION_FRONT]);
@@ -4783,9 +4317,6 @@ int is_sec_fw_find(struct is_core *core)
 	case SENSOR_NAME_IMX616:
 		snprintf(finfo_front->load_front_setfile_name, sizeof(IS_IMX616_SETF), "%s", IS_IMX616_SETF);
 		break;
-	case SENSOR_NAME_S5KGD2:
-		snprintf(finfo_front->load_front_setfile_name, sizeof(IS_GD2_SETF), "%s", IS_GD2_SETF);
-		break;
 	default:
 		snprintf(finfo_front->load_front_setfile_name, sizeof(IS_IMX616_SETF), "%s", IS_IMX616_SETF);
 		break;
@@ -4840,44 +4371,6 @@ EXIT:
 	return ret;
 }
 #endif
-
-#ifdef USE_PERSISTENT_DEVICE_PROPERTIES_FOR_CAL
-int is_sec_run_fw_sel(int rom_id)
-{
-	struct is_core *core = is_get_is_core();
-	int ret = 0;
-	struct is_vender_specific *specific = core->vender.private_data;
-	struct is_rom_info *finfo = NULL;
-
-	is_sec_get_sysfs_finfo(&finfo, rom_id);
-
-	if (!test_bit(IS_ROM_STATE_CAL_READ_DONE, &finfo->rom_state)) {
-#if defined(CONFIG_CAMERA_FROM)
-		ret = is_sec_fw_sel(core, false);
-#else
-#if IS_REACHABLE(CONFIG_CAMERA_OTPROM_SUPPORT_REAR)
-			ret = is_sec_fw_sel_rom(rom_id, false);
-#else
-			ret = is_sec_fw_sel_eeprom(rom_id, false);
-#endif
-#endif
-	}
-
-	if (specific->check_sensor_vendor) {
-		if (is_sec_check_rom_ver(core, rom_id)) {
-			is_sec_check_module_state(finfo);
-
-			if (test_bit(IS_ROM_STATE_OTHER_VENDOR, &finfo->rom_state)) {
-				err("Not supported module. Rom ID = %d, Module ver = %s", rom_id, finfo->header_ver);
-				return  -EIO;
-			}
-		}
-	}
-
-	return ret;
-}
-
-#else
 
 int is_sec_run_fw_sel(int rom_id)
 {
@@ -4973,98 +4466,6 @@ int is_sec_run_fw_sel(int rom_id)
 
 	return ret;
 }
-#endif
-
-int is_get_remosaic_cal_buf(int sensor_position, char **buf, int *size)
-{
-	int ret = -1;
-	char *cal_buf;
-	u32 start_addr;
-	struct is_rom_info *finfo;
-#ifdef MODIFY_CAL_MAP_FOR_SWREMOSAIC_LIB
-/* to do check */
-	int sensor_id = is_vendor_get_sensor_id_from_position(sensor_position);
-#endif
-
-	ret = is_sec_get_cal_buf(&cal_buf, sensor_position);
-	if (ret < 0) {
-		err("[%s]: get_cal_buf fail", __func__);
-		return ret;
-	}
-
-	ret = is_sec_get_sysfs_finfo_by_position(sensor_position, &finfo);
-	if (ret < 0) {
-		err("[%s]: get_sysfs_finfo fail", __func__);
-		return -EINVAL;
-	}
-	
-	start_addr = finfo->rom_xtc_cal_data_start_addr;
-
-#ifdef MODIFY_CAL_MAP_FOR_SWREMOSAIC_LIB
-// Modify cal_buf for some sensors (if required)
-	switch(sensor_id) {
-		case SENSOR_NAME_S5KJN1:
-			ret = is_modify_remosaic_cal_buf(sensor_position, cal_buf, buf, size);
-			break;
-		default:
-			*buf  = &cal_buf[start_addr];
-			*size = finfo->rom_xtc_cal_data_size;
-			break;
-	}
-#else
-	*buf  = &cal_buf[start_addr];
-	*size = finfo->rom_xtc_cal_data_size;
-#endif
-	return ret;
-}
-
-#ifdef MODIFY_CAL_MAP_FOR_SWREMOSAIC_LIB
-int is_modify_remosaic_cal_buf(int sensor_position, char *cal_buf, char **buf, int *size)
-{
-	int ret = -1;
-	char *modified_cal_buf;
-	u32 start_addr;
-	u32 cal_size = 0;
-	u32 curr_pos = 0;
-
-	struct is_rom_info *finfo;
-
-	ret = is_sec_get_sysfs_finfo_by_position(sensor_position, &finfo);
-	if (ret < 0) {
-		err("[%s]: get_sysfs_finfo fail", __func__);
-		return -EINVAL;
-	}
-
-	cal_size = finfo->rear_remosaic_tetra_xtc_size + finfo->rear_remosaic_sensor_xtc_size + finfo->rear_remosaic_pdxtc_size
-		+ finfo->rear_remosaic_sw_ggc_size;
-
-	start_addr = finfo->rom_xtc_cal_data_start_addr;
-
-	if (cal_size <= 0 ) {
-		err("[%s]: invalid cal_size(%d)",
-			__func__, cal_size);
-		return -EINVAL;
-	}
-	
-	modified_cal_buf = (char *)kmalloc(cal_size * sizeof(char), GFP_KERNEL);
-	
-	memcpy(&modified_cal_buf[curr_pos], &cal_buf[finfo->rear_remosaic_tetra_xtc_start_addr], finfo->rear_remosaic_tetra_xtc_size);
-	curr_pos += finfo->rear_remosaic_tetra_xtc_size;
-
-	memcpy(&modified_cal_buf[curr_pos], &cal_buf[finfo->rear_remosaic_sensor_xtc_start_addr], finfo->rear_remosaic_sensor_xtc_size);
-	curr_pos += finfo->rear_remosaic_sensor_xtc_size;
-
-	memcpy(&modified_cal_buf[curr_pos], &cal_buf[finfo->rear_remosaic_pdxtc_start_addr], finfo->rear_remosaic_pdxtc_size);
-	curr_pos += finfo->rear_remosaic_pdxtc_size;
-
-	memcpy(&modified_cal_buf[curr_pos], &cal_buf[finfo->rear_remosaic_sw_ggc_start_addr], finfo->rear_remosaic_sw_ggc_size);
-
-	*buf  = &modified_cal_buf[0];
-	*size = cal_size;
-
-	return 0;
-}
-#endif
 
 int is_sec_fw_sel_eeprom(int rom_id, bool headerOnly)
 {

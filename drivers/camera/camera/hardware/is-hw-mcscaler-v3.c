@@ -113,12 +113,12 @@ static int is_hw_mcsc_handle_interrupt(u32 id, void *context)
 	if (is_scaler_intr_occurred0(status, INTR_FRAME_START)) {
 		atomic_add(1, &hw_ip->count.fs);
 
-		_is_hw_frame_dbg_trace(hw_ip, hw_fcount, DEBUG_POINT_FRAME_START);
+		CALL_HW_OPS(hw_ip, dbg_trace, hw_ip, hw_fcount, DEBUG_POINT_FRAME_START);
 
 		if (!atomic_read(&hardware->streaming[hardware->sensor_position[instance]]))
 			msinfo_hw("[F:%d]F.S\n", instance, hw_ip, hw_fcount);
 
-		is_hardware_frame_start(hw_ip, instance);
+		CALL_HW_OPS(hw_ip, frame_start, hw_ip, instance);
 
 		/* for set shadow register write start */
 		head = GET_HEAD_GROUP_IN_DEVICE(IS_DEVICE_ISCHAIN, hw_ip->group[instance]);
@@ -216,7 +216,7 @@ static int is_hw_mcsc_open(struct is_hw_ip *hw_ip, u32 instance,
 	frame_manager_probe(hw_ip->framemgr, hw_ip->id, "HWMCS");
 	frame_manager_open(hw_ip->framemgr, IS_MAX_HW_FRAME);
 
-	hw_ip->priv_info = vzalloc(sizeof(struct is_hw_mcsc));
+	hw_ip->priv_info = pablo_zalloc(sizeof(struct is_hw_mcsc), GFP_KERNEL);
 	if (!hw_ip->priv_info) {
 		mserr_hw("hw_ip->priv_info(null)", instance, hw_ip);
 		ret = -ENOMEM;
@@ -262,7 +262,7 @@ static int is_hw_mcsc_open(struct is_hw_ip *hw_ip, u32 instance,
 	return 0;
 
 err_query_cap:
-	vfree(hw_ip->priv_info);
+	pablo_free(hw_ip->priv_info);
 	hw_ip->priv_info = NULL;
 err_alloc:
 	frame_manager_close(hw_ip->framemgr);
@@ -342,7 +342,7 @@ static int is_hw_mcsc_close(struct is_hw_ip *hw_ip, u32 instance)
 	if (!test_bit(HW_OPEN, &hw_ip->state))
 		return 0;
 
-	vfree(hw_ip->priv_info);
+	pablo_free(hw_ip->priv_info);
 	hw_ip->priv_info = NULL;
 	frame_manager_close(hw_ip->framemgr);
 
@@ -533,10 +533,8 @@ static int is_hw_mcsc_rdma_cfg(struct is_hw_ip *hw_ip, struct is_frame *frame,
 			break;
 		case DMA_INOUT_PLANE_3:
 			rdma_addr[2] = dst_dva[2 + dva_i];
-			fallthrough;
 		case DMA_INOUT_PLANE_2:
 			rdma_addr[1] = dst_dva[1 + dva_i];
-			fallthrough;
 		case DMA_INOUT_PLANE_1:
 			rdma_addr[0] = dst_dva[dva_i];
 			break;
@@ -1042,10 +1040,13 @@ static int is_hw_mcsc_shot(struct is_hw_ip *hw_ip, struct is_frame *frame,
 	}
 
 	spin_lock_irqsave(&mcsc_out_slock, flag);
-
-	is_hw_mcsc_update_param(hw_ip, mcs_param, instance);
-
+	ret = is_hw_mcsc_update_param(hw_ip, mcs_param, instance);
 	spin_unlock_irqrestore(&mcsc_out_slock, flag);
+	if (ret) {
+		mserr_hw("[F:%d]mcsc update_param failed\n",
+				instance, hw_ip, frame->fcount);
+		return ret;
+	}
 
 	msdbg_hw(2, "[F:%d]shot [T:%d]\n", instance, hw_ip, frame->fcount, frame->type);
 
@@ -1167,14 +1168,14 @@ int is_hw_mcsc_update_register(struct is_hw_ip *hw_ip,
 	int ret = 0;
 
 	hw_mcsc_check_size(hw_ip, input, output, instance, output_id);
-	ret = is_hw_mcsc_poly_phase(hw_ip, input,
+	ret |= is_hw_mcsc_poly_phase(hw_ip, input,
 			output, stripe_input, output_id, instance);
-	ret = is_hw_mcsc_post_chain(hw_ip, input,
+	ret |= is_hw_mcsc_post_chain(hw_ip, input,
 			output, stripe_input, output_id, instance);
-	ret = is_hw_mcsc_flip(hw_ip, output, output_id, instance);
-	ret = is_hw_mcsc_dma_output(hw_ip, output, output_id, instance);
-	ret = is_hw_mcsc_output_yuvrange(hw_ip, output, output_id, instance);
-	ret = is_hw_mcsc_hwfc_output(hw_ip, output, output_id, instance);
+	ret |= is_hw_mcsc_flip(hw_ip, output, output_id, instance);
+	ret |= is_hw_mcsc_dma_output(hw_ip, output, output_id, instance);
+	ret |= is_hw_mcsc_output_yuvrange(hw_ip, output, output_id, instance);
+	ret |= is_hw_mcsc_hwfc_output(hw_ip, output, output_id, instance);
 
 	return ret;
 }
@@ -1570,9 +1571,9 @@ void is_hw_mcsc_frame_done(struct is_hw_ip *hw_ip, struct is_frame *frame,
 	if (done_type != IS_SHOT_SUCCESS)
 		flag_get_meta = false;
 
-	is_hardware_frame_done(hw_ip, frame, -1, output_id, done_type, flag_get_meta);
+	CALL_HW_OPS(hw_ip, frame_done, hw_ip, frame, -1, output_id, done_type, flag_get_meta);
 
-	_is_hw_frame_dbg_trace(hw_ip, hw_frame->fcount, DEBUG_POINT_FRAME_END);
+	CALL_HW_OPS(hw_ip, dbg_trace, hw_ip, hw_frame->fcount, DEBUG_POINT_FRAME_END);
 
 	index = hw_ip->debug_index[1];
 	dbg_isr_hw("[F:%d][S-E] %05llu us\n", hw_ip, atomic_read(&hw_ip->fcount),
@@ -3529,7 +3530,6 @@ const struct is_hw_ip_ops is_hw_mcsc_ops = {
 	.dump_regs		= is_hw_mcsc_dump_regs,
 	.notify_timeout		= is_hw_mcsc_notify_timeout
 };
-KUNIT_EXPORT_SYMBOL(is_hw_mcsc_ops);
 
 int is_hw_mcsc_probe(struct is_hw_ip *hw_ip, struct is_interface *itf,
 	struct is_interface_ischain *itfc, int id, const char *name)

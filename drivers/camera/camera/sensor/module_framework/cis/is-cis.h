@@ -77,6 +77,8 @@ struct sensor_common_mode_attr {
 
 int sensor_cis_set_registers(struct v4l2_subdev *subdev, const u32 *regs, const u32 size);
 int sensor_cis_set_registers_addr8(struct v4l2_subdev *subdev, const u32 *regs, const u32 size);
+struct is_cis *sensor_cis_get_cis(struct v4l2_subdev *subdev);
+
 int sensor_cis_check_rev_on_init(struct v4l2_subdev *subdev);
 int sensor_cis_check_rev(struct is_cis *cis);
 
@@ -85,7 +87,7 @@ u32 sensor_cis_calc_again_permile(u32 code);
 
 u32 sensor_cis_calc_dgain_code(u32 permile);
 u32 sensor_cis_calc_dgain_permile(u32 code);
-
+u8 sensor_cis_get_duration_shifter(struct is_cis *cis, u32 input_duration);
 int sensor_cis_compensate_gain_for_extremely_br(struct v4l2_subdev *subdev, u32 expo, u32 *again, u32 *dgain);
 
 int sensor_cis_dump_registers(struct v4l2_subdev *subdev, const u32 *regs, const u32 size);
@@ -99,6 +101,7 @@ int sensor_cis_wait_streamoff(struct v4l2_subdev *subdev);
 int sensor_cis_wait_streamoff_mipi_end(struct v4l2_subdev *subdev);
 int sensor_cis_wait_streamon(struct v4l2_subdev *subdev);
 
+int sensor_cis_update_latest_seamless_state(struct v4l2_subdev *subdev);
 int sensor_cis_set_initial_exposure(struct v4l2_subdev *subdev);
 int sensor_cis_active_test(struct v4l2_subdev *subdev);
 int sensor_cis_get_bayer_order(struct v4l2_subdev *subdev, u32 *bayer_order);

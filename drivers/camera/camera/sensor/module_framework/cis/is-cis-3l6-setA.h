@@ -339,49 +339,49 @@ const u32 sensor_3l6_setfile_A_1028x772_120fps[] = {
 	0x393E, 0x4000, 0x02,
 	0x3892, 0x3600, 0x02,
 	0x3C1E, 0x0100, 0x02,
+	0x0100, 0x0100, 0x02,
+	0x3C1E, 0x0000, 0x02,
 
 };
 
 const struct sensor_pll_info_compact sensor_3l6_pllinfo_A_4128x3096_30fps = {
-	EXT_CLK_Mhz * 1000 * 1000, /* ext_clk */
-	1196000000,                  /* mipi_datarate = OPSYCK */
-	480000000,                   /* pclk = VTPXCK of Clock Information */
-	0x0CC1, /* frame_length_lines	(0x0341) */
-	0x1320, /* line_length_pck	(0x0343) */
-
+	EXT_CLK_Khz * 1000, 		/* ext_clk */
+	1196000000,			/* mipi_datarate = OPSYCK */
+	480000000,			/* pclk = VTPXCK of Clock Information */
+	0x0CC1,				/* frame_length_lines */
+	0x1320,				/* line_length_pck */
 };
 
 const struct sensor_pll_info_compact sensor_3l6_pllinfo_A_4128x2324_30fps = {
-	EXT_CLK_Mhz * 1000 * 1000, /* ext_clk */
-	1196000000,                  /* mipi_datarate = OPSYCK */
-	480000000,                   /* pclk = VTPXCK of Clock Information */
-	0x0CC1, /* frame_length_lines	(0x0341) */
-	0x1320, /* line_length_pck	(0x0343) */
-
+	EXT_CLK_Khz * 1000, 		/* ext_clk */
+	1196000000,			/* mipi_datarate = OPSYCK */
+	480000000,			/* pclk = VTPXCK of Clock Information */
+	0x0CC1,				/* frame_length_lines */
+	0x1320,				/* line_length_pck */
 };
 
 const struct sensor_pll_info_compact sensor_3l6_pllinfo_A_3408x2556_30fps = {
-	EXT_CLK_Mhz * 1000 * 1000, /* ext_clk */
-	1196000000,                  /* mipi_datarate = OPSYCK */
-	480000000,                   /* pclk = VTPXCK of Clock Information */
-	0x0CC1, /* frame_length_lines	(0x0341) */
-	0x1320, /* line_length_pck	(0x0343) */
+	EXT_CLK_Khz * 1000, 		/* ext_clk */
+	1196000000,			/* mipi_datarate = OPSYCK */
+	480000000,			/* pclk = VTPXCK of Clock Information */
+	0x0CC1,				/* frame_length_lines */
+	0x1320,				/* line_length_pck */
 };
 
 const struct sensor_pll_info_compact sensor_3l6_pllinfo_A_3408x1916_30fps = {
-	EXT_CLK_Mhz * 1000 * 1000, /* ext_clk */
-	1196000000,                  /* mipi_datarate = OPSYCK */
-	480000000,                   /* pclk = VTPXCK of Clock Information */
-	0x0CC1, /* frame_length_lines	(0x0341) */
-	0x1320, /* line_length_pck	(0x0343) */
+	EXT_CLK_Khz * 1000, 		/* ext_clk */
+	1196000000,			/* mipi_datarate = OPSYCK */
+	480000000,			/* pclk = VTPXCK of Clock Information */
+	0x0CC1,				/* frame_length_lines */
+	0x1320,				/* line_length_pck */
 };
 
 const struct sensor_pll_info_compact sensor_3l6_pllinfo_A_1028x772_120fps = {
-	EXT_CLK_Mhz * 1000 * 1000, /* ext_clk */
-	1196000000,                  /* mipi_datarate = OPSYCK */
-	480000000,                   /* pclk = VTPXCK of Clock Information */
-	0x0330, /* frame_length_lines	(0x0341) */
-	0x1320, /* line_length_pck	(0x0343) */
+	EXT_CLK_Khz * 1000, 		/* ext_clk */
+	1196000000,			/* mipi_datarate = OPSYCK */
+	480000000,			/* pclk = VTPXCK of Clock Information */
+	0x0330,				/* frame_length_lines */
+	0x1320,				/* line_length_pck */
 };
 
 static const u32 *sensor_3l6_setfiles_A[] = {

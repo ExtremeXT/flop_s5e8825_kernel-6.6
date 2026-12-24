@@ -16,13 +16,15 @@
 #define IS_SN_MAX IS_DVFS_SN_MAX
 #define IS_SN_END IS_DVFS_SN_END
 
+/* dvfs table idx ex.different dvfa table  pure bayer or dynamic bayer */
+#define IS_DVFS_TABLE_IDX_MAX 3
+
 /* Pablo DVFS SCENARIO enum */
 enum IS_DVFS_SN {
 	IS_DVFS_SN_DEFAULT,
 	/* rear sensor scenarios */
 	IS_DVFS_SN_REAR_SINGLE_PHOTO,
 	IS_DVFS_SN_REAR_SINGLE_PHOTO_FULL,
-	IS_DVFS_SN_REAR_SINGLE_VT_PHOTO,
 	IS_DVFS_SN_REAR_SINGLE_CAPTURE,
 	IS_DVFS_SN_REAR_SINGLE_VIDEO_FHD30,
 	IS_DVFS_SN_REAR_SINGLE_VIDEO_FHD60,
@@ -32,7 +34,6 @@ enum IS_DVFS_SN {
 	IS_DVFS_SN_REAR_SINGLE_VIDEO_UHD30,
 	IS_DVFS_SN_REAR_SINGLE_VIDEO_UHD60,
 	IS_DVFS_SN_REAR_SINGLE_VIDEO_HD30,
-	IS_DVFS_SN_REAR_SINGLE_VIDEO_HD120,
 	IS_DVFS_SN_REAR_SINGLE_VIDEO_HD240,
 	IS_DVFS_SN_REAR_SINGLE_REMOSAIC_PHOTO,
 	IS_DVFS_SN_REAR_SINGLE_REMOSAIC_CAPTURE,
@@ -95,12 +96,12 @@ enum IS_DVFS_SN {
 	IS_DVFS_SN_TRIPLE_VIDEO_FHD60,
 	IS_DVFS_SN_TRIPLE_VIDEO_UHD60,
 	IS_DVFS_SN_TRIPLE_CAPTURE,
-	/* sensor only scenarios */
-	IS_DVFS_SN_SENSOR_ONLY_REAR_SINGLE,
-	IS_DVFS_SN_SENSOR_ONLY_REAR_DUAL,
-	IS_DVFS_SN_SENSOR_ONLY_FRONT,
-	IS_DVFS_SN_SENSOR_ONLY_FRONT_SECURE,
-	IS_DVFS_SN_THROTTLING,
+	/* external camera scenarios */
+	IS_DVFS_SN_EXT_REAR_SINGLE,
+	IS_DVFS_SN_EXT_REAR_DUAL,
+	IS_DVFS_SN_EXT_FRONT,
+	IS_DVFS_SN_EXT_FRONT_SECURE,
+	IS_DVFS_SN_EXT_THROTTLING,
 	IS_DVFS_SN_MAX,
 	IS_DVFS_SN_END,
 };
@@ -131,10 +132,6 @@ static struct is_dvfs_dt_t is_dvfs_dt_arr[IS_DVFS_SN_END] = {
 	}, {
 		.parse_scenario_nm	= "rear_single_photo_full_",
 		.scenario_id		= IS_DVFS_SN_REAR_SINGLE_PHOTO_FULL,
-		.keep_frame_tick	= -1,
-	}, {
-		.parse_scenario_nm	= "rear_single_vt_photo_",
-		.scenario_id		= IS_DVFS_SN_REAR_SINGLE_VT_PHOTO,
 		.keep_frame_tick	= -1,
 	}, {
 		.parse_scenario_nm	= "rear_single_capture_",
@@ -402,26 +399,26 @@ static struct is_dvfs_dt_t is_dvfs_dt_arr[IS_DVFS_SN_END] = {
 		.scenario_id		= IS_DVFS_SN_TRIPLE_CAPTURE,
 		.keep_frame_tick	= IS_DVFS_CAPTURE_TICK,
 	},
-	/* sensor only scenarios */
+	/* external camera scenarios */
 	{
 		.parse_scenario_nm	= "ext_rear_single_",
-		.scenario_id		= IS_DVFS_SN_SENSOR_ONLY_REAR_SINGLE,
+		.scenario_id		= IS_DVFS_SN_EXT_REAR_SINGLE,
 		.keep_frame_tick	= -1,
 	}, {
 		.parse_scenario_nm	= "ext_rear_dual_",
-		.scenario_id		= IS_DVFS_SN_SENSOR_ONLY_REAR_DUAL,
+		.scenario_id		= IS_DVFS_SN_EXT_REAR_DUAL,
 		.keep_frame_tick	= -1,
 	}, {
 		.parse_scenario_nm	= "ext_front_",
-		.scenario_id		= IS_DVFS_SN_SENSOR_ONLY_FRONT,
+		.scenario_id		= IS_DVFS_SN_EXT_FRONT,
 		.keep_frame_tick	= -1,
 	}, {
 		.parse_scenario_nm	= "ext_front_secure_",
-		.scenario_id		= IS_DVFS_SN_SENSOR_ONLY_FRONT_SECURE,
+		.scenario_id		= IS_DVFS_SN_EXT_FRONT_SECURE,
 		.keep_frame_tick	= -1,
 	}, {
 		.parse_scenario_nm	= "ext_throttling_",
-		.scenario_id		= IS_DVFS_SN_THROTTLING,
+		.scenario_id		= IS_DVFS_SN_EXT_THROTTLING,
 		.keep_frame_tick	= -1,
 	},
 	/* max scenario */

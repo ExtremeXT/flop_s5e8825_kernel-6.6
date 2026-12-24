@@ -26,8 +26,8 @@
 
 			is_flash_gpio: is-flash-gpio@0 {
 				compatible = "samsung,sensor-flash-s2mpb02";
-				sensor-module = <&is_sensor_hm3>, <&is_sensor_imx754>, <&is_sensor_imx754_mirrorflip>;
-				id = <0 2 3>;
+				sensor-module = <&is_sensor_hm3>, <&is_sensor_imx754>, <&is_sensor_imx754_mirrorflip>, <&is_sensor_imx563>;
+				id = <0 2 3 4>;
 				status = "okay";
 
 				torch-gpio = <&gpc4 0 0x1>;
@@ -49,7 +49,7 @@
 					<0x0 0x11DE0000 0x10000>,	/* SPI: USI06_USI */
 					<0x0 0x11C30000 0x1000>;	/* PERI setting */
 				reg-names = "core", "i2c", "spi", "peri";
-				interrupts = <0 INTREQ__OIS_MCU_CSIS IRQ_TYPE_LEVEL_HIGH>;
+				interrupts = <0 INTREQ__OIS_MCU_CSIS IRQ_TYPE_LEVEL_HIGH 0>;
 				id = <0 2 3>;
 				mcu_ctrl_actuator = <0 0 1>;
 				mcu_skip_video_fastae;
@@ -73,7 +73,7 @@
 				status = "okay";
 				use_cphy = <1>;
 
-				interrupts = <0 INTREQ__CSIS1 IRQ_TYPE_LEVEL_HIGH>; /* MIPI-CSI1 */
+				interrupts = <0 INTREQ__CSIS1 IRQ_TYPE_LEVEL_HIGH 0>; /* MIPI-CSI1 */
 				phys = <&mipi_phy_csis1_m0s4s4s4s4s4s4_s22 0>;
 				phy_setfile = <&cphy_hm3_setfile>;
 				phy_tune_default_mode = "4000 3000 30";
@@ -92,7 +92,7 @@
 				status = "okay";
 				use_cphy = <1>;
 
-				interrupts = <0 INTREQ__CSIS0 IRQ_TYPE_LEVEL_HIGH>; /* MIPI-CSI0 */
+				interrupts = <0 INTREQ__CSIS0 IRQ_TYPE_LEVEL_HIGH 0>; /* MIPI-CSI0 */
 				phys = <&mipi_phy_csis0_m0s4s4s4s4s4s4_s22 0>;
 				phy_setfile = <&cphy_gh1_setfile>;
 				phy_tune_default_mode = "3968 2232 120";
@@ -111,7 +111,7 @@
 				status = "okay";
 				use_cphy = <1>;
 
-				interrupts = <0 INTREQ__CSIS2 IRQ_TYPE_LEVEL_HIGH>; /* MIPI-CSI2 */
+				interrupts = <0 INTREQ__CSIS2 IRQ_TYPE_LEVEL_HIGH 0>; /* MIPI-CSI2 */
 				phys = <&mipi_phy_csis2_m0s4s4s4s4s4s4_s22 0>;
 				phy_setfile = <&cphy_imx754_setfile>;
 				phy_tune_default_mode = "3648 2736 60";
@@ -130,7 +130,7 @@
 				status = "okay";
 				use_cphy = <1>;
 
-				interrupts = <0 INTREQ__CSIS4 IRQ_TYPE_LEVEL_HIGH>; /* MIPI-CSI4 */
+				interrupts = <0 INTREQ__CSIS4 IRQ_TYPE_LEVEL_HIGH 0>; /* MIPI-CSI4 */
 				phys = <&mipi_phy_csis4_m0s4s4s4s4s4s4_s22 0>;
 				phy_setfile = <&cphy_imx754_setfile>;
 				phy_tune_default_mode = "3648 2736 60";
@@ -149,7 +149,7 @@
 				status = "okay";
 				use_cphy = <1>;
 
-				interrupts = <0 INTREQ__CSIS3 IRQ_TYPE_LEVEL_HIGH>; /* MIPI-CSI3 */
+				interrupts = <0 INTREQ__CSIS3 IRQ_TYPE_LEVEL_HIGH 0>; /* MIPI-CSI3 */
 				phys = <&mipi_phy_csis3_m0s4s4s4s4s4s4_s22 0>;
 				phy_setfile = <&cphy_imx563_setfile>;
 				phy_tune_default_mode = "4000 3000 60";
@@ -435,7 +435,7 @@
 		reg = <0x10>; /* 1 bit right shift */
 		id = <0>; /* matching is_sensor id */
 		setfile = "default";
-		rev_reg = <0x0002 2 0xA301>;
+		rev_reg = <0x0002 2 0xB000>;
 		vendor_use_adaptive_mipi;
 	};
 };
@@ -460,7 +460,7 @@
 		reg = <0x1A>; /* 1 bit right shift */
 		id = <2>; /* matching is_sensor id */
 		setfile = "setA";
-		rev_reg = <0x0A04 1 0x01>;
+		rev_reg = <0x0018 1 0x30>;
 		vendor_use_adaptive_mipi;
 	};
 };
@@ -485,7 +485,7 @@
 		reg = <0x1A>; /* 1 bit right shift */
 		id = <3>; /* matching is_sensor id */
 		setfile = "setB";
-		rev_reg = <0x0A04 1 0x00>;
+		rev_reg = <0x0018 1 0x30>;
 		multicam_slave = <1>;
 		vendor_use_adaptive_mipi;
 	};
@@ -729,7 +729,7 @@
 		id = <4>; /* matching fimc_is_sensor id */
 		setfile = "setB";
 		status = "okay";
-		rev_reg = <0x0018 1 0xA3>;
+		rev_reg = <0x0018 1 0x21>;
 		vendor_use_adaptive_mipi;
 	};
 };
@@ -1051,7 +1051,7 @@
 			rear_single_wide_video_fhd60_hf_cpu = CPU_CL12;
 
 			rear_single_wide_video_fhd60_supersteady_int_cam = <5>;
-			rear_single_wide_video_fhd60_supersteady_cam = <6>;
+			rear_single_wide_video_fhd60_supersteady_cam = <5>;
 			rear_single_wide_video_fhd60_supersteady_csis = <5>;
 			rear_single_wide_video_fhd60_supersteady_isp = <6>;
 			rear_single_wide_video_fhd60_supersteady_mif = <7>;
@@ -1059,7 +1059,7 @@
 			rear_single_wide_video_fhd60_supersteady_cpu = CPU_CL12;
 
 			rear_single_wide_video_fhd60_hf_supersteady_int_cam = <5>;
-			rear_single_wide_video_fhd60_hf_supersteady_cam = <6>;
+			rear_single_wide_video_fhd60_hf_supersteady_cam = <5>;
 			rear_single_wide_video_fhd60_hf_supersteady_csis = <5>;
 			rear_single_wide_video_fhd60_hf_supersteady_isp = <6>;
 			rear_single_wide_video_fhd60_hf_supersteady_mif = <7>;
@@ -1125,7 +1125,7 @@
 			rear_single_wide_video_fhd120_int_cam = <8>;
 			rear_single_wide_video_fhd120_cam = <5>;
 			rear_single_wide_video_fhd120_csis = <5>;
-			rear_single_wide_video_fhd120_isp = <7>;
+			rear_single_wide_video_fhd120_isp = <6>;
 			rear_single_wide_video_fhd120_mif = <5>;
 			rear_single_wide_video_fhd120_int = <4>;
 			rear_single_wide_video_fhd120_cpu = CPU_CL12;
@@ -1152,7 +1152,6 @@
 			rear_single_wide_ssm_isp = <5>;
 			rear_single_wide_ssm_mif = <3>;
 			rear_single_wide_ssm_int = <2>;
-			rear_single_wide_ssm_hpg = <6>;
 			rear_single_wide_ssm_cpu = CPU_CL12;
 
 			rear_single_wide_video_8k24_int_cam = <5>;
@@ -1172,17 +1171,17 @@
 			rear_single_wide_video_8k24_hf_cpu = CPU_CL0;
 
 			rear_single_wide_video_8k30_int_cam = <4>;
-			rear_single_wide_video_8k30_cam = <5>;
+			rear_single_wide_video_8k30_cam = <3>;
 			rear_single_wide_video_8k30_csis = <5>;
-			rear_single_wide_video_8k30_isp = <5>;
+			rear_single_wide_video_8k30_isp = <3>;
 			rear_single_wide_video_8k30_mif = <4>;
 			rear_single_wide_video_8k30_int = <2>;
 			rear_single_wide_video_8k30_cpu = CPU_CL0;
 
 			rear_single_wide_video_8k30_hf_int_cam = <4>;
-			rear_single_wide_video_8k30_hf_cam = <5>;
+			rear_single_wide_video_8k30_hf_cam = <4>;
 			rear_single_wide_video_8k30_hf_csis = <5>;
-			rear_single_wide_video_8k30_hf_isp = <6>;
+			rear_single_wide_video_8k30_hf_isp = <5>;
 			rear_single_wide_video_8k30_hf_mif = <5>;
 			rear_single_wide_video_8k30_hf_int = <2>;
 			rear_single_wide_video_8k30_hf_cpu = CPU_CL0;
@@ -1243,20 +1242,20 @@
 			rear_single_ultrawide_video_fhd60_int = <5>;
 			rear_single_ultrawide_video_fhd60_cpu = CPU_CL12;
 
-			rear_single_ultrawide_video_fhd60_supersteady_int_cam = <1>;
-			rear_single_ultrawide_video_fhd60_supersteady_cam = <1>;
-			rear_single_ultrawide_video_fhd60_supersteady_csis = <1>;
-			rear_single_ultrawide_video_fhd60_supersteady_isp = <1>;
-			rear_single_ultrawide_video_fhd60_supersteady_mif = <1>;
-			rear_single_ultrawide_video_fhd60_supersteady_int = <1>;
+			rear_single_ultrawide_video_fhd60_supersteady_int_cam = <5>;
+			rear_single_ultrawide_video_fhd60_supersteady_cam = <5>;
+			rear_single_ultrawide_video_fhd60_supersteady_csis = <5>;
+			rear_single_ultrawide_video_fhd60_supersteady_isp = <6>;
+			rear_single_ultrawide_video_fhd60_supersteady_mif = <7>;
+			rear_single_ultrawide_video_fhd60_supersteady_int = <5>;
 			rear_single_ultrawide_video_fhd60_supersteady_cpu = CPU_CL12;
 
-			rear_single_ultrawide_video_fhd60_hf_supersteady_int_cam = <1>;
-			rear_single_ultrawide_video_fhd60_hf_supersteady_cam = <1>;
-			rear_single_ultrawide_video_fhd60_hf_supersteady_csis = <1>;
-			rear_single_ultrawide_video_fhd60_hf_supersteady_isp = <1>;
-			rear_single_ultrawide_video_fhd60_hf_supersteady_mif = <1>;
-			rear_single_ultrawide_video_fhd60_hf_supersteady_int = <1>;
+			rear_single_ultrawide_video_fhd60_hf_supersteady_int_cam = <5>;
+			rear_single_ultrawide_video_fhd60_hf_supersteady_cam = <5>;
+			rear_single_ultrawide_video_fhd60_hf_supersteady_csis = <5>;
+			rear_single_ultrawide_video_fhd60_hf_supersteady_isp = <6>;
+			rear_single_ultrawide_video_fhd60_hf_supersteady_mif = <7>;
+			rear_single_ultrawide_video_fhd60_hf_supersteady_int = <5>;
 			rear_single_ultrawide_video_fhd60_hf_supersteady_cpu = CPU_CL12;
 
 			rear_single_ultrawide_video_uhd30_int_cam = <6>;
@@ -1281,7 +1280,6 @@
 			rear_single_ultrawide_ssm_isp = <1>;
 			rear_single_ultrawide_ssm_mif = <1>;
 			rear_single_ultrawide_ssm_int = <1>;
-			rear_single_ultrawide_ssm_hpg = <6>;
 			rear_single_ultrawide_ssm_cpu = CPU_CL12;
 
 			rear_single_ultrawide_capture_int_cam = <3>;
@@ -1295,7 +1293,7 @@
 			rear_single_ultrawide_video_fhd120_int_cam = <8>;
 			rear_single_ultrawide_video_fhd120_cam = <5>;
 			rear_single_ultrawide_video_fhd120_csis = <5>;
-			rear_single_ultrawide_video_fhd120_isp = <7>;
+			rear_single_ultrawide_video_fhd120_isp = <6>;
 			rear_single_ultrawide_video_fhd120_mif = <5>;
 			rear_single_ultrawide_video_fhd120_int = <4>;
 			rear_single_ultrawide_video_fhd120_cpu = CPU_CL12;
@@ -1626,7 +1624,6 @@
 			front_single_video_fhd120_isp = <7>;
 			front_single_video_fhd120_mif = <5>;
 			front_single_video_fhd120_int = <4>;
-			front_single_video_fhd120_hpg = <8>;
 			front_single_video_fhd120_cpu = CPU_CL12;
 
 			rear_single_wide_fastae_int_cam = <1>;

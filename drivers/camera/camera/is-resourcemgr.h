@@ -56,11 +56,11 @@
 #define is_pm_qos_remove_request	exynos_pm_qos_remove_request
 #define is_pm_qos_request_active	exynos_pm_qos_request_active
 #else
-#define is_pm_qos_request dev_pm_qos_request
-#define is_pm_qos_add_request(arg...)
-#define is_pm_qos_update_request(arg...)
-#define is_pm_qos_remove_request(arg...)
-#define is_pm_qos_request_active(arg...) 0
+#define is_pm_qos_request		pm_qos_request
+#define is_pm_qos_add_request		pm_qos_add_request
+#define is_pm_qos_update_request	pm_qos_update_request
+#define is_pm_qos_remove_request	pm_qos_remove_request
+#define is_pm_qos_request_active	pm_qos_request_active
 #endif
 
 enum is_resourcemgr_state {
@@ -76,6 +76,7 @@ enum is_resourcemgr_state {
 };
 
 enum is_dvfs_state {
+	IS_DVFS_SEL_TABLE,
 	IS_DVFS_TMU_THROTT,
 	IS_DVFS_TICK_THROTT
 };
@@ -121,6 +122,8 @@ struct is_dvfs_ctrl {
 	u32 cur_lv[IS_DVFS_END];
 	int cur_hpg_qos;
 	int cur_hmp_bst;
+	u32 dvfs_table_idx;
+	u32 dvfs_table_max;
 	u32 dvfs_scenario;
 	u32 dvfs_rec_size;
 	ulong state;
@@ -128,10 +131,7 @@ struct is_dvfs_ctrl {
 
 	struct is_dvfs_scenario_ctrl *static_ctrl;
 	struct is_dvfs_scenario_ctrl *dynamic_ctrl;
-
-	u32 cur_instance;
-	u32 dec_dtime;
-	struct delayed_work dec_dwork;
+	struct is_dvfs_scenario_ctrl *external_ctrl;
 
 	bool bundle_operating;
 };
@@ -164,7 +164,6 @@ struct is_global_param {
 	bool					video_mode;
 	ulong					llc_state;
 	ulong					state;
-	atomic_t				sensor_cnt;
 };
 
 struct is_lic_sram {
@@ -315,6 +314,8 @@ struct is_dbuf_q *is_init_dbuf_q(void);
 void is_deinit_dbuf_q(struct is_dbuf_q *dbuf_q);
 void is_q_dbuf_q(struct is_dbuf_q *dbuf_q, struct is_sub_dma_buf *sdbuf, u32 qcnt);
 void is_dq_dbuf_q(struct is_dbuf_q *dbuf_q, u32 dma_id, enum dma_data_direction dir);
+
+u32 is_get_shot_timeout(void);
 
 #if IS_ENABLED(CONFIG_PABLO_KUNIT_TEST)
 int pablo_kunit_resourcemgr_init_dynamic_mem(struct is_resourcemgr *resourcemgr);

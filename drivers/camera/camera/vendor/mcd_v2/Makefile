@@ -4,7 +4,7 @@ obj-$(CONFIG_CAMERA_OTPROM_SUPPORT_REAR)	+= is-device-otprom.o
 #obj-$(CONFIG_CAMERA_USE_INTERNAL_MCU) 	+= is-ois-mcu.o \
 #					is-hw-api-ois-mcu-v1_1_1.o
 
-EXTRA_CFLAGS += -I$(srctree)/drivers/media/platform/exynos/camera
-EXTRA_CFLAGS += -I$(srctree)/drivers/media/platform/exynos/camera/include
-EXTRA_CFLAGS += -I$(srctree)/drivers/media/platform/exynos/camera/sensor/module_framework
-EXTRA_CFLAGS += -I$(srctree)/drivers/media/platform/exynos/camera/sensor/module_framework/cis
+EXTRA_CFLAGS += -I$(srctree)/drivers/camera/camera
+EXTRA_CFLAGS += -I$(srctree)/drivers/camera/camera/include
+EXTRA_CFLAGS += -I$(srctree)/drivers/camera/camera/sensor/module_framework
+EXTRA_CFLAGS += -I$(srctree)/drivers/camera/camera/sensor/module_framework/cis

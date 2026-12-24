@@ -22,123 +22,6 @@
 int debug_orbmch;
 module_param(debug_orbmch, int, 0644);
 
-IS_TIMER_FUNC(__is_hw_orbmch_reset)
-{
-	int ret;
-	struct is_hw_ip *hw_ip = from_timer(hw_ip, (struct timer_list *)data, orbmch_stuck_timer);
-	struct is_hw_orbmch *hw_orbmch = (struct is_hw_orbmch *)hw_ip->priv_info;
-	struct is_frame *frame = NULL;
-	struct is_framemgr *framemgr;
-	ulong flags = 0;
-	u32 instance = atomic_read(&hw_ip->instance);
-	u32 hw_fcount = atomic_read(&hw_ip->fcount);
-
-	if (!test_and_clear_bit(HW_RUN, &hw_ip->state)) {
-		mserr_hw("stuck timer interrupt happened without start interrupt", instance, hw_ip);
-		return;
-	}
-	msinfo_hw("[F:%d] %s: orbmch stuck occurs. Reset and init\n", instance, hw_ip, hw_fcount, __func__);
-
-	ret = orbmch_hw_s_reset(hw_ip->regs[REG_SETA]);
-	if (ret)
-		mserr_hw("sw reset fail", instance, hw_ip);
-
-	orbmch_hw_s_init(hw_ip->regs[REG_SETA]);
-	orbmch_hw_s_int_mask(hw_ip->regs[REG_SETA]);
-
-	framemgr = hw_ip->framemgr;
-
-	framemgr_e_barrier_irqs(framemgr, 0, flags);
-	frame = peek_frame(framemgr, FS_HW_WAIT_DONE);
-	framemgr_x_barrier_irqr(framemgr, 0, flags);
-
-	if (frame) {
-		/* Notify user that this buffer is invalid. */
-		hw_orbmch->invalid_flag[instance] = true;
-		frame->shot_ext->node_group.leader.result = 0;
-		is_hardware_frame_done(hw_ip, frame, -1, IS_HW_CORE_END, IS_SHOT_UNPROCESSED, false);
-	} else
-		mserr_hw("frame is NULL", instance, hw_ip);
-}
-
-static int __is_hw_orbmch_get_timeout_time(struct is_hw_ip *hw_ip, u32 instance)
-{
-	int cur_lv;
-	u32 process_time;
-	struct is_hw_orbmch *hw_orbmch;
-
-	msdbg_hw(2, "[HW][%s] is called\n", instance, hw_ip, __func__);
-
-	hw_orbmch = (struct is_hw_orbmch *)hw_ip->priv_info;
-	cur_lv = is_dvfs_get_cur_lv(ORBMCH_DVFS_DOMAIN);
-	process_time = orbmch_hw_g_process_time(cur_lv);
-	hw_orbmch->timeout_time = process_time + ORBMCH_PROC_SW_MARGIN;
-
-	msdbg_hw(2, "current dvfs level(%d) orbmch timeout time is %dms\n", instance, hw_ip, cur_lv, hw_orbmch->timeout_time);
-
-	return 0;
-}
-
-static void __is_hw_orbmch_free_iq_set(struct is_hw_ip *hw_ip, u32 instance)
-{
-	int i;
-	struct is_hw_orbmch *hw_orbmch;
-
-	hw_orbmch = (struct is_hw_orbmch *)hw_ip->priv_info;
-
-	for (i = 0; i < IS_STREAM_COUNT; i++) {
-		if (hw_orbmch->iq_set[i].regs) {
-			vfree(hw_orbmch->iq_set[i].regs);
-			hw_orbmch->iq_set[i].regs = NULL;
-		}
-	}
-	for (i = 0; i < COREX_MAX; i++) {
-		if (hw_orbmch->cur_iq_set[i].regs) {
-			vfree(hw_orbmch->cur_iq_set[i].regs);
-			hw_orbmch->cur_iq_set[i].regs = NULL;
-		}
-	}
-}
-
-static int __is_hw_orbmch_alloc_iq_set(struct is_hw_ip *hw_ip, u32 instance)
-{
-	int i, ret = 0;
-	struct is_hw_orbmch *hw_orbmch;
-	u32 reg_cnt = orbmch_hw_get_reg_cnt();
-
-	hw_orbmch = (struct is_hw_orbmch *)hw_ip->priv_info;
-
-	memset(hw_orbmch->iq_set, 0, sizeof(struct is_hw_orbmch_iq) * IS_STREAM_COUNT);
-	memset(hw_orbmch->cur_iq_set, 0, sizeof(struct is_hw_orbmch_iq) * COREX_MAX);
-	/* init iq_set */
-	for (i = 0; i < IS_STREAM_COUNT; i++) {
-		hw_orbmch->iq_set[i].regs = vzalloc(sizeof(struct cr_set) * reg_cnt);
-		if (!hw_orbmch->iq_set[i].regs) {
-			mserr_hw("failed to alloc iq_set.regs", instance, hw_ip);
-			ret = -ENOMEM;
-			goto err_regs_alloc;
-		}
-		clear_bit(CR_SET_CONFIG, &hw_orbmch->iq_set[i].state);
-		set_bit(CR_SET_EMPTY, &hw_orbmch->iq_set[i].state);
-		spin_lock_init(&hw_orbmch->iq_set[i].slock);
-	}
-	/* init cur_iq_set */
-	for (i = 0; i < COREX_MAX; i++) {
-		hw_orbmch->cur_iq_set[i].regs = vzalloc(sizeof(struct cr_set) * reg_cnt);
-		if (!hw_orbmch->cur_iq_set[i].regs) {
-			mserr_hw("failed to alloc cur_iq_set regs", instance, hw_ip);
-			ret = -ENOMEM;
-			goto err_regs_alloc;
-		}
-	}
-	return 0;
-
-err_regs_alloc:
-	__is_hw_orbmch_free_iq_set(hw_ip, instance);
-
-	return ret;
-}
-
 static int __is_hw_orbmch_init(struct is_hw_ip *hw_ip, u32 instance)
 {
 	int ret;
@@ -161,7 +44,6 @@ static int __is_hw_orbmch_init(struct is_hw_ip *hw_ip, u32 instance)
 	orbmch_hw_s_init(hw_ip->regs[REG_SETA]);
 	orbmch_hw_s_int_mask(hw_ip->regs[REG_SETA]);
 
-
 	return 0;
 }
 
@@ -178,81 +60,6 @@ static int __is_hw_orbmch_enable(struct is_hw_ip *hw_ip, u32 instance, u32 set_i
 	return 0;
 }
 
-static int __is_hw_orbmch_update_internal_param(struct is_hw_ip *hw_ip, struct orbmch_param_set *param_set,
-	struct is_frame *frame, u32 instance, struct is_subdev *subdev)
-{
-	struct is_framemgr *internal_framemgr = NULL;
-	struct is_frame *prev_frame = NULL;
-	struct is_frame *cur_frame = NULL;
-	struct is_priv_buf *pb;
-	u32 cur_idx = 0;
-	u32 mchxsTargetAddress[IS_MAX_PLANES];
-	u64 mchxsKTargetAddress[IS_MAX_PLANES];
-
-	msdbg_hw(2, "[HW][%s] is called\n", instance, hw_ip, __func__);
-
-	internal_framemgr = GET_SUBDEV_I_FRAMEMGR(subdev);
-	if (!internal_framemgr) {
-		mserr_hw("Image internal framemgr is NULL", instance, hw_ip);
-		return -EINVAL;
-	}
-
-	/* cur orb descriptor */
-	cur_frame = &internal_framemgr->frames[0];
-	if (!cur_frame) {
-		mserr_hw("cur internal frame is NULL", instance, hw_ip);
-		return -EINVAL;
-	}
-	/* prev orb descriptor */
-	prev_frame = &internal_framemgr->frames[1];
-	if (!prev_frame) {
-		mserr_hw("prev internal frame is NULL", instance, hw_ip);
-		return -EINVAL;
-	}
-
-	memset(mchxsTargetAddress, 0, sizeof(mchxsTargetAddress));
-	memset(mchxsKTargetAddress, 0, sizeof(mchxsKTargetAddress));
-
-	mchxsTargetAddress[0] = prev_frame->dvaddr_buffer[0];
-	mchxsKTargetAddress[0] = prev_frame->kvaddr_buffer[0];
-	mchxsTargetAddress[1] = cur_frame->dvaddr_buffer[0];
-	mchxsKTargetAddress[1] = cur_frame->kvaddr_buffer[0];
-	msdbg_hw(3, "[F:%d] orbmch prev descriptor rdma addr(%#x), cur descriptor wdma addr(%#x)\n",
-		instance, hw_ip,
-		frame->fcount,
-		mchxsTargetAddress[0],
-		mchxsTargetAddress[1]);
-
-	/* cache invalidate */
-	pb = cur_frame->pb_output;
-	CALL_BUFOP(pb, sync_for_cpu, pb, 0, pb->size, DMA_FROM_DEVICE);
-	msdbg_hw(2, "[F%d] orb cur descriptor cache invalidate: kva 0x%px, size: %zu", instance, hw_ip,
-		frame->fcount, pb->kva, pb->size);
-	pb = prev_frame->pb_output;
-	CALL_BUFOP(pb, sync_for_cpu, pb, 0, pb->size, DMA_FROM_DEVICE);
-	msdbg_hw(2, "[F%d] orb prev descriptor cache invalidate: kva 0x%px, size: %zu", instance, hw_ip,
-		frame->fcount, pb->kva, pb->size);
-
-	/* swap buffer */
-	SWAP(cur_frame->dvaddr_buffer[0], prev_frame->dvaddr_buffer[0], u32);
-	SWAP(cur_frame->kvaddr_buffer[0], prev_frame->kvaddr_buffer[0], u64);
-
-	is_hardware_dma_cfg_32bit("mch_prev_desc_in", hw_ip,
-			frame, cur_idx, frame->num_buffers,
-			&param_set->dma.output_cmd,
-			param_set->dma.output_plane,
-			param_set->prev_output_dva,
-			mchxsTargetAddress);
-	is_hardware_dma_cfg_64bit("mch_prev_desc_in_k", hw_ip,
-			frame, cur_idx,
-			&param_set->dma.output_cmd,
-			param_set->dma.output_plane,
-			param_set->prev_output_kva,
-			mchxsKTargetAddress);
-
-	return 0;
-}
-
 static int __is_hw_orbmch_set_control(struct is_hw_ip *hw_ip, struct orbmch_param_set *param_set,
 	u32 instance, u32 set_id)
 {
@@ -262,7 +69,7 @@ static int __is_hw_orbmch_set_control(struct is_hw_ip *hw_ip, struct orbmch_para
 }
 
 static int __is_hw_orbmch_set_dma_cmd(struct is_hw_ip *hw_ip, struct orbmch_param_set *param_set,
-	u32 instance, struct is_orbmch_config *conf)
+	u32 instance, struct is_isp_config *conf)
 {
 	msdbg_hw(2, "[HW][%s] is called\n", instance, hw_ip, __func__);
 
@@ -273,40 +80,40 @@ static int __is_hw_orbmch_set_rdma(struct is_hw_ip *hw_ip, struct orbmch_param_s
 	u32 instance, u32 set_id, u32 dma_id)
 {
 	struct is_hw_orbmch *hw_orbmch;
-	u32 input_dva;
+	struct is_orbmch_config *config;
+	u32 *input_dva;
 	u32 dma_en = false;
 	int ret;
 
 	msdbg_hw(2, "[HW][%s] is called\n", instance, hw_ip, __func__);
 
 	hw_orbmch = (struct is_hw_orbmch *)hw_ip->priv_info;
+	config = &hw_orbmch->iq_config[instance];
 
 	switch (dma_id) {
 	case ORBMCH_RDMA_ORB_L1:
-		input_dva = param_set->cur_input_dva[0];
+		input_dva = param_set->cur_input_dva;
 		dma_en = param_set->dma.cur_input_cmd;
 		break;
 	case ORBMCH_RDMA_ORB_L2:
-		input_dva = param_set->cur_input_dva[1];
+		input_dva = param_set->cur_input_dva;
 		dma_en = param_set->dma.cur_input_cmd;
 		break;
 	case ORBMCH_RDMA_MCH_PREV_DESC:
 		/* internal buffer */
-		input_dva = param_set->prev_output_dva[0];
+		input_dva = param_set->prev_output_dva;
 		dma_en = param_set->dma.cur_input_cmd;
 		break;
 	case ORBMCH_RDMA_MCH_CUR_DESC:
-		/* internal buffer */
-		input_dva = param_set->prev_output_dva[1];
-		dma_en = param_set->dma.cur_input_cmd;
+		input_dva = param_set->output_dva;
+		dma_en = param_set->dma.output_cmd;
 		break;
 	default:
 		merr_hw("invalid ID (%d)", instance, dma_id);
 		return -EINVAL;
 	}
 
-	msdbg_hw(2, "%s: dma enable(%d) address(%#x)\n", instance, hw_ip,
-		hw_orbmch->rdma[dma_id].name, dma_en, input_dva);
+	msdbg_hw(2, "%s: dma enable(%d)\n", instance, hw_ip, hw_orbmch->rdma[dma_id].name, dma_en);
 
 	ret = orbmch_hw_s_rdma_init(&hw_orbmch->rdma[dma_id], param_set, dma_en, set_id);
 	if (ret) {
@@ -329,7 +136,7 @@ static int __is_hw_orbmch_set_wdma(struct is_hw_ip *hw_ip, struct orbmch_param_s
 	u32 instance, u32 set_id, u32 dma_id)
 {
 	struct is_hw_orbmch *hw_orbmch;
-	u32 output_dva;
+	u32 *output_dva;
 	u32 dma_en = false;
 	int ret;
 
@@ -339,15 +146,15 @@ static int __is_hw_orbmch_set_wdma(struct is_hw_ip *hw_ip, struct orbmch_param_s
 
 	switch (dma_id) {
 	case ORBMCH_WDMA_ORB_KEY:
-		output_dva = param_set->output_dva[0];
+		output_dva = param_set->output_dva;
 		dma_en = param_set->dma.output_cmd;
 		break;
 	case ORBMCH_WDMA_ORB_DESC:
-		output_dva = param_set->prev_output_dva[1];
+		output_dva = param_set->output_dva;
 		dma_en = param_set->dma.output_cmd;
 		break;
 	case ORBMCH_WDMA_MCH_RESULT:
-		output_dva = param_set->output_dva[1];
+		output_dva = param_set->output_dva;
 		dma_en = param_set->dma.output_cmd;
 		break;
 	default:
@@ -355,9 +162,7 @@ static int __is_hw_orbmch_set_wdma(struct is_hw_ip *hw_ip, struct orbmch_param_s
 		return -EINVAL;
 	}
 
-	msdbg_hw(2, "%s: dma enable(%d) address(%#x)\n", instance, hw_ip,
-		hw_orbmch->wdma[dma_id].name, dma_en, output_dva);
-
+	msdbg_hw(2, "%s: dma enable(%d)\n", instance, hw_ip, hw_orbmch->wdma[dma_id].name, dma_en);
 	ret = orbmch_hw_s_wdma_init(&hw_orbmch->wdma[dma_id], param_set, dma_en, set_id);
 	if (ret) {
 		mserr_hw("failed to initializ orbmch wdma(%d)", instance, hw_ip, dma_id);
@@ -407,7 +212,7 @@ static int __is_hw_orbmch_bypass_iq_module(struct is_hw_ip *hw_ip, struct orbmch
 
 	msdbg_hw(2, "[HW][%s] is called\n", instance, hw_ip, __func__);
 
-	memset(&hw_orbmch->iq_config[instance], 0x0, sizeof(struct is_orbmch_config));
+	memset(&hw_orbmch->iq_config, 0x0, sizeof(struct is_orbmch_config));
 
 	cur_width = param_set->dma.cur_input_width;
 	cur_height = param_set->dma.cur_input_height;
@@ -435,7 +240,7 @@ static void __is_hw_orbmch_update_param(struct is_hw_ip *hw_ip, struct is_region
 		sizeof(struct param_orbmch_dma));
 }
 
-static int __is_hw_orbmch_set_rta_regs(struct is_hw_ip *hw_ip, u32 instance, u32 set_id, bool update_iq_reg)
+static int __is_hw_orbmch_set_rta_regs(struct is_hw_ip *hw_ip, u32 instance, u32 set_id)
 {
 	struct is_hw_orbmch *hw_orbmch;
 	struct is_hw_orbmch_iq *iq_set;
@@ -456,7 +261,7 @@ static int __is_hw_orbmch_set_rta_regs(struct is_hw_ip *hw_ip, u32 instance, u32
 		regs = iq_set->regs;
 		regs_size = iq_set->size;
 
-		if (update_iq_reg || cur_iq_set->size != regs_size ||
+		if (cur_iq_set->size != regs_size ||
 		    memcmp(cur_iq_set->regs, regs, sizeof(struct cr_set) * regs_size) != 0) {
 			for (i = 0; i < regs_size; i++)
 				writel_relaxed(regs[i].reg_data,
@@ -495,11 +300,11 @@ static void is_hw_orbmch_handle_start_interrupt(struct is_hw_ip *hw_ip, struct i
 								instance, hw_fcount, EVENT_ORBMCH_FRAME_START, 0, NULL);
 	} else {
 		atomic_add(1, &hw_ip->count.fs);
-		_is_hw_frame_dbg_trace(hw_ip, hw_fcount, DEBUG_POINT_FRAME_START);
+		CALL_HW_OPS(hw_ip, dbg_trace, hw_ip, hw_fcount, DEBUG_POINT_FRAME_START);
 		if (unlikely(!atomic_read(&hardware->streaming[hardware->sensor_position[instance]])))
 			msinfo_hw("[F:%d]F.S\n", instance, hw_ip, hw_fcount);
 
-		is_hardware_frame_start(hw_ip, instance);
+		CALL_HW_OPS(hw_ip, frame_start, hw_ip, instance);
 	}
 }
 
@@ -521,10 +326,10 @@ static void is_hw_orbmch_handle_end_interrupt(struct is_hw_ip *hw_ip, struct is_
 		is_lib_isp_event_notifier(hw_ip, &hw_orbmch->lib[instance],
 					instance, hw_fcount, EVENT_ORBMCH_FRAME_END, 0, NULL);
 	} else {
-		_is_hw_frame_dbg_trace(hw_ip, hw_fcount, DEBUG_POINT_FRAME_END);
+		CALL_HW_OPS(hw_ip, dbg_trace, hw_ip, hw_fcount, DEBUG_POINT_FRAME_END);
 		atomic_add(hw_ip->num_buffers, &hw_ip->count.fe);
 
-		is_hardware_frame_done(hw_ip, NULL, -1, IS_HW_CORE_END, IS_SHOT_SUCCESS, true);
+		CALL_HW_OPS(hw_ip, frame_done, hw_ip, NULL, -1, IS_HW_CORE_END, IS_SHOT_SUCCESS, true);
 
 		if (unlikely(!atomic_read(&hardware->streaming[hardware->sensor_position[instance]])))
 			msinfo_hw("[F:%d]F.E\n", instance, hw_ip, hw_fcount);
@@ -581,28 +386,22 @@ static int is_hw_orbmch_handle_interrupt(u32 id, void *context)
 		return 0;
 	}
 
+	if (!test_bit(HW_RUN, &hw_ip->state)) {
+		mserr_hw("HW disabled!! interrupt(0x%x)", instance, hw_ip, status);
+		return 0;
+	}
+
 	if (orbmch_hw_is_occurred(status, ORBMCH_INTR_FRAME_START)
 		&& orbmch_hw_is_occurred(status, ORBMCH_INTR_FRAME_END))
 		mswarn_hw("start/end overlapped!! (0x%x)", instance, hw_ip, status);
 
 	if (orbmch_hw_is_occurred(status, ORBMCH_INTR_FRAME_START)) {
 		msdbg_hw(2, "[F:%d] F.S\n", instance, hw_ip, hw_fcount);
-		if (!test_and_clear_bit(HW_CONFIG, &hw_ip->state))
-			mswarn_hw("start interrupt(%#x) occurred without hw setting", instance, hw_ip, status);
-		set_bit(HW_RUN, &hw_ip->state);
-		/* To apply ORBMCH SW W/A, register timer to check orbmch stuck */
-		mod_timer(&hw_ip->orbmch_stuck_timer, jiffies + msecs_to_jiffies(hw_orbmch->timeout_time));
 		is_hw_orbmch_handle_start_interrupt(hw_ip, hw_orbmch, instance);
 	}
 
 	if (orbmch_hw_is_occurred(status, ORBMCH_INTR_FRAME_END)) {
 		msdbg_hw(2, "[F:%d] F.E\n", instance, hw_ip, hw_fcount);
-		if (!test_and_clear_bit(HW_RUN, &hw_ip->state)) {
-			mserr_hw("end interrupt(%#x) occurred without start interrupt or after reset", instance, hw_ip, status);
-			return 0;
-		}
-		/* To apply ORBMCH SW W/A */
-		del_timer(&hw_ip->orbmch_stuck_timer);
 		is_hw_orbmch_handle_end_interrupt(hw_ip, hw_orbmch, instance, status);
 	}
 
@@ -618,8 +417,9 @@ static int is_hw_orbmch_handle_interrupt(u32 id, void *context)
 
 static int __nocfi is_hw_orbmch_open(struct is_hw_ip *hw_ip, u32 instance, struct is_group *group)
 {
-	int ret;
+	int ret, i;
 	struct is_hw_orbmch *hw_orbmch;
+	u32 reg_cnt = orbmch_hw_get_reg_cnt();
 
 	msdbg_hw(2, "[HW][%s] is called\n", instance, hw_ip, __func__);
 
@@ -629,7 +429,7 @@ static int __nocfi is_hw_orbmch_open(struct is_hw_ip *hw_ip, u32 instance, struc
 	frame_manager_probe(hw_ip->framemgr, hw_ip->id, "HWORBMCH");
 	frame_manager_open(hw_ip->framemgr, IS_MAX_HW_FRAME);
 
-	hw_ip->priv_info = vzalloc(sizeof(struct is_hw_orbmch));
+	hw_ip->priv_info = pablo_zalloc(sizeof(struct is_hw_orbmch), GFP_KERNEL);
 	if (!hw_ip->priv_info) {
 		mserr_hw("hw_ip->priv_info(null)", instance, hw_ip);
 		ret = -ENOMEM;
@@ -646,6 +446,31 @@ static int __nocfi is_hw_orbmch_open(struct is_hw_ip *hw_ip, u32 instance, struc
 		goto err_alloc;
 	}
 	hw_orbmch->instance = instance;
+
+	memset(hw_orbmch->iq_set, 0, sizeof(struct is_hw_orbmch_iq) * IS_STREAM_COUNT);
+	memset(hw_orbmch->cur_iq_set, 0, sizeof(struct is_hw_orbmch_iq) * COREX_MAX);
+
+	/* init iq_set */
+	for (i = 0; i < IS_STREAM_COUNT; i++) {
+		hw_orbmch->iq_set[i].regs = pablo_zalloc(sizeof(struct cr_set) * reg_cnt, GFP_KERNEL);
+		if (!hw_orbmch->iq_set[i].regs) {
+			mserr_hw("failed to alloc iq_set.regs", instance, hw_ip);
+			ret = -ENOMEM;
+			goto err_regs_alloc;
+		}
+		clear_bit(CR_SET_CONFIG, &hw_orbmch->iq_set[i].state);
+		set_bit(CR_SET_EMPTY, &hw_orbmch->iq_set[i].state);
+		spin_lock_init(&hw_orbmch->iq_set[i].slock);
+	}
+	/* init cur_iq_set */
+	for (i = 0; i < COREX_MAX; i++) {
+		hw_orbmch->cur_iq_set[i].regs = pablo_zalloc(sizeof(struct cr_set) * reg_cnt, GFP_KERNEL);
+		if (!hw_orbmch->cur_iq_set[i].regs) {
+			mserr_hw("failed to alloc cur_iq_set regs", instance, hw_ip);
+			ret = -ENOMEM;
+			goto err_regs_alloc;
+		}
+	}
 
 	if (IS_ENABLED(ORBMCH_DDK_LIB_CALL)) {
 		/* FIXME: LIB_FUNC_LME -> LIB_FUNC_ORBMCH */
@@ -669,16 +494,6 @@ static int __nocfi is_hw_orbmch_open(struct is_hw_ip *hw_ip, u32 instance, struc
 		}
 	}
 
-	ret = __is_hw_orbmch_alloc_iq_set(hw_ip, instance);
-	if (ret) {
-		mserr_hw("__is_hw_orbmch_alloc_iq_set fail", instance, hw_ip);
-		goto err_iqset_alloc;
-	}
-
-	/* init orbmch timer */
-	timer_setup(&hw_ip->orbmch_stuck_timer,
-		(void (*)(struct timer_list *))(__is_hw_orbmch_reset), 0);
-
 	atomic_set(&hw_ip->status.Vvalid, V_BLANK);
 	set_bit(HW_OPEN, &hw_ip->state);
 
@@ -687,16 +502,25 @@ static int __nocfi is_hw_orbmch_open(struct is_hw_ip *hw_ip, u32 instance, struc
 
 	return 0;
 
-err_iqset_alloc:
-	if (IS_ENABLED(ORBMCH_DDK_LIB_CALL))
-		is_lib_isp_chain_destroy(hw_ip, &hw_orbmch->lib[instance], instance);
+err_regs_alloc:
+	for (i = 0; i < IS_STREAM_COUNT; i++) {
+		if (hw_orbmch->iq_set[i].regs) {
+			pablo_free(hw_orbmch->iq_set[i].regs);
+			hw_orbmch->iq_set[i].regs = NULL;
+		}
+	}
+	for (i = 0; i < COREX_MAX; i++) {
+		if (hw_orbmch->cur_iq_set[i].regs) {
+			pablo_free(hw_orbmch->cur_iq_set[i].regs);
+			hw_orbmch->cur_iq_set[i].regs = NULL;
+		}
+	}
 err_chain_create:
 err_lib_func:
-	vfree(hw_ip->priv_info);
+	pablo_free(hw_ip->priv_info);
 	hw_ip->priv_info = NULL;
 err_alloc:
 	frame_manager_close(hw_ip->framemgr);
-
 	return ret;
 }
 
@@ -746,6 +570,7 @@ static int is_hw_orbmch_init(struct is_hw_ip *hw_ip, u32 instance,
 			}
 		}
 	}
+	hw_ip->frame_type = f_type;
 
 	device = group->device;
 	if (!device) {
@@ -755,7 +580,7 @@ static int is_hw_orbmch_init(struct is_hw_ip *hw_ip, u32 instance,
 	/* Alloc internal buffer for previous descriptor as MCH input */
 	is_hardware_alloc_internal_buffer(device, &device->orbxc, group->leader.vid,
 		ORB_DESC_STRIDE, ORB_REGION_NUM, DMA_INOUT_BIT_WIDTH_8BIT,
-		ORB_DESC_BUF_NUM, "ORB_DESC");
+		ORB_DESC_BUF_NUM, "ORB_PREV_DESC");
 
 	/* Create ORBMCH RDMA */
 	for (dma_id = ORBMCH_RDMA_ORB_L1; dma_id < ORBMCH_RDMA_MAX; dma_id++) {
@@ -809,7 +634,7 @@ static int is_hw_orbmch_deinit(struct is_hw_ip *hw_ip, u32 instance)
 
 static int is_hw_orbmch_close(struct is_hw_ip *hw_ip, u32 instance)
 {
-	int ret;
+	u32 i;
 	struct is_hw_orbmch *hw_orbmch;
 
 	FIMC_BUG(!hw_ip);
@@ -828,16 +653,20 @@ static int is_hw_orbmch_close(struct is_hw_ip *hw_ip, u32 instance)
 	if (IS_ENABLED(ORBMCH_DDK_LIB_CALL))
 		is_lib_isp_chain_destroy(hw_ip, &hw_orbmch->lib[instance], instance);
 
-	msinfo_hw("reset\n", instance, hw_ip);
-	ret = orbmch_hw_s_reset(hw_ip->regs[REG_SETA]);
-	if (ret)
-		mserr_hw("orbmch hw sw reset fail(%d)", instance, hw_ip, ret);
+	for (i = 0; i < COREX_MAX; i++) {
+		if (hw_orbmch->iq_set[i].regs) {
+			pablo_free(hw_orbmch->iq_set[i].regs);
+			hw_orbmch->iq_set[i].regs = NULL;
+		}
+	}
+	for (i = 0; i < COREX_MAX; i++) {
+		if (hw_orbmch->cur_iq_set[i].regs) {
+			pablo_free(hw_orbmch->cur_iq_set[i].regs);
+			hw_orbmch->cur_iq_set[i].regs = NULL;
+		}
+	}
 
-	del_timer(&hw_ip->orbmch_stuck_timer);
-
-	__is_hw_orbmch_free_iq_set(hw_ip, instance);
-
-	vfree(hw_orbmch);
+	pablo_free(hw_orbmch);
 	hw_ip->priv_info = NULL;
 
 	frame_manager_close(hw_ip->framemgr);
@@ -861,10 +690,10 @@ static int is_hw_orbmch_enable(struct is_hw_ip *hw_ip, u32 instance, ulong hw_ma
 	}
 
 	hw_orbmch = (struct is_hw_orbmch *)hw_ip->priv_info;
-	/* Initialize invalid flag per instance */
-	hw_orbmch->invalid_flag[instance] = false;
 
-	if (atomic_inc_return(&hw_ip->run_rsccount) > 1)
+	atomic_inc(&hw_ip->run_rsccount);
+
+	if (test_bit(HW_RUN, &hw_ip->state))
 		return 0;
 
 	msdbg_hw(2, "enable: start\n", instance, hw_ip);
@@ -872,7 +701,10 @@ static int is_hw_orbmch_enable(struct is_hw_ip *hw_ip, u32 instance, ulong hw_ma
 	__is_hw_orbmch_init(hw_ip, instance);
 
 	/* Initialize iq config */
-	memset(&hw_orbmch->iq_config[instance], 0x0, sizeof(struct is_orbmch_config));
+	memset(&hw_orbmch->iq_config, 0x0, sizeof(struct is_orbmch_config));
+
+	set_bit(HW_RUN, &hw_ip->state);
+
 	msdbg_hw(2, "enable: done\n", instance, hw_ip);
 
 	return 0;
@@ -897,7 +729,7 @@ static int is_hw_orbmch_disable(struct is_hw_ip *hw_ip, u32 instance, ulong hw_m
 		return -EINVAL;
 	}
 
-	msinfo_hw("orbmch_disable: Vvalid(%d)\n", instance, hw_ip,
+	msinfo_hw("isp_disable: Vvalid(%d)\n", instance, hw_ip,
 			atomic_read(&hw_ip->status.Vvalid));
 
 	hw_orbmch = (struct is_hw_orbmch *)hw_ip->priv_info;
@@ -914,8 +746,12 @@ static int is_hw_orbmch_disable(struct is_hw_ip *hw_ip, u32 instance, ulong hw_m
 	param_set = &hw_orbmch->param_set[instance];
 	param_set->fcount = 0;
 
-	if (IS_ENABLED(ORBMCH_DDK_LIB_CALL))
-		is_lib_isp_stop(hw_ip, &hw_orbmch->lib[instance], instance, 1);
+	if (test_bit(HW_RUN, &hw_ip->state)) {
+		if (IS_ENABLED(ORBMCH_DDK_LIB_CALL))
+			is_lib_isp_stop(hw_ip, &hw_orbmch->lib[instance], instance, 1);
+	} else {
+		msdbg_hw(2, "already disabled\n", instance, hw_ip);
+	}
 
 	if (atomic_dec_return(&hw_ip->run_rsccount) > 0)
 		return 0;
@@ -928,12 +764,10 @@ static int is_hw_orbmch_disable(struct is_hw_ip *hw_ip, u32 instance, ulong hw_m
 
 static int is_hw_orbmch_shot(struct is_hw_ip *hw_ip, struct is_frame *frame, ulong hw_map)
 {
-	struct is_device_ischain *device;
 	struct is_hw_orbmch *hw_orbmch;
 	struct is_region *region;
 	struct orbmch_param_set *param_set;
 	struct orbmch_param *param;
-	bool update_iq_reg = false;
 	u32 fcount, instance;
 	u32 cur_idx;
 	u32 set_id;
@@ -954,7 +788,6 @@ static int is_hw_orbmch_shot(struct is_hw_ip *hw_ip, struct is_frame *frame, ulo
 
 	set_bit(hw_ip->id, &frame->core_flag);
 
-	device = hw_ip->group[instance]->device;
 	hw_orbmch = (struct is_hw_orbmch *)hw_ip->priv_info;
 	param_set = &hw_orbmch->param_set[instance];
 	region = hw_ip->region[instance];
@@ -1024,7 +857,18 @@ static int is_hw_orbmch_shot(struct is_hw_ip *hw_ip, struct is_frame *frame, ulo
 			param_set->dma.output_plane,
 			param_set->output_kva_motion_processed,
 			frame->orbxmKTargetAddress);
-
+	is_hardware_dma_cfg_32bit("mch_prev_desc_in", hw_ip,
+			frame, cur_idx, frame->num_buffers,
+			&param_set->dma.output_cmd,
+			param_set->dma.output_plane,
+			param_set->prev_output_dva,
+			frame->mchxsTargetAddress);
+	is_hardware_dma_cfg_64bit("mch_prev_desc_in_k", hw_ip,
+			frame, cur_idx,
+			&param_set->dma.output_cmd,
+			param_set->dma.output_plane,
+			param_set->prev_output_kva,
+			frame->mchxsKTargetAddress);
 config:
 	if (!param_set->dma.cur_input_cmd) {
 		mswarn_hw("orb input buffer is disabled", instance, hw_ip);
@@ -1050,16 +894,6 @@ config:
 		hw_ip->num_buffers |= cur_idx << CURR_INDEX_SHIFT;
 	}
 
-	/* Check previous frame is invalid by HW stuck */
-	if (hw_orbmch->invalid_flag[instance]) {
-		mswarn_hw("prev descriptor buffer is disabled", instance, hw_ip);
-		param_set->dma.prev_output_cmd = DMA_OUTPUT_COMMAND_DISABLE;
-		update_iq_reg = true;
-	} else {
-		param_set->dma.prev_output_cmd = DMA_OUTPUT_COMMAND_ENABLE;
-	}
-	hw_orbmch->invalid_flag[instance] = false;
-
 	if (IS_ENABLED(ORBMCH_DDK_LIB_CALL)) {
 		if (frame->shot) {
 			ret = is_lib_isp_set_ctrl(hw_ip, &hw_orbmch->lib[instance], frame);
@@ -1075,9 +909,9 @@ config:
 		if (ret)
 			return ret;
 
-		_is_hw_frame_dbg_trace(hw_ip, fcount, DEBUG_POINT_RTA_REGS_E);
-		ret = __is_hw_orbmch_set_rta_regs(hw_ip, instance, set_id, update_iq_reg);
-		_is_hw_frame_dbg_trace(hw_ip, fcount, DEBUG_POINT_RTA_REGS_X);
+		CALL_HW_OPS(hw_ip, dbg_trace, hw_ip, fcount, DEBUG_POINT_RTA_REGS_E);
+		ret = __is_hw_orbmch_set_rta_regs(hw_ip, instance, set_id);
+		CALL_HW_OPS(hw_ip, dbg_trace, hw_ip, fcount, DEBUG_POINT_RTA_REGS_X);
 		if (ret > 0) {
 			msinfo_hw("set_regs is not called from ddk\n", instance, hw_ip);
 			__is_hw_orbmch_bypass_iq_module(hw_ip, param_set, instance, set_id);
@@ -1087,12 +921,6 @@ config:
 		}
 	} else {
 		__is_hw_orbmch_bypass_iq_module(hw_ip, param_set, instance, set_id);
-	}
-
-	ret = __is_hw_orbmch_update_internal_param(hw_ip, param_set, frame, instance, &device->orbxc);
-	if (ret) {
-		mserr_hw("__is_hw_orbmch_update_internal_param is fail", instance, hw_ip);
-		return ret;
 	}
 
 	ret = __is_hw_orbmch_set_control(hw_ip, param_set, instance, set_id);
@@ -1113,14 +941,6 @@ config:
 		goto shot_fail_recovery;
 	}
 
-	ret = __is_hw_orbmch_get_timeout_time(hw_ip, instance);
-	if (ret) {
-		mserr_hw("__is_hw_orbmch_get_timeout_time is fail", instance, hw_ip);
-		goto shot_fail_recovery;
-	}
-
-	set_bit(HW_CONFIG, &hw_ip->state);
-
 	ret = __is_hw_orbmch_enable(hw_ip, instance, set_id);
 	if (ret) {
 		mserr_hw("__is_hw_orbmch_enable is fail", instance, hw_ip);
@@ -1129,6 +949,8 @@ config:
 
 	if (unlikely(debug_orbmch))
 		orbmch_hw_dump(hw_ip->regs[REG_SETA]);
+
+	set_bit(HW_CONFIG, &hw_ip->state);
 
 	return 0;
 
@@ -1180,37 +1002,12 @@ static int is_hw_orbmch_get_meta(struct is_hw_ip *hw_ip, struct is_frame *frame,
 	return 0;
 }
 
-static int is_hw_orbmch_get_cap_meta(struct is_hw_ip *hw_ip, ulong hw_map,
-	u32 instance, u32 fcount, u32 size, ulong addr)
-{
-	int ret = 0;
-	struct is_hw_orbmch *hw_orbmch;
-
-	if (!test_bit_variables(hw_ip->id, &hw_map))
-		return 0;
-
-	hw_orbmch = (struct is_hw_orbmch *)hw_ip->priv_info;
-	if (unlikely(!hw_orbmch)) {
-		mserr_hw("priv_info is NULL", instance, hw_ip);
-		return -EINVAL;
-	}
-
-	if (IS_ENABLED(ORBMCH_DDK_LIB_CALL)) {
-		ret = is_lib_isp_get_cap_meta(hw_ip, &hw_orbmch->lib[instance],
-				instance, fcount, size, addr);
-		if (ret)
-			mserr_hw("get_cap_meta fail", instance, hw_ip);
-	}
-
-	return ret;
-}
-
 static int is_hw_orbmch_frame_ndone(struct is_hw_ip *hw_ip, struct is_frame *frame,
 	u32 instance, enum ShotErrorType done_type)
 {
 	msdbg_hw(2, "[HW][%s] is called\n", instance, hw_ip, __func__);
 
-	return is_hardware_frame_done(hw_ip, frame, -1, IS_HW_CORE_END, done_type, false);
+	return CALL_HW_OPS(hw_ip, frame_done, hw_ip, frame, -1, IS_HW_CORE_END, done_type, false);
 }
 
 static int is_hw_orbmch_load_setfile(struct is_hw_ip *hw_ip, u32 instance, ulong hw_map)
@@ -1390,9 +1187,6 @@ int is_hw_orbmch_restore(struct is_hw_ip *hw_ip, u32 instance)
 		}
 	}
 
-	clear_bit(HW_RUN, &hw_ip->state);
-	clear_bit(HW_CONFIG, &hw_ip->state);
-
 	return 0;
 }
 
@@ -1469,7 +1263,7 @@ int is_hw_orbmch_set_config(struct is_hw_ip *hw_ip, u32 chain_id, u32 instance, 
 	FIMC_BUG(!conf);
 
 	hw_orbmch = (struct is_hw_orbmch *)hw_ip->priv_info;
-	memcpy(&hw_orbmch->iq_config[instance], conf, sizeof(struct is_orbmch_config));
+	memcpy(&hw_orbmch->iq_config, conf, sizeof(hw_orbmch->iq_config));
 
 	return __is_hw_orbmch_set_dma_cmd(hw_ip, &hw_orbmch->param_set[instance], instance, conf);
 }
@@ -1500,7 +1294,6 @@ const struct is_hw_ip_ops is_hw_orbmch_ops = {
 	.shot			= is_hw_orbmch_shot,
 	.set_param		= is_hw_orbmch_set_param,
 	.get_meta		= is_hw_orbmch_get_meta,
-	.get_cap_meta		= is_hw_orbmch_get_cap_meta,
 	.frame_ndone		= is_hw_orbmch_frame_ndone,
 	.load_setfile		= is_hw_orbmch_load_setfile,
 	.apply_setfile		= is_hw_orbmch_apply_setfile,

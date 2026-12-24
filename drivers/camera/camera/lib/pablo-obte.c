@@ -286,10 +286,7 @@ bool pablo_obte_buf_alloc(unsigned int id, char *buf_name, unsigned long size)
 	unsigned char *new_addr;
 	char *new_name = pablo_obte_buf_name(id);
 
-	if (use_vmalloc_memory)
-		new_addr = vzalloc(size);
-	else
-		new_addr = kzalloc(size, GFP_KERNEL);
+	new_addr = pablo_zalloc(size, GFP_KERNEL);
 
 	if (!new_addr) {
 		err_obte("failed pablo_obte_alloc(%s)\n", buf_name);
@@ -312,10 +309,7 @@ void pablo_obte_buf_free(unsigned int id)
 	unsigned char *addr = pablo_obte_buf_getaddr(id);
 
 	if (addr) {
-		if (use_vmalloc_memory)
-			vfree(addr);
-		else
-			kfree(addr);
+		pablo_free(addr);
 
 		pablo_obte_buf_setaddr(id, NULL);
 		dbg_obte("free('%s')\n", pablo_obte_buf_name(id));
@@ -767,7 +761,7 @@ ssize_t __nocfi pablo_user_write_json(struct file *file, const char *buf,
 	}
 
 	if (count > JSON_SIZE / 2) {
-		err_obte("count size is too large (max size:%d, required size:%zu)\n",
+		err_obte("count size is too large (max size:%d, required size:%d)\n",
 			 JSON_SIZE / 2, count);
 		return -EINVAL;
 	}
@@ -830,7 +824,7 @@ ssize_t __nocfi pablo_user_read_json(struct file *file, char *buf, size_t count,
 		ret = copy_from_user(reg_dump_temp_info, (char *)buf,
 				     sizeof(dump_register_ip_kernel));
 		if (ret) {
-			err_obte("failed copy_from_user(reg_dump_temp_info), ret(%d) size(%lu)\n",
+			err_obte("failed copy_from_user(reg_dump_temp_info), ret(%d) size(%d)\n",
 				 ret, sizeof(dump_register_ip_kernel));
 			return ret;
 		}
@@ -853,7 +847,7 @@ ssize_t __nocfi pablo_user_read_json(struct file *file, char *buf, size_t count,
 		spin_unlock(&slock_json);
 
 		if (count > JSON_SIZE / 2) {
-			err_obte("count size is too large (max size:%d, required size:%zu)\n",
+			err_obte("count size is too large (max size:%d, required size:%d)\n",
 				 JSON_SIZE / 2, count);
 			return -EINVAL;
 		}

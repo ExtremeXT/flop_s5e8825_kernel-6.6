@@ -22,7 +22,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/scatterlist.h>
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 #include <linux/v4l2-mediabus.h>
 #include <linux/bug.h>
 #include <linux/syscalls.h>
@@ -1102,6 +1102,7 @@ struct is_fmt *is_find_format(u32 pixelformat,
 
 	return result;
 }
+EXPORT_SYMBOL_GPL(is_find_format);
 
 static inline void vref_init(struct is_video *video)
 {
@@ -1377,7 +1378,7 @@ static int _is_queue_subbuf_prepare(struct device *dev,
 	struct is_mem *mem;
 
 	mdbgv_lvn(3, "[%s][I%d]subbuf_prepare: queue 0x%lx\n", vctx, video,
-			queue->name, index, (unsigned long)queue);
+			queue->name, index, queue);
 
 	/* Extract input subbuf */
 	node = &node_group->leader;
@@ -1390,7 +1391,7 @@ static int _is_queue_subbuf_prepare(struct device *dev,
 			node->request, node->vid, node->buf.length);
 	}
 
-	node->result = 1;
+	node->result = 0;
 
 	dbg_draw_digit_ctrl = is_get_digit_ctrl();
 	/* Disable SBWC for drawing digit on it */
@@ -1458,7 +1459,7 @@ static int _is_queue_subbuf_prepare(struct device *dev,
 			continue;
 		}
 
-		node->result = 1;
+		node->result = 0;
 		num_i_planes = node->buf.length - NUM_OF_META_PLANE;
 
 		sbuf = &queue->out_buf[index];
@@ -1975,7 +1976,7 @@ int is_buf_prepare(struct vb2_buffer *vb)
 		frame->shot = &frame->shot_ext->shot;
 		frame->shot_size = sizeof(frame->shot);
 		if (sizeof(struct camera2_shot_ext) > SIZE_OF_META_PLANE) {
-			mverr("Meta size overflow %lu", vctx, video,
+			mverr("Meta size overflow %d", vctx, video,
 					sizeof(struct camera2_shot_ext));
 			FIMC_BUG(1);
 		}
@@ -2073,9 +2074,9 @@ static void __is_buf_finish(struct vb2_buffer *vb)
 
 	if (IS_ENABLED(LOGICAL_VIDEO_NODE) &&
 			iq->mode == CAMERA_NODE_LOGICAL) {
-		mdbgv_lvn(3, "[%s][I%u]buf_finish: queue \n",
+		mdbgv_lvn(3, "[%s][I%d]buf_finish: queue 0x%lx\n",
 				ivc, iv,
-				vn_name[iv->id], index);
+				vn_name[iv->id], index, iq);
 #ifndef ENABLE_SKIP_PER_FRAME_MAP
 #ifdef ENABLE_LVN_DUMMYOUTPUT
 		/* release input */
@@ -2227,7 +2228,7 @@ int is_start_streaming(struct vb2_queue *vbq, unsigned int count)
 
 	if (iq->buf_rdycount &&
 			!test_bit(IS_QUEUE_BUFFER_READY, &iq->state)) {
-		err("[%s] need at least buffers", iq->name);
+		err("[%s] need at least %u buffers", iq->name);
 		return -EINVAL;
 	}
 
@@ -2547,9 +2548,9 @@ static struct is_video_ctx *is_vctx_open(struct file *file,
 		return ERR_PTR(-EINVAL);
 	}
 
-	ivc = vzalloc(sizeof(struct is_video_ctx));
+	ivc = pablo_zalloc(sizeof(struct is_video_ctx), GFP_KERNEL);
 	if (!ivc) {
-		err("[V%02d] vzalloc is fail", video->id);
+		err("[V%02d] pablo_zalloc is fail", video->id);
 		return ERR_PTR(-ENOMEM);
 	}
 
@@ -2568,7 +2569,7 @@ static int is_vctx_close(struct file *file,
 	struct is_video *video,
 	struct is_video_ctx *vctx)
 {
-	vfree(vctx);
+	pablo_free(vctx);
 	file->private_data = NULL;
 
 	return vref_put(video, NULL);
@@ -2614,7 +2615,7 @@ static int __is_video_open(struct is_video_ctx *ivc,
 		return ret;
 	}
 
-	iq->vbq = vzalloc(sizeof(struct vb2_queue));
+	iq->vbq = pablo_zalloc(sizeof(struct vb2_queue), GFP_KERNEL);
 	if (!iq->vbq) {
 		mverr("out of memory for vbq", ivc, iv);
 		return -ENOMEM;
@@ -2623,7 +2624,7 @@ static int __is_video_open(struct is_video_ctx *ivc,
 	ret = queue_init(ivc, iq->vbq, NULL);
 	if (ret) {
 		mverr("failure in queue_init(): %d", ivc, iv, ret);
-		vfree(iq->vbq);
+		pablo_free(iq->vbq);
 		iq->vbq = NULL;
 		return ret;
 	}
@@ -2644,7 +2645,7 @@ static int __is_video_close(struct is_video_ctx *ivc)
 	}
 
 	vb2_queue_release(iq->vbq);
-	vfree(iq->vbq);
+	pablo_free(iq->vbq);
 	iq->vbq = NULL;
 	is_queue_close(iq);
 
@@ -2703,7 +2704,7 @@ int is_video_open(struct file *file)
 	ivc = is_vctx_open(file, iv, instance, iv->subdev_id, vn_name[iv->id]);
 	if (IS_ERR_OR_NULL(ivc)) {
 		ret = PTR_ERR(ivc);
-		err("failure in open_vctx(): %d", instance);
+		err("failure in open_vctx(): %d", instance, ret);
 		goto err_vctx_open;
 	}
 
@@ -3033,7 +3034,7 @@ int is_vidioc_reqbufs(struct file *file, void* fh,
 	if (!b->count) {
 		ret = CALL_QOPS(iq, reqbufs, ivc->device, iq, b->count);
 		if (ret) {
-			mverr("failure in reqbufs QOP", ivc, iv);
+			mverr("failure in reqbufs QOP", ivc, iv, ret);
 			return ret;
 		}
 	}
@@ -3353,13 +3354,13 @@ int is_vidioc_g_ctrl(struct file *file, void * fh, struct v4l2_control *a)
 		if (iv->video_type != IS_VIDEO_TYPE_LEADER) {
 			a->value = is_g_ctrl_completes(file);
 		} else {
-			mierr("unsupported ioctl(%x, %d)", instance,
+			mierr("unsupported ioctl(%lx, %d)", instance,
 						a->id, a->id & 0xff);
 			return -EINVAL;
 		}
 		break;
 	default:
-		mierr("unsupported ioctl(%x, %d)", instance, a->id,
+		mierr("unsupported ioctl(%lx, %d)", instance, a->id,
 							a->id & 0xff);
 		return -EINVAL;
 	}
@@ -3379,7 +3380,6 @@ static int is_g_ctrl_capture_meta(struct file *file, struct v4l2_ext_control *ex
 	u32 size, fcount;
 	ulong meta_kva = 0, cap_shot_kva;
 	int dma_buf_fd, ret;
-	struct iosys_map map = IOSYS_MAP_INIT_VADDR((void *)meta_kva);
 
 	mdbgv_video(ivc, iv, __func__);
 
@@ -3401,15 +3401,8 @@ static int is_g_ctrl_capture_meta(struct file *file, struct v4l2_ext_control *ex
 		goto err_get_dbuf;
 	}
 
-	ret = (ulong)dma_buf_vmap(dma_buf, &map);
-	if (ret < 0) {
-		err("Failed to dma_buf_vmap, ret = %d", ret);
-		ret = -ENOMEM;
-		goto err_vmap;
-	}
-
-	meta_kva = (ulong)map.vaddr;
-	if (!meta_kva) {
+	meta_kva = (ulong)dma_buf_vmap(dma_buf);
+	if (IS_ERR_OR_NULL((void *)meta_kva)) {
 		err("Failed to get kva %ld", meta_kva);
 		ret = -ENOMEM;
 		goto err_vmap;
@@ -3418,7 +3411,7 @@ static int is_g_ctrl_capture_meta(struct file *file, struct v4l2_ext_control *ex
 	/* To start the end of camera2_shot_ext */
 	cap_shot_kva = meta_kva + sizeof(struct camera2_shot_ext);
 
-	mdbgv_ischain("%s: request capture meta update. fcount(%d), size(%d), addr(%lx)\n",
+	mdbgv_ischain("%s: request capture meta update. fcount(%d), size(%d), addr(%llx)\n",
 		ivc, __func__, fcount, size, cap_shot_kva);
 
 	ret = is_ischain_g_ddk_capture_meta_update(group, device, fcount, size, (ulong)cap_shot_kva);
@@ -3428,8 +3421,8 @@ static int is_g_ctrl_capture_meta(struct file *file, struct v4l2_ext_control *ex
 	}
 
 p_err:
-	if (!IS_ERR_OR_NULL((void *) dma_buf) && meta_kva != 0) {
-		dma_buf_vunmap(dma_buf, &map);
+	if (!IS_ERR_OR_NULL((void *) dma_buf)) {
+		dma_buf_vunmap(dma_buf, (void *)meta_kva);
 		meta_kva = 0;
 	}
 
@@ -3561,7 +3554,7 @@ static int is_s_ctrl_camera_type(struct file *file, struct v4l2_control *a)
 		else
 			idi->interface->fw_boot_mode = WARM_BOOT;
 	} else {
-		mverr("invalid camera type", ivc, iv);
+		mverr("invalid camera type", ivc, iv, a->id);
 		return -EINVAL;
 	}
 
@@ -3686,7 +3679,7 @@ int is_vidioc_s_ctrl(struct file *file, void *fh, struct v4l2_control *a)
 		if (iv->video_type == IS_VIDEO_TYPE_LEADER) {
 			set_bit(IS_GROUP_REQUEST_FSTOP, &ivc->group->state);
 		} else {
-			mierr("unsupported ioctl(%x, %d)", instance,
+			mierr("unsupported ioctl(%lx, %d)", instance,
 						a->id, a->id & 0xff);
 			return -EINVAL;
 		}
@@ -3735,7 +3728,7 @@ int is_vidioc_s_ctrl(struct file *file, void *fh, struct v4l2_control *a)
 		if (core) {
 			core->vender.isp_max_width = a->value >> 16;
 			core->vender.isp_max_height = a->value & 0xffff;
-			mvinfo("[S_CTRL] max buffer size: %d x %d (0x%08X)",
+			mvinfo("[S_CTRL] max buffer size: %d x %d (0x%08X)\n",
 					ivc, iv, core->vender.isp_max_width,
 					core->vender.isp_max_height,
 					a->value);
@@ -3746,7 +3739,7 @@ int is_vidioc_s_ctrl(struct file *file, void *fh, struct v4l2_control *a)
 		if (idi) {
 			idi->yuv_max_width = a->value >> 16;
 			idi->yuv_max_height = a->value & 0xffff;
-			mvinfo("[S_CTRL] max yuv buffer size: %d x %d (0x%08X)",
+			mvinfo("[S_CTRL] max yuv buffer size: %d x %d (0x%08X)\n",
 					ivc, iv, idi->yuv_max_width,
 					idi->yuv_max_height,
 					a->value);
@@ -3778,7 +3771,7 @@ int is_vidioc_s_ctrl(struct file *file, void *fh, struct v4l2_control *a)
 	default:
 		ret = is_vender_vidioc_s_ctrl(ivc, a);
 		if (ret) {
-			mierr("unsupported ioctl(%x, %d)", instance, a->id,
+			mierr("unsupported ioctl(%lx, %d)", instance, a->id,
 								a->id & 0xff);
 			return -EINVAL;
 		}

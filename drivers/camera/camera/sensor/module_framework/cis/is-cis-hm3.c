@@ -19,7 +19,7 @@
 #include <linux/clk.h>
 #include <linux/regulator/consumer.h>
 #include <linux/videodev2.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 #include <linux/module.h>
 #include <linux/moduleparam.h>
 #include <linux/platform_device.h>
@@ -42,6 +42,10 @@
 #include "is-helper-i2c.h"
 #include "is-sec-define.h"
 
+#ifdef USE_SENSOR_TEST_SETTING
+#include "is-vender-test-sensor.h"
+#endif
+
 #define SENSOR_NAME "S5KHM3"
 /* #define DEBUG_HM3_PLL */
 /* #define DEBUG_CAL_WRITE */
@@ -59,6 +63,7 @@ static const u32 *sensor_hm3_retention_size;
 static u32 sensor_hm3_max_retention_num;
 static const u32 **sensor_hm3_load_sram;
 static const u32 *sensor_hm3_load_sram_size;
+static u32 sensor_hm3_max_load_sram_num;
 #endif
 
 /* For Recovery */
@@ -72,8 +77,15 @@ static bool sensor_hm3_first_entrance;
 static bool sensor_hm3_load_retention;
 static bool sensor_hm3_need_stream_on_retention;
 
+#if IS_ENABLED(USE_CAMERA_HM3_DEBUG_I2C)
+static int sensor_hm3_frame_count;
+
+#define SENSOR_HM3_FRAME_COUNT_LOG_MAX 8
+#endif
+
 int sensor_hm3_cis_set_global_setting(struct v4l2_subdev *subdev);
 int sensor_hm3_cis_wait_streamon(struct v4l2_subdev *subdev);
+int sensor_hm3_cis_wait_streamoff(struct v4l2_subdev *subdev);
 int sensor_hm3_cis_get_max_analog_gain(struct v4l2_subdev *subdev, u32 *max_again);
 
 struct mutex	hm3_stream_off_lock;
@@ -161,6 +173,17 @@ void sensor_hm3_cis_set_mode_group(u32 mode)
 	case SENSOR_HM3_4000X3000_60FPS_3S3A_R12:
 		sensor_hm3_mode_groups[SENSOR_HM3_MODE_LN4] = SENSOR_HM3_4000X3000_30FPS_3S3A_LN_R12;
 		break;
+	case SENSOR_HM3_4000X2668_30FPS_3S3A:
+	case SENSOR_HM3_4000X2668_30FPS_3S3A_LN:
+	case SENSOR_HM3_4000X2668_60FPS_3S3A:
+		sensor_hm3_mode_groups[SENSOR_HM3_MODE_LN4] = SENSOR_HM3_4000X2668_30FPS_3S3A_LN;
+		break;
+	case SENSOR_HM3_4000X2668_30FPS_3S3A_LN_R12:
+	case SENSOR_HM3_4000X2668_30FPS_3S3A_R12:
+	case SENSOR_HM3_4000X2668_30FPS_IDCG_3S3A_R12:
+	case SENSOR_HM3_4000X2668_60FPS_3S3A_R12:
+		sensor_hm3_mode_groups[SENSOR_HM3_MODE_LN4] = SENSOR_HM3_4000X2668_30FPS_3S3A_LN_R12;
+		break;
 	case SENSOR_HM3_4000X2252_30FPS_3S3A:
 	case SENSOR_HM3_4000X2252_30FPS_3S3A_LN:
 	case SENSOR_HM3_4000X2252_60FPS_3S3A:
@@ -194,6 +217,12 @@ void sensor_hm3_cis_set_mode_group(u32 mode)
 	case SENSOR_HM3_4000X2252_30FPS_IDCG_R12:
 	case SENSOR_HM3_4000X2252_60FPS_DL_R12:
 		sensor_hm3_mode_groups[SENSOR_HM3_MODE_IDCG] = SENSOR_HM3_4000X2252_30FPS_IDCG_R12;
+		break;
+	case SENSOR_HM3_4000X2668_30FPS_3S3A_LN_R12:
+	case SENSOR_HM3_4000X2668_30FPS_3S3A_R12:
+	case SENSOR_HM3_4000X2668_30FPS_IDCG_3S3A_R12:
+	case SENSOR_HM3_4000X2668_60FPS_3S3A_R12:
+		sensor_hm3_mode_groups[SENSOR_HM3_MODE_IDCG] = SENSOR_HM3_4000X2668_30FPS_IDCG_3S3A_R12;
 		break;
 	case SENSOR_HM3_4000X2252_30FPS_3S3A_LN_R12:
 	case SENSOR_HM3_4000X2252_30FPS_IDCG_3S3A_R12:
@@ -254,7 +283,9 @@ static void sensor_hm3_cis_data_calculation(const struct sensor_pll_info_compact
 	u32 frame_rate = 0, max_fps = 0, frame_valid_us = 0;
 	u32 frame_length_lines = pll_info_compact->frame_length_lines;
 	u32 mode = cis_data->sens_config_index_cur;
+#if 0 /* if need sub index */
 	u32 zoom_ratio = cis_data->cur_remosaic_zoom_ratio;
+#endif
 
 	WARN_ON(!pll_info_compact);
 
@@ -264,12 +295,15 @@ static void sensor_hm3_cis_data_calculation(const struct sensor_pll_info_compact
 	dbg_sensor(1, "ext_clock(%d), mipi_datarate(%ld), pclk(%ld)\n",
 			pll_info_compact->ext_clk, pll_info_compact->mipi_datarate, pll_info_compact->pclk);
 
+#if 0 /* if need sub index */
 	if (mode == sensor_hm3_mode_groups[SENSOR_HM3_MODE_ABS]) {
 		frame_length_lines =
 			sensor_hm3_remosaic_abs_frame_length_lines[(zoom_ratio / 10) - 20];
-	} else if (cis_data->cur_hdr_mode == cis_data->pre_hdr_mode
-				&& cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2STHDR) {//AEB ON
-		frame_length_lines = 0x0C09;
+	} else
+#endif
+	if (cis_data->cur_hdr_mode == cis_data->pre_hdr_mode
+		&& cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2AEB_2VC) {//AEB ON
+		frame_length_lines /= 2;
 	}
 
 	/* 2. the time of processing one frame calculation (us) */
@@ -346,7 +380,7 @@ void sensor_hm3_cis_data_calc(struct v4l2_subdev *subdev, u32 mode)
 		info("[%s] call mode change in stream on state\n", __func__);
 		sensor_hm3_cis_wait_streamon(subdev);
 		sensor_hm3_cis_stream_off(subdev);
-		sensor_cis_wait_streamoff(subdev);
+		sensor_hm3_cis_wait_streamoff(subdev);
 		info("[%s] stream off done\n", __func__);
 	}
 
@@ -371,7 +405,7 @@ static int sensor_hm3_wait_stream_off_status(cis_shared_data *cis_data)
 	}
 
 	if (timeout == STREAM_OFF_WAIT_TIME) {
-		pr_err("actual stream off wait timeout\n");
+		err("actual stream off wait timeout");
 		ret = -1;
 	}
 
@@ -396,7 +430,7 @@ int sensor_hm3_cis_select_setfile(struct v4l2_subdev *subdev)
 	ret |= is_sensor_write16(cis->client, 0xFCFC, 0x4000);
 	ret |= is_sensor_read8(cis->client, 0x000E, &feature_id);
 	if (ret < 0)
-		err("[%s] read feature_id fail!!", __func__);
+		err("read feature_id fail!!");
 
 	info("hm3 sensor revision(%#x)\n", rev);
 	info("hm3 sensor feature id(%#x)\n", feature_id);
@@ -410,6 +444,26 @@ int sensor_hm3_cis_select_setfile(struct v4l2_subdev *subdev)
 		info("hm3 feature id (%#x)\n", feature_id);
 	else if (feature_id == 0x04)
 		info("hm3+ feature id (%#x)\n", feature_id);
+
+#ifdef USE_SENSOR_TEST_SETTING
+	if (is_vener_ts_get_sensor_test_flag(SENSOR_NAME_S5KHM3)) {
+		is_vender_ts_get_setting_for_test(SENSOR_NAME_S5KHM3,
+			&sensor_hm3_global,
+			&sensor_hm3_global_size,
+			&sensor_hm3_setfiles,
+			&sensor_hm3_setfile_sizes,
+			&sensor_hm3_pllinfos);
+#if IS_ENABLED(USE_CAMERA_SENSOR_RETENTION)
+		is_vender_test_sensor_get_retention_setting_for_test(SENSOR_NAME_S5KHM3,
+			&sensor_hm3_global_retention,
+			&sensor_hm3_global_retention_size,
+			&sensor_hm3_retention,
+			&sensor_hm3_retention_size,
+			&sensor_hm3_load_sram,
+			&sensor_hm3_load_sram_size);
+#endif
+	}
+#endif
 
 	return ret;
 }
@@ -468,6 +522,9 @@ int sensor_hm3_cis_init(struct v4l2_subdev *subdev)
 	cis->mipi_clock_index_new = CAM_MIPI_NOT_INITIALIZED;
 
 	sensor_hm3_load_retention = false;
+#if IS_ENABLED(USE_CAMERA_HM3_DEBUG_I2C)
+	sensor_hm3_frame_count = 0;
+#endif
 
 	sensor_hm3_mode_groups[SENSOR_HM3_MODE_DEFAULT] = MODE_GROUP_NONE;
 	sensor_hm3_mode_groups[SENSOR_HM3_MODE_IDCG] = MODE_GROUP_NONE;
@@ -508,12 +565,12 @@ int sensor_hm3_cis_deinit(struct v4l2_subdev *subdev)
 
 #if IS_ENABLED(USE_CAMERA_SENSOR_RETENTION)
 	if (sensor_hm3_load_retention == false) {
-		pr_info("%s: need to load retention\n", __func__);
+		info("%s: need to load retention\n", __func__);
 		sensor_hm3_cis_stream_on(subdev);
 		sensor_hm3_cis_wait_streamon(subdev);
 		sensor_hm3_cis_stream_off(subdev);
-		sensor_cis_wait_streamoff(subdev);
-		pr_info("%s: complete to load retention\n", __func__);
+		sensor_hm3_cis_wait_streamoff(subdev);
+		info("%s: complete to load retention\n", __func__);
 	}
 
 	/* retention mode CRC wait calculation */
@@ -545,7 +602,26 @@ static const struct is_cis_log log_hm3[] = {
 	{I2C_READ, 16, 0x034E, 0, "0x034E"},
 	{I2C_READ, 16, 0x0112, 0, "0x0112"},
 	{I2C_READ, 16, 0x0B30, 0, "0x0B30"},
+	{I2C_READ, 16, 0x0B32, 0, "0x0B32"},
+	{I2C_READ, 16, 0x0E00, 0, "0x0E00"},
 	{I2C_READ, 16, 0x19C2, 0, "0x19C2"},
+	{I2C_WRITE, 16, 0xFCFC, 0x2000, "0x2000 page"},
+	{I2C_READ, 16, 0xCCE0, 0, "0xCCE0"},
+	{I2C_READ, 16, 0xCCE2, 0, "0xCCE2"},
+	{I2C_READ, 16, 0xCCE4, 0, "0xCCE4"},
+	{I2C_READ, 16, 0xCCE6, 0, "0xCCE6"},
+	{I2C_READ, 16, 0xCCE8, 0, "0xCCE8"},
+	{I2C_READ, 16, 0xCCEA, 0, "0xCCEA"},
+	{I2C_READ, 16, 0xCCEC, 0, "0xCCEC"},
+	{I2C_READ, 16, 0xCCEE, 0, "0xCCEE"},
+	{I2C_READ, 16, 0xCCF0, 0, "0xCCF0"},
+	{I2C_READ, 16, 0xCCF2, 0, "0xCCF2"},
+	{I2C_WRITE, 16, 0xFCFC, 0x2001, "0x2001 page"},
+	{I2C_READ, 16, 0x96A0, 0, "0x96A0"},
+	{I2C_READ, 16, 0x96A2, 0, "0x96A2"},
+	{I2C_READ, 16, 0x96A4, 0, "0x96A4"},
+	{I2C_READ, 16, 0x96A6, 0, "0x96A6"},
+	{I2C_READ, 16, 0x96AA, 0, "0x96AA"},
 	/* restore 4000 page */
 	{I2C_WRITE, 16, 0xFCFC, 0x4000, "0x4000 page"},
 	{I2C_WRITE, 16, 0x6000, 0x0085, "page lock"},
@@ -584,7 +660,8 @@ int sensor_hm3_cis_log_status(struct v4l2_subdev *subdev)
 	ext_info = &module->ext;
 	FIMC_BUG(!ext_info);
 
-	if (ext_info->use_retention_mode != SENSOR_RETENTION_UNSUPPORTED)
+	if (ext_info->use_retention_mode != SENSOR_RETENTION_UNSUPPORTED
+		&& cis->cis_data->stream_on == false)
 		ext_info->use_retention_mode = SENSOR_RETENTION_INACTIVE;
 #endif
 
@@ -660,7 +737,7 @@ int sensor_hm3_cis_group_param_hold(struct v4l2_subdev *subdev, bool hold)
 
 	mutex_lock(&hm3_stream_off_lock);
 
-	if (cis->cis_data->stream_on == false && hold == true) {
+	if (cis->cis_data->stream_on == false) {
 		ret = 0;
 		dbg_sensor(1,"%s : sensor stream off skip group_param_hold", __func__);
 		goto p_err;
@@ -674,7 +751,7 @@ int sensor_hm3_cis_group_param_hold(struct v4l2_subdev *subdev, bool hold)
 
 #if IS_ENABLED(USE_CAMERA_SENSOR_RETENTION)
 	if (cis->cis_data->cur_hdr_mode == cis->cis_data->pre_hdr_mode
-		&& cis->cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2STHDR
+		&& cis->cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2AEB_2VC
 		&& hold == true) {
 		ret = 0;
 		dbg_sensor(1,"%s : aeb enable skip group_param_hold", __func__);
@@ -845,20 +922,20 @@ int sensor_hm3_cis_write16_burst(struct i2c_client *client, u16 addr, u8 *val, u
 	u8 *wbuf;
 
 	if (val == NULL) {
-		pr_err("val array is null\n");
+		err("val array is null");
 		ret = -ENODEV;
 		goto p_err;
 	}
 
 	if (!client->adapter) {
-		pr_err("Could not find adapter!\n");
+		err("Could not find adapter!");
 		ret = -ENODEV;
 		goto p_err;
 	}
 
-	wbuf = kmalloc((2 + (num * 2)), GFP_KERNEL);
+	wbuf = pablo_malloc((2 + (num * 2)), GFP_KERNEL);
 	if (!wbuf) {
-		pr_err("failed to alloc buffer for burst i2c\n");
+		err("failed to alloc buffer for burst i2c");
 		ret = -ENODEV;
 		goto p_err;
 	}
@@ -885,15 +962,15 @@ int sensor_hm3_cis_write16_burst(struct i2c_client *client, u16 addr, u8 *val, u
 
 	ret = is_i2c_transfer(client->adapter, msg, 1);
 	if (ret < 0) {
-		pr_err("i2c transfer fail(%d)", ret);
+		err("i2c transfer fail(%d)", ret);
 		goto p_err_free;
 	}
 
-	kfree(wbuf);
+	pablo_free(wbuf);
 	return 0;
 
 p_err_free:
-	kfree(wbuf);
+	pablo_free(wbuf);
 p_err:
 	return ret;
 }
@@ -915,7 +992,7 @@ int sensor_hm3_cis_set_cal(struct v4l2_subdev *subdev)
 	u16 val = 0;
 	int len = 0;
 
-	info("[%s] E", __func__);
+	info("[%s] E\n", __func__);
 
 	if (sensor_hm3_eeprom_cal_available)
 		return 0;
@@ -942,9 +1019,9 @@ int sensor_hm3_cis_set_cal(struct v4l2_subdev *subdev)
 			cal_buf[start_addr + 12] == 0xFF && cal_buf[start_addr + 13] == 0xFF &&
 			cal_buf[start_addr + 14] == 0xFF && cal_buf[start_addr + 15] == 0xFF &&
 			cal_buf[start_addr + 16] == 0xFF && cal_buf[start_addr + 17] == 0xFF) {
-			info("empty Cal - cal offset[0x%04X] = val[0x%02X], cal offset[0x%04X] = val[0x%02X]",
+			info("empty Cal - cal offset[0x%04X] = val[0x%02X], cal offset[0x%04X] = val[0x%02X]\n",
 				start_addr + 2, cal_buf[start_addr + 2], start_addr + 17, cal_buf[start_addr + 17]);
-			info("[%s] empty Cal", __func__);
+			info("[%s] empty Cal\n", __func__);
 			return 0;
 		}
 
@@ -960,9 +1037,9 @@ int sensor_hm3_cis_set_cal(struct v4l2_subdev *subdev)
 					cal_buf[end_addr - 10] == 0xFF && cal_buf[end_addr - 11] == 0xFF &&
 					cal_buf[end_addr - 12] == 0xFF && cal_buf[end_addr - 13] == 0xFF &&
 					cal_buf[end_addr - 14] == 0xFF && cal_buf[end_addr - 15] == 0xFF) {
-					info("empty Cal - cal offset[0x%04X] = val[0x%02X], cal offset[0x%04X] = val[0x%02X]",
+					info("empty Cal - cal offset[0x%04X] = val[0x%02X], cal offset[0x%04X] = val[0x%02X]\n",
 						end_addr, cal_buf[end_addr], end_addr - 15, cal_buf[end_addr - 15]);
-					info("[%s] empty Cal", __func__);
+					info("[%s] empty Cal\n", __func__);
 					return 0;
 				}
 			}
@@ -1026,7 +1103,7 @@ int sensor_hm3_cis_set_cal(struct v4l2_subdev *subdev)
 					goto p_err;
 				}
 #ifdef DEBUG_CAL_WRITE
-				info("cal offset[0x%04X] , val[0x%04X]", i, val);
+				info("cal offset[0x%04X] , val[0x%04X]\n", i, val);
 #endif
 			}
 		}
@@ -1078,7 +1155,7 @@ int sensor_hm3_cis_set_cal(struct v4l2_subdev *subdev)
 					goto p_err;
 				}
 #ifdef DEBUG_CAL_WRITE
-				info("cal offset[0x%04X] , val[0x%04X]", i, val);
+				info("cal offset[0x%04X] , val[0x%04X]\n", i, val);
 #endif
 			}
 		}
@@ -1129,7 +1206,7 @@ int sensor_hm3_cis_set_cal(struct v4l2_subdev *subdev)
 					goto p_err;
 				}
 #ifdef DEBUG_CAL_WRITE
-				info("cal offset[0x%04X] , val[0x%04X]", i, val);
+				info("cal offset[0x%04X] , val[0x%04X]\n", i, val);
 #endif
 			}
 		}
@@ -1141,7 +1218,7 @@ int sensor_hm3_cis_set_cal(struct v4l2_subdev *subdev)
 			ret = is_sensor_write16(cis->client, 0x602A, 0x6C40);
 			ret |= is_sensor_write8(cis->client, 0x6F12, cal_buf[HM3_XTC_LAST_8BIT_ADDR]);
 
-			info("last 8 bit addr[0x%04X] , val[0x%04X]", HM3_XTC_LAST_8BIT_ADDR, cal_buf[HM3_XTC_LAST_8BIT_ADDR]);
+			info("last 8 bit addr[0x%04X] , val[0x%04X]\n", HM3_XTC_LAST_8BIT_ADDR, cal_buf[HM3_XTC_LAST_8BIT_ADDR]);
 
 			if (ret < 0) {
 				err("is_sensor_write fail!!");
@@ -1157,7 +1234,7 @@ int sensor_hm3_cis_set_cal(struct v4l2_subdev *subdev)
 
 	sensor_hm3_eeprom_cal_available = true;
 
-	info("[%s] X", __func__);
+	info("[%s] X\n", __func__);
 
 p_err:
 	return ret;
@@ -1249,13 +1326,17 @@ int sensor_hm3_cis_check_cropped_remosaic(cis_shared_data *cis_data,
 
 	zoom_ratio = cis_data->cur_remosaic_zoom_ratio;
 
-	if (zoom_ratio < 200 || zoom_ratio > 290) {
+	if (zoom_ratio != 17) {
 		ret = -1; //goto default
 		goto EXIT;
 	}
 
 	*next_mode = sensor_hm3_mode_groups[SENSOR_HM3_MODE_ABS];
-
+	/* no need sub index */
+	*next_fast_change_idx =
+		sensor_hm3_spec_mode_retention_attr[*next_mode].fast_change_idx;
+	*load_sram_idx = SENSOR_HM3_LOAD_SRAM_IDX_NONE;
+#if 0 /* if need sub index */
 	if (zoom_ratio == cis_data->pre_remosaic_zoom_ratio) {
 		*next_fast_change_idx = cur_fast_change_idx;
 		*load_sram_idx = SENSOR_HM3_LOAD_SRAM_IDX_NONE;
@@ -1277,8 +1358,77 @@ int sensor_hm3_cis_check_cropped_remosaic(cis_shared_data *cis_data,
 		*next_fast_change_idx = SENSOR_HM3_ABS_1_FAST_CHANGE_IDX;
 		*load_sram_idx = (zoom_ratio / 10) - 20 + SENSOR_HM3_4000X3000_23FPS_RM_ABS_1_2P0_LOAD_SRAM;
 	}
-
+#endif
 EXIT:
+	return ret;
+}
+
+static bool sensor_hm3_cis_check_aeb_status(struct v4l2_subdev *subdev)
+{
+	u16 aeb_check1, aeb_check2, aeb_check3, aeb_check4, aeb_check5, aeb_check6;
+	struct is_cis *cis;
+	struct i2c_client *client;
+
+	WARN_ON(!subdev);
+
+	cis = (struct is_cis *)v4l2_get_subdevdata(subdev);
+
+	WARN_ON(!cis);
+
+	client = cis->client;
+	if (unlikely(!client)) {
+		err("client is NULL");
+		return false;
+	}
+
+	is_sensor_write16(client, 0x602C, 0x4000);
+	is_sensor_write16(client, 0x602E, 0x0E00);
+	is_sensor_read16(client, 0x6F12, &aeb_check1);
+	is_sensor_write16(client, 0x602E, 0x0E18);
+	is_sensor_read16(client, 0x6F12, &aeb_check2);
+	is_sensor_write16(client, 0x602E, 0x0B32);
+	is_sensor_read16(client, 0x6F12, &aeb_check3);
+	is_sensor_write16(client, 0x602C, 0x2000);
+	is_sensor_write16(client, 0x602E, 0x1664);
+	is_sensor_read16(client, 0x6F12, &aeb_check4); // 0x20001664
+	is_sensor_read16(client, 0x6F12, &aeb_check5); // 0x20001666
+	is_sensor_read16(client, 0x6F12, &aeb_check6); // 0x20001668
+
+	if (sensor_hm3_frame_count < SENSOR_HM3_FRAME_COUNT_LOG_MAX)
+		info("[%s] 4000p 0E00(%#x), 0E18(%#x), 0B32(%#x), 2000p 1664(%#x), 1666(%#x), 1668(%#x)\n",
+				__func__, aeb_check1, aeb_check2, aeb_check3, aeb_check4, aeb_check5, aeb_check6);
+
+	// true : on , false : off
+	return (aeb_check1 == (u16)0x0223 && aeb_check4 == (u16)0x0001);
+}
+
+static int sensor_hm3_cis_aeb_off(struct v4l2_subdev *subdev)
+{
+	int ret = 0;
+	struct is_cis *cis;
+	struct i2c_client *client;
+
+	WARN_ON(!subdev);
+
+	cis = (struct is_cis *)v4l2_get_subdevdata(subdev);
+
+	WARN_ON(!cis);
+
+	client = cis->client;
+	if (unlikely(!client)) {
+		err("client is NULL");
+		return -EINVAL;
+	}
+
+	ret |= is_sensor_write16(cis->client, 0x6028, 0x4000);
+	ret |= is_sensor_write16(cis->client, 0x602A, 0x0E00);
+	ret |= is_sensor_write16(cis->client, 0x6F12, 0x0023); //off 0x0023
+	ret |= is_sensor_write16(cis->client, 0x6028, 0x2000);
+	ret |= is_sensor_write16(cis->client, 0x602A, 0x1664);
+	ret |= is_sensor_write16(cis->client, 0x6F12, 0x0002); //off 0x0002
+	ret |= is_sensor_write16(cis->client, 0x6F12, 0x0000);
+	ret |= is_sensor_write16(cis->client, 0x6F12, 0x0000);
+
 	return ret;
 }
 
@@ -1288,7 +1438,7 @@ int sensor_hm3_cis_check_aeb(struct v4l2_subdev *subdev)
 	u32 mode = 0;
 	struct is_cis *cis = NULL;
 	struct is_device_sensor *device;
-	u16 aeb_check1, aeb_check2;
+	bool is_aeb_on = false;
 
 	WARN_ON(!subdev);
 
@@ -1304,23 +1454,18 @@ int sensor_hm3_cis_check_aeb(struct v4l2_subdev *subdev)
 
 	mode = cis->cis_data->sens_config_index_cur;
 
-	if (is_sensor_g_ex_mode(device) != EX_AEB
+	if (cis->cis_data->stream_on == false
+		|| is_sensor_g_ex_mode(device) != EX_AEB
 		|| sensor_hm3_spec_mode_attr[mode].aeb_support == false) {
 		ret = -1; //continue;
 		goto EXIT;
 	}
 
-	ret |= is_sensor_write16(cis->client, 0x6000, 0x0005);
-	ret |= is_sensor_write16(cis->client, 0xFCFC, 0x4000);
-	is_sensor_read16(cis->client, 0x0E00, &aeb_check1);
-	ret |= is_sensor_write16(cis->client, 0xFCFC, 0x2000);
-	is_sensor_read16(cis->client, 0x1664, &aeb_check2);
-	ret |= is_sensor_write16(cis->client, 0xFCFC, 0x4000);
-	ret |= is_sensor_write16(cis->client, 0x6000, 0x0085);
+	is_aeb_on = sensor_hm3_cis_check_aeb_status(subdev);
 
 	if (cis->cis_data->cur_hdr_mode == cis->cis_data->pre_hdr_mode) {
-		if (cis->cis_data->cur_hdr_mode != SENSOR_HDR_MODE_2STHDR) {
-			if (aeb_check1 == (u16)0x0223 && aeb_check2 == (u16)0x0001) {
+		if (cis->cis_data->cur_hdr_mode != SENSOR_HDR_MODE_2AEB_2VC) {
+			if (is_aeb_on) {
 				ret = 0; // still AEB ON status. keep fast change idx disable AEB(0x0111)
 			} else {
 				ret = -2; //continue; OFF->OFF
@@ -1331,8 +1476,8 @@ int sensor_hm3_cis_check_aeb(struct v4l2_subdev *subdev)
 		goto EXIT;
 	}
 
-	if (cis->cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2STHDR) {
-		pr_info("%s : enable AEB\n", __func__);
+	if (cis->cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2AEB_2VC) {
+		info("[%s] enable 2AEB 2VC\n", __func__);
 
 		//lut_1_long
 		ret = is_sensor_write16(cis->client, AEB_HM3_LUT0 + AEB_HM3_OFFSET_CIT, 0x0100); // Coarse Integration Time
@@ -1354,12 +1499,11 @@ int sensor_hm3_cis_check_aeb(struct v4l2_subdev *subdev)
 		ret = is_sensor_write16(cis->client, 0x6F12, 0x0000);
 
 		ret = is_sensor_write16(cis->client, 0xFCFC, 0x4000);
-		ret = is_sensor_write16(cis->client, 0x0B30, 0x0110); // AEB enalbe fast change idx
+		ret = is_sensor_write16(cis->client, 0x0B30, 0x0110); // AEB enable fast change idx
 	} else {
-		pr_info("%s : disable AEB\n", __func__);
+		info("[%s] disable AEB\n", __func__);
 
-		if (aeb_check1 == (u16)0x0223 && aeb_check2 == (u16)0x0001) {
-
+		if (is_aeb_on) {
 			//Fast CM apply frame N+1
 			ret = is_sensor_write16(cis->client, 0x0B30, 0x0111);
 			ret = is_sensor_write16(cis->client, 0x0B32, 0x0000);
@@ -1373,6 +1517,8 @@ int sensor_hm3_cis_check_aeb(struct v4l2_subdev *subdev)
 	}
 
 	cis->cis_data->pre_hdr_mode = cis->cis_data->cur_hdr_mode;
+
+	info("[%s] done\n", __func__);
 
 	sensor_hm3_cis_data_calculation(sensor_hm3_pllinfos[mode], cis->cis_data);
 
@@ -1393,6 +1539,8 @@ int sensor_hm3_cis_update_seamless_mode(struct v4l2_subdev *subdev)
 	u16 next_fast_change_idx = 0;
 	u32 load_sram_idx = SENSOR_HM3_LOAD_SRAM_IDX_NONE;
 	u32 dummy_value = 0;
+	u8 cur_frame_count = 0;
+	u16 reg_check = 0;
 
 	WARN_ON(!subdev);
 
@@ -1412,7 +1560,7 @@ int sensor_hm3_cis_update_seamless_mode(struct v4l2_subdev *subdev)
 
 	next_mode = sensor_hm3_mode_groups[SENSOR_HM3_MODE_DEFAULT];
 	if (next_mode == MODE_GROUP_NONE) {
-		err("[%s] : mode group is none", __func__);
+		err("mode group is none");
 		ret = -1;
 		return ret;
 	}
@@ -1459,6 +1607,7 @@ int sensor_hm3_cis_update_seamless_mode(struct v4l2_subdev *subdev)
 	}
 
 	ret |= is_sensor_write16(cis->client, 0xFCFC, 0x4000);
+	ret |= is_sensor_read8(cis->client, 0x0005, &cur_frame_count);
 	ret |= is_sensor_write16(cis->client, 0x0B30, next_fast_change_idx);
 	if (ret < 0)
 		err("sensor_hm3_set_registers fail!!");
@@ -1468,8 +1617,13 @@ int sensor_hm3_cis_update_seamless_mode(struct v4l2_subdev *subdev)
 
 	sensor_hm3_cis_data_calculation(sensor_hm3_pllinfos[next_mode], cis->cis_data);
 
-	info("[%s] pre(%d)->cur(%d) 12bit[%d] LN[%d] ZOOM[%d] AEB[%d] => load_sram_idx[%d] fast_change_idx[0x%x]\n",
-		 __func__,
+	is_sensor_write16(cis->client, 0x602C, 0x2001);
+	is_sensor_write16(cis->client, 0x602E, 0x96A4);
+	is_sensor_read16(cis->client, 0x6F12, &reg_check);
+	info("[%s] 0x200196A4[0x%x]\n", __func__, reg_check);
+
+	info("[%s] F(%d) pre(%d)->cur(%d) 12bit[%d] LN[%d] ZOOM[%d] AEB[%d] => load_sram_idx[%d] fast_change_idx[0x%x]\n",
+		 __func__, cur_frame_count,
 		cis->cis_data->sens_config_index_pre, cis->cis_data->sens_config_index_cur,
 		cis->cis_data->cur_12bit_mode,
 		cis->cis_data->cur_lownoise_mode,
@@ -1512,7 +1666,6 @@ int sensor_hm3_cis_mode_change(struct v4l2_subdev *subdev, u32 mode)
 	int load_sram_idx = SENSOR_HM3_LOAD_SRAM_IDX_NONE;
 	int load_sram_idx_ln2 = SENSOR_HM3_LOAD_SRAM_IDX_NONE;
 	int load_sram_idx_ln4 = SENSOR_HM3_LOAD_SRAM_IDX_NONE;
-	u16 aeb_check1, aeb_check2;
 #endif
 
 	WARN_ON(!subdev);
@@ -1720,22 +1873,8 @@ int sensor_hm3_cis_mode_change(struct v4l2_subdev *subdev, u32 mode)
 	}
 
 	//AEB OFF
-	ret |= is_sensor_write16(cis->client, 0x6000, 0x0005);
-	ret |= is_sensor_write16(cis->client, 0xFCFC, 0x4000);
-	is_sensor_read16(cis->client, 0x0E00, &aeb_check1);
-	ret |= is_sensor_write16(cis->client, 0xFCFC, 0x2000);
-	is_sensor_read16(cis->client, 0x1664, &aeb_check2);
-	ret |= is_sensor_write16(cis->client, 0xFCFC, 0x4000);
-	ret |= is_sensor_write16(cis->client, 0x6000, 0x0085);
-
-	if (aeb_check1 == (u16)0x0223 && aeb_check2 == (u16)0x0001) {
-		ret |= is_sensor_write16(cis->client, 0x6028, 0x4000);
-		ret |= is_sensor_write16(cis->client, 0x602A, 0x0E00);
-		ret |= is_sensor_write16(cis->client, 0x6F12, 0x0023); //off 0x0023
-		ret |= is_sensor_write16(cis->client, 0x6028, 0x2000);
-		ret |= is_sensor_write16(cis->client, 0x602A, 0x1664);
-		ret |= is_sensor_write16(cis->client, 0x6F12, 0x0002); //off 0x0002
-	}
+	if (sensor_hm3_cis_check_aeb_status(subdev))
+		sensor_hm3_cis_aeb_off(subdev);
 #endif
 
 	//Fast CM apply frame N+1
@@ -1839,9 +1978,10 @@ int sensor_hm3_cis_retention_prepare(struct v4l2_subdev *subdev)
 	ext_info = &module->ext;
 	WARN_ON(!ext_info);
 
-	I2C_MUTEX_LOCK(cis->i2c_lock);
 	for (i = 0; i < sensor_hm3_max_retention_num; i++) {
+		I2C_MUTEX_LOCK(cis->i2c_lock);
 		ret = sensor_cis_set_registers(subdev, sensor_hm3_retention[i], sensor_hm3_retention_size[i]);
+		I2C_MUTEX_UNLOCK(cis->i2c_lock);
 		if (ret < 0) {
 			err("sensor_hm3_set_registers fail!!");
 			goto p_err;
@@ -1849,7 +1989,9 @@ int sensor_hm3_cis_retention_prepare(struct v4l2_subdev *subdev)
 	}
 
 #if IS_ENABLED(CIS_CALIBRATION)
+	I2C_MUTEX_LOCK(cis->i2c_lock);
 	ret = sensor_hm3_cis_set_cal(subdev);
+	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 	if (ret < 0) {
 		err("sensor_hm3_cis_set_cal fail!!");
 		goto p_err;
@@ -1857,13 +1999,16 @@ int sensor_hm3_cis_retention_prepare(struct v4l2_subdev *subdev)
 #endif
 
 	//FAST AE Setting
+	I2C_MUTEX_LOCK(cis->i2c_lock);
 	ret = sensor_cis_set_registers(subdev, sensor_hm3_setfiles[SENSOR_HM3_992X744_120FPS],
 						sensor_hm3_setfile_sizes[SENSOR_HM3_992X744_120FPS]);
+	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 	if (ret < 0) {
 		err("sensor_hm3_set_registers fail!!");
 		goto p_err;
 	}
 
+	I2C_MUTEX_LOCK(cis->i2c_lock);
 	ret |= is_sensor_write16(cis->client, 0xFCFC, 0x2000);
 	ret |= is_sensor_write16(cis->client, 0x16DA, 0x0001);
 	ret |= is_sensor_write16(cis->client, 0x16DE, 0x2002);
@@ -1886,11 +2031,11 @@ int sensor_hm3_cis_retention_prepare(struct v4l2_subdev *subdev)
 	ret |= is_sensor_write16(cis->client, 0xFCFC, 0x2001);
 	ret |= is_sensor_write16(cis->client, 0xE54C, 0x5E00);
 	ret |= is_sensor_write16(cis->client, 0xE54E, 0x5F00);
+	ret |= is_sensor_write16(cis->client, 0xE550, 0x6000);
 	ret |= is_sensor_write16(cis->client, 0xFCFC, 0x4000);
 	ret |= is_sensor_write16(cis->client, 0x0B30, 0x01FF);
 	ret |= is_sensor_write16(cis->client, 0x010E, 0x0100);
 	ret |= is_sensor_write16(cis->client, 0x6000, 0x0085);
-
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
 	if (sensor_hm3_need_stream_on_retention) {
@@ -1905,7 +2050,7 @@ int sensor_hm3_cis_retention_prepare(struct v4l2_subdev *subdev)
 		ret |= is_sensor_write8(cis->client, 0x0100, 0x00); //stream off
 		I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
-		sensor_cis_wait_streamoff(subdev);
+		sensor_hm3_cis_wait_streamoff(subdev);
 		sensor_hm3_need_stream_on_retention = false;
 	}
 
@@ -1921,7 +2066,6 @@ int sensor_hm3_cis_retention_prepare(struct v4l2_subdev *subdev)
 	info("[%s] retention sensor RAM write done\n", __func__);
 
 p_err:
-
 	return ret;
 }
 
@@ -2013,7 +2157,7 @@ int sensor_hm3_cis_set_size(struct v4l2_subdev *subdev, cis_shared_data *cis_dat
 	/* Wait actual stream off */
 	ret = sensor_hm3_wait_stream_off_status(cis_data);
 	if (ret) {
-		err("Must stream off\n");
+		err("Must stream off");
 		ret = -EINVAL;
 		goto p_err;
 	}
@@ -2029,7 +2173,7 @@ int sensor_hm3_cis_set_size(struct v4l2_subdev *subdev, cis_shared_data *cis_dat
 
 	if (((cis_data->cur_width * ratio_w) > SENSOR_HM3_MAX_WIDTH) ||
 		((cis_data->cur_height * ratio_h) > SENSOR_HM3_MAX_HEIGHT)) {
-		err("Config max sensor size over~!!\n");
+		err("Config max sensor size over~!!");
 		ret = -EINVAL;
 		goto p_err;
 	}
@@ -2047,7 +2191,7 @@ int sensor_hm3_cis_set_size(struct v4l2_subdev *subdev, cis_shared_data *cis_dat
 	end_y = start_y + (cis_data->cur_height * ratio_h - 1);
 
 	if (!(end_x & (0x1)) || !(end_y & (0x1))) {
-		err("Sensor pixel end address must odd\n");
+		err("Sensor pixel end address must odd");
 		ret = -EINVAL;
 		goto p_err_i2c_unlock;
 	}
@@ -2149,7 +2293,7 @@ int sensor_hm3_cis_wait_streamon(struct v4l2_subdev *subdev)
 		for (retry_count = 0; retry_count < max_retry_count; retry_count++) {
 			ret = sensor_cis_wait_streamon(subdev);
 			if (ret < 0) {
-				err("[%s] wait failed retry %d", __func__, retry_count);
+				err("wait failed retry %d", retry_count);
 			} else {
 				break;
 			}
@@ -2168,6 +2312,27 @@ p_err:
 	return ret;
 }
 
+int sensor_hm3_cis_wait_streamoff(struct v4l2_subdev *subdev)
+{
+	int ret = 0;
+
+	WARN_ON(!subdev);
+
+	info("%s : E\n", __func__);
+
+	ret = sensor_cis_wait_streamoff(subdev);
+#if 0
+	if (ret < 0) {
+		sensor_hm3_cis_log_status(subdev);
+		panic("sensor_hm3_cis_wait_streamoff");
+	}
+#endif
+
+	info("%s : ret=%d X\n", __func__, ret);
+
+	return ret;
+}
+
 int sensor_hm3_cis_stream_on(struct v4l2_subdev *subdev)
 {
 	int ret = 0;
@@ -2178,6 +2343,7 @@ int sensor_hm3_cis_stream_on(struct v4l2_subdev *subdev)
 	struct is_device_sensor *device;
 	u16 fast_change_idx = 0x00FF;
 	ktime_t st = ktime_get();
+	u16 reg_check = 0;
 
 	WARN_ON(!subdev);
 
@@ -2253,6 +2419,26 @@ int sensor_hm3_cis_stream_on(struct v4l2_subdev *subdev)
 		err("EMB header off fail");
 	}
 
+#if IS_ENABLED(USE_CAMERA_SENSOR_RETENTION)
+	if (cis_data->cur_hdr_mode == SENSOR_HDR_MODE_SINGLE
+		&& cis_data->pre_hdr_mode == SENSOR_HDR_MODE_2AEB_2VC) {
+		info("[%s] current AEB status is enabled. need AEB disable\n", __func__);
+
+		cis_data->pre_hdr_mode = SENSOR_HDR_MODE_SINGLE;
+		cis_data->cur_hdr_mode = SENSOR_HDR_MODE_SINGLE;
+
+		is_sensor_read16(cis->client, 0x0B30, &fast_change_idx);
+		if (sensor_hm3_cis_check_aeb_status(subdev) || fast_change_idx == 0x0110) {
+			sensor_hm3_cis_aeb_off(subdev);
+
+			if (fast_change_idx == 0x0110)
+				ret |= is_sensor_write16(cis->client, 0x0B30, 0x0111); // AEB disable fast change idx
+
+			info("[%s] disable AEB\n", __func__);
+		}
+	}
+#endif
+
 	/* Page lock */
 	is_sensor_write16(client, 0xFCFC, 0x4000);
 	is_sensor_write16(client, 0x6000, 0x0085);
@@ -2265,20 +2451,31 @@ int sensor_hm3_cis_stream_on(struct v4l2_subdev *subdev)
 	}
 #endif
 
-#if 0 // pamir_bringup
-	if (/* cis->cis_data->is_data.scene_mode == AA_SCENE_MODE_BOKEH_VIDEO
-		|| */ cis->cis_data->is_data.scene_mode == AA_SCENE_MODE_LIVE_OUTFOCUS) {
-		info("[%s] dual sync slave\n", __func__);
-		ret = sensor_cis_set_registers(subdev, sensor_hm3_cis_dual_slave_settings, sensor_hm3_cis_dual_slave_settings_size);
-		cis->cis_data->dual_slave = true;
+#ifdef USE_CAMERA_MCD_SW_DUAL_SYNC
+	if (cis->cis_data->is_data.scene_mode == AA_SCENE_MODE_LIVE_OUTFOCUS) {
+		if (cis->cis_data->sens_config_index_cur == SENSOR_HM3_2800X2100_30FPS
+			|| cis->cis_data->sens_config_index_cur == SENSOR_HM3_2800X2100_30FPS_R12) {
+			info("[%s] s/w dual sync slave\n", __func__);
+			cis->dual_sync_mode = DUAL_SYNC_SLAVE;
+			cis->dual_sync_type = DUAL_SYNC_TYPE_SW;
+		} else {
+			info("[%s] s/w dual sync master\n", __func__);
+			cis->dual_sync_mode = DUAL_SYNC_MASTER;
+			cis->dual_sync_type = DUAL_SYNC_TYPE_SW;
+		}
 	} else {
-		info("[%s] dual sync standalone\n", __func__);
-		ret = sensor_cis_set_registers(subdev, sensor_hm3_cis_dual_standalone_settings, sensor_hm3_cis_dual_standalone_settings_size);
-		cis->cis_data->dual_slave = false;
+		info("[%s] s/w dual sync none\n", __func__);
+		cis->dual_sync_mode = DUAL_SYNC_NONE;
+		cis->dual_sync_type = DUAL_SYNC_TYPE_MAX;
 	}
 #endif
 
 	is_sensor_read16(client, 0x0B30, &fast_change_idx);
+
+	is_sensor_write16(client, 0x602C, 0x2001);
+	is_sensor_write16(client, 0x602E, 0x96A4);
+	is_sensor_read16(client, 0x6F12, &reg_check);
+	info("[%s] 0x200196A4[0x%x]\n", __func__, reg_check);
 
 	/* Sensor stream on */
 	info("%s - set_cal_available(%d), fast_change_idx(0x%x)\n",
@@ -2289,6 +2486,9 @@ int sensor_hm3_cis_stream_on(struct v4l2_subdev *subdev)
 
 	cis_data->stream_on = true;
 	sensor_hm3_load_retention = true;
+#if IS_ENABLED(USE_CAMERA_HM3_DEBUG_I2C)
+	sensor_hm3_frame_count = 0;
+#endif
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
 		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
@@ -2385,12 +2585,9 @@ int sensor_hm3_cis_set_exposure_time(struct v4l2_subdev *subdev, struct ae_param
 	u16 short_coarse_int = 0;
 	u32 line_length_pck = 0;
 	u32 min_fine_int = 0;
-	u16 coarse_integration_time_shifter = 0;
+	u32 input_duration;
+	u8 cit_shifter = 0;
 
-	u16 cit_shifter_array[33] = {0,1,2,2,3,3,3,3,4,4,4,4,4,4,4,4,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,6};
-	u16 cit_shifter_val = 0;
-	int cit_shifter_idx = 0;
-	u8 cit_denom_array[7] = {1, 2, 4, 8, 16, 32, 64};
 	ktime_t st = ktime_get();
 
 	WARN_ON(!subdev);
@@ -2412,8 +2609,7 @@ int sensor_hm3_cis_set_exposure_time(struct v4l2_subdev *subdev, struct ae_param
 	sensor_hm3_target_exp_backup.long_val = target_exposure->long_val;
 
 	if ((target_exposure->long_val <= 0) || (target_exposure->short_val <= 0)) {
-		err("[%s] invalid target exposure(%d, %d)\n", __func__,
-				target_exposure->long_val, target_exposure->short_val);
+		err("invalid target exposure(%d, %d)", target_exposure->long_val, target_exposure->short_val);
 		ret = -EINVAL;
 		goto p_err;
 	}
@@ -2421,19 +2617,12 @@ int sensor_hm3_cis_set_exposure_time(struct v4l2_subdev *subdev, struct ae_param
 	cis_data = cis->cis_data;
 
 	if (cis->long_term_mode.sen_strm_off_on_enable == false) {
-		switch(cis_data->sens_config_index_cur) {
-		default:
-			if (MAX(target_exposure->long_val, target_exposure->short_val) > 160000) {
-				cit_shifter_idx = MIN(MAX(MAX(target_exposure->long_val, target_exposure->short_val) / 160000, 0), 32);
-				cit_shifter_val = MAX(cit_shifter_array[cit_shifter_idx], cis_data->frame_length_lines_shifter);
-			} else {
-				cit_shifter_val = (u16)(cis_data->frame_length_lines_shifter);
-			}
-			target_exposure->long_val = target_exposure->long_val / cit_denom_array[cit_shifter_val];
-			target_exposure->short_val = target_exposure->short_val / cit_denom_array[cit_shifter_val];
-			coarse_integration_time_shifter = ((cit_shifter_val<<8) & 0xFF00) + (cit_shifter_val & 0x00FF);
-			break;
-		}
+		input_duration = MAX(target_exposure->long_val, target_exposure->short_val);
+		cit_shifter = sensor_cis_get_duration_shifter(cis, input_duration);
+
+		cit_shifter = MAX(cit_shifter, cis_data->frame_length_lines_shifter);
+		target_exposure->long_val >>= cit_shifter;
+		target_exposure->short_val >>= cit_shifter;
 	}
 
 	dbg_sensor(1, "[MOD:D:%d] %s, vsync_cnt(%d), target long(%d), short(%d)\n", cis->id, __func__,
@@ -2477,7 +2666,7 @@ int sensor_hm3_cis_set_exposure_time(struct v4l2_subdev *subdev, struct ae_param
 	if (cis_data->stream_on == false)
 		sensor_hm3_load_retention = false;
 
-	if (cis->cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2STHDR) {
+	if (cis->cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2AEB_2VC) {
 		ret |= is_sensor_write16(client, AEB_HM3_LUT0 + AEB_HM3_OFFSET_CIT, long_coarse_int);
 		ret |= is_sensor_write16(client, AEB_HM3_LUT1 + AEB_HM3_OFFSET_CIT, short_coarse_int);
 
@@ -2486,7 +2675,7 @@ int sensor_hm3_cis_set_exposure_time(struct v4l2_subdev *subdev, struct ae_param
 
 		dbg_sensor(1, "%s, vsync_cnt(%d), fll(%#x), lcit %#x, scit %#x cit_shift %#x\n",
 			__func__, cis_data->sen_vsync_count, cis_data->frame_length_lines,
-			long_coarse_int, short_coarse_int, coarse_integration_time_shifter);
+			long_coarse_int, short_coarse_int, cit_shifter);
 	} else {
 		/* Short exposure */
 		ret = is_sensor_write16(client, 0x0202, short_coarse_int);
@@ -2495,7 +2684,7 @@ int sensor_hm3_cis_set_exposure_time(struct v4l2_subdev *subdev, struct ae_param
 
 		/* CIT shifter */
 		if (cis->long_term_mode.sen_strm_off_on_enable == false) {
-			ret = is_sensor_write16(client, 0x0704, coarse_integration_time_shifter);
+			ret = is_sensor_write8(client, 0x0704, cit_shifter);
 			if (ret < 0)
 				goto p_err_i2c_unlock;
 		}
@@ -2505,9 +2694,9 @@ int sensor_hm3_cis_set_exposure_time(struct v4l2_subdev *subdev, struct ae_param
 			cis->id, __func__, cis_data->sen_vsync_count, vt_pic_clk_freq_khz/1000,
 			line_length_pck, min_fine_int);
 		dbg_sensor(1, "[MOD:D:%d] %s, vsync_cnt(%d), frame_length_lines(%#x),"
-			KERN_CONT "long_coarse_int %#x, short_coarse_int %#x coarse_integration_time_shifter %#x\n",
+			KERN_CONT "long_coarse_int %#x, short_coarse_int %#x cit_shifter %#x\n",
 			cis->id, __func__, cis_data->sen_vsync_count, cis_data->frame_length_lines,
-			long_coarse_int, short_coarse_int, coarse_integration_time_shifter);
+			long_coarse_int, short_coarse_int, cit_shifter);
 	}
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
@@ -2544,7 +2733,7 @@ int sensor_hm3_cis_get_min_exposure_time(struct v4l2_subdev *subdev, u32 *min_ex
 
 	vt_pic_clk_freq_khz = cis_data->pclk / (1000);
 	if (vt_pic_clk_freq_khz == 0) {
-		pr_err("[MOD:D:%d] %s, Invalid vt_pic_clk_freq_khz(%d)\n", cis->id, __func__, vt_pic_clk_freq_khz/1000);
+		err("[MOD:D:%d] Invalid vt_pic_clk_freq_khz(%d)", cis->id, vt_pic_clk_freq_khz/1000);
 		goto p_err;
 	}
 	line_length_pck = cis_data->line_length_pck;
@@ -2590,7 +2779,7 @@ int sensor_hm3_cis_get_max_exposure_time(struct v4l2_subdev *subdev, u32 *max_ex
 
 	vt_pic_clk_freq_khz = cis_data->pclk / (1000);
 	if (vt_pic_clk_freq_khz == 0) {
-		pr_err("[MOD:D:%d] %s, Invalid vt_pic_clk_freq_khz(%d)\n", cis->id, __func__, vt_pic_clk_freq_khz/1000);
+		err("[MOD:D:%d] Invalid vt_pic_clk_freq_khz(%d)", cis->id, vt_pic_clk_freq_khz/1000);
 		goto p_err;
 	}
 	line_length_pck = cis_data->line_length_pck;
@@ -2686,11 +2875,8 @@ int sensor_hm3_cis_set_frame_duration(struct v4l2_subdev *subdev, u32 frame_dura
 	u64 vt_pic_clk_freq_khz = 0;
 	u32 line_length_pck = 0;
 	u16 frame_length_lines = 0;
-	u8 frame_length_lines_shifter = 0;
+	u8 fll_shifter = 0;
 
-	u8 fll_shifter_array[33] = {0,1,2,2,3,3,3,3,4,4,4,4,4,4,4,4,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,6};
-	int fll_shifter_idx = 0;
-	u8 fll_denom_array[7] = {1, 2, 4, 8, 16, 32, 64};
 	ktime_t st = ktime_get();
 
 	WARN_ON(!subdev);
@@ -2720,17 +2906,8 @@ int sensor_hm3_cis_set_frame_duration(struct v4l2_subdev *subdev, u32 frame_dura
 	cis_data->cur_frame_us_time = frame_duration;
 
 	if (cis->long_term_mode.sen_strm_off_on_enable == false) {
-		switch(cis_data->sens_config_index_cur) {
-		default:
-			if (frame_duration > 160000) {
-				fll_shifter_idx = MIN(MAX(frame_duration / 160000, 0), 32);
-				frame_length_lines_shifter = fll_shifter_array[fll_shifter_idx];
-				frame_duration = frame_duration / fll_denom_array[frame_length_lines_shifter];
-			} else {
-				frame_length_lines_shifter = 0x0;
-			}
-			break;
-		}
+		fll_shifter = sensor_cis_get_duration_shifter(cis, frame_duration);
+		frame_duration >>= fll_shifter;
 	}
 
 	vt_pic_clk_freq_khz = cis_data->pclk / (1000);
@@ -2738,8 +2915,14 @@ int sensor_hm3_cis_set_frame_duration(struct v4l2_subdev *subdev, u32 frame_dura
 
 	frame_length_lines = (u16)((vt_pic_clk_freq_khz * frame_duration) / (line_length_pck * 1000));
 
+#ifdef USE_CAMERA_MCD_SW_DUAL_SYNC
+	/* NOTE: if cis is working as master, the frame duration need to be larger than slave cis. */
+	if (cis->dual_sync_mode == DUAL_SYNC_MASTER)
+		frame_length_lines += 2;
+#endif
+
 	I2C_MUTEX_LOCK(cis->i2c_lock);
-	if (cis->cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2STHDR) {
+	if (cis->cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2AEB_2VC) {
 		frame_duration /= 2;
 		frame_length_lines = (u16)((vt_pic_clk_freq_khz * frame_duration) / (line_length_pck * 1000));
 
@@ -2756,20 +2939,20 @@ int sensor_hm3_cis_set_frame_duration(struct v4l2_subdev *subdev, u32 frame_dura
 
 		/* frame duration shifter */
 		if (cis->long_term_mode.sen_strm_off_on_enable == false) {
-			ret = is_sensor_write8(client, 0x0702, frame_length_lines_shifter);
+			ret = is_sensor_write8(client, 0x0702, fll_shifter);
 			if (ret < 0)
 				goto p_err_i2c_unlock;
 		}
 
 		dbg_sensor(1, "[MOD:D:%d] %s, vt_pic_clk_freq_khz(%#x) frame_duration = %d us,"
-			KERN_CONT "(line_length_pck%#x), frame_length_lines(%#x), frame_length_lines_shifter(%#x)\n",
+			KERN_CONT "(line_length_pck%#x), frame_length_lines(%#x), fll_shifter(%#x)\n",
 			cis->id, __func__, vt_pic_clk_freq_khz/1000, frame_duration,
-			line_length_pck, frame_length_lines, frame_length_lines_shifter);
+			line_length_pck, frame_length_lines, fll_shifter);
 	}
 
 	cis_data->frame_length_lines = frame_length_lines;
 	cis_data->max_coarse_integration_time = cis_data->frame_length_lines - cis_data->max_margin_coarse_integration_time;
-	cis_data->frame_length_lines_shifter = frame_length_lines_shifter;
+	cis_data->frame_length_lines_shifter = fll_shifter;
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
 		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
@@ -2800,14 +2983,13 @@ int sensor_hm3_cis_set_frame_rate(struct v4l2_subdev *subdev, u32 min_fps)
 	cis_data = cis->cis_data;
 
 	if (min_fps > cis_data->max_fps) {
-		err("[MOD:D:%d] %s, request FPS is too high(%d), set to max(%d)\n",
-			cis->id, __func__, min_fps, cis_data->max_fps);
+		err("[MOD:D:%d] request FPS is too high(%d), set to max(%d)",
+			cis->id, min_fps, cis_data->max_fps);
 		min_fps = cis_data->max_fps;
 	}
 
 	if (min_fps == 0) {
-		err("[MOD:D:%d] %s, request FPS is 0, set to min FPS(1)\n",
-			cis->id, __func__);
+		err("[MOD:D:%d] request FPS is 0, set to min FPS(1)", cis->id);
 		min_fps = 1;
 	}
 
@@ -2818,8 +3000,7 @@ int sensor_hm3_cis_set_frame_rate(struct v4l2_subdev *subdev, u32 min_fps)
 
 	ret = sensor_hm3_cis_set_frame_duration(subdev, frame_duration);
 	if (ret < 0) {
-		err("[MOD:D:%d] %s, set frame duration is fail(%d)\n",
-			cis->id, __func__, ret);
+		err("[MOD:D:%d] set frame duration is fail(%d)", cis->id, ret);
 		goto p_err;
 	}
 
@@ -2929,7 +3110,7 @@ int sensor_hm3_cis_set_analog_gain(struct v4l2_subdev *subdev, struct ae_param *
 	if (cis->cis_data->stream_on == false)
 		sensor_hm3_load_retention = false;
 
-	if (cis->cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2STHDR) {
+	if (cis->cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2AEB_2VC) {
 		ret |= is_sensor_write16(client, AEB_HM3_LUT0 + AEB_HM3_OFFSET_AGAIN, analog_gain);
 		ret |= is_sensor_write16(client, AEB_HM3_LUT1 + AEB_HM3_OFFSET_AGAIN, short_analog_gain);
 
@@ -3049,10 +3230,9 @@ int sensor_hm3_cis_get_max_analog_gain(struct v4l2_subdev *subdev, u32 *max_agai
 	mode = cis_data->sens_config_index_cur;
 
 #if IS_ENABLED(USE_CAMERA_SENSOR_RETENTION)
-	aeb_on = sensor_hm3_spec_mode_attr[mode].aeb_support && (cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2STHDR);
+	aeb_on = sensor_hm3_spec_mode_attr[mode].aeb_support && (cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2AEB_2VC);
 	if (!aeb_on) {
-		if (cis_data->cur_remosaic_zoom_ratio >= 200
-			&& cis_data->cur_remosaic_zoom_ratio <= 290) {
+		if (cis_data->cur_remosaic_zoom_ratio == 17) {
 			mode = sensor_hm3_mode_groups[SENSOR_HM3_MODE_ABS];
 		} else if (cis_data->cur_12bit_mode == SENSOR_12BIT_STATE_REAL_12BIT) {
 			mode = sensor_hm3_mode_groups[SENSOR_HM3_MODE_IDCG];
@@ -3142,7 +3322,7 @@ int sensor_hm3_cis_set_digital_gain(struct v4l2_subdev *subdev, struct ae_param 
 	if (cis_data->stream_on == false)
 		sensor_hm3_load_retention = false;
 
-	if (cis->cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2STHDR) {
+	if (cis->cis_data->cur_hdr_mode == SENSOR_HDR_MODE_2AEB_2VC) {
 		ret |= is_sensor_write16(client, AEB_HM3_LUT0 + AEB_HM3_OFFSET_DGAIN, long_gain);
 		ret |= is_sensor_write16(client, AEB_HM3_LUT1 + AEB_HM3_OFFSET_DGAIN, short_gain);
 
@@ -3162,6 +3342,11 @@ int sensor_hm3_cis_set_digital_gain(struct v4l2_subdev *subdev, struct ae_param 
 
 	if (IS_ENABLED(DEBUG_SENSOR_TIME))
 		dbg_sensor(1, "[%s] time %ldus", __func__, PABLO_KTIME_US_DELTA_NOW(st));
+
+#if IS_ENABLED(USE_CAMERA_HM3_DEBUG_I2C)
+	if (sensor_hm3_frame_count < SENSOR_HM3_FRAME_COUNT_LOG_MAX)
+		sensor_hm3_frame_count++;
+#endif
 
 p_err_i2c_unlock:
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
@@ -3333,11 +3518,11 @@ int sensor_hm3_cis_long_term_exposure(struct v4l2_subdev *subdev)
 
 	I2C_MUTEX_UNLOCK(cis->i2c_lock);
 
-	info("%s enable(%d) shift_count(%d) exp(%d)",
+	info("%s enable(%d) shift_count(%d) exp(%d)\n",
 		__func__, lte_mode->sen_strm_off_on_enable, shift_count, lte_mode->expo[0]);
 
 	if (ret < 0) {
-		pr_err("ERR[%s]: LTE register setting fail\n", __func__);
+		err("LTE register setting fail");
 		return ret;
 	}
 
@@ -3365,11 +3550,11 @@ int sensor_hm3_cis_set_factory_control(struct v4l2_subdev *subdev, u32 command)
 
 	switch (command) {
 	case FAC_CTRL_BIT_TEST:
-		pr_info("[%s] FAC_CTRL_BIT_TEST to be checked\n", __func__);
+		info("[%s] FAC_CTRL_BIT_TEST to be checked\n", __func__);
 
 		break;
 	default:
-		pr_info("[%s] not support command(%d)\n", __func__, command);
+		info("[%s] not support command(%d)\n", __func__, command);
 	}
 
 	return ret;
@@ -3404,7 +3589,7 @@ int sensor_hm3_cis_compensate_gain_for_extremely_br(struct v4l2_subdev *subdev, 
 	min_fine_int = cis_data->min_fine_integration_time;
 
 	if (line_length_pck <= 0) {
-		err("[%s] invalid line_length_pck(%d)\n", __func__, line_length_pck);
+		err("invalid line_length_pck(%d)", line_length_pck);
 		goto p_err;
 	}
 
@@ -3589,7 +3774,7 @@ int sensor_hm3_cis_recover_stream_off(struct v4l2_subdev *subdev)
 	if (ret < 0) goto p_err;
 	ret = sensor_hm3_cis_stream_off(subdev);
 	if (ret < 0) goto p_err;
-	ret = sensor_cis_wait_streamoff(subdev);
+	ret = sensor_hm3_cis_wait_streamoff(subdev);
 	if (ret < 0) goto p_err;
 
 	info("%s end\n", __func__);
@@ -3623,7 +3808,7 @@ static struct is_cis_ops cis_ops_hm3 = {
 	.cis_get_min_digital_gain = sensor_hm3_cis_get_min_digital_gain,
 	.cis_get_max_digital_gain = sensor_hm3_cis_get_max_digital_gain,
 	.cis_compensate_gain_for_extremely_br = sensor_hm3_cis_compensate_gain_for_extremely_br,
-	.cis_wait_streamoff = sensor_cis_wait_streamoff,
+	.cis_wait_streamoff = sensor_hm3_cis_wait_streamoff,
 	.cis_wait_streamon = sensor_hm3_cis_wait_streamon,
 	.cis_set_wb_gains = sensor_hm3_cis_set_wb_gain,
 	.cis_data_calculation = sensor_hm3_cis_data_calc,
@@ -3699,9 +3884,10 @@ static int cis_hm3_probe(struct i2c_client *client,
 			sensor_hm3_max_retention_num = ARRAY_SIZE(sensor_hm3_setfile_A_19p2_sizes_retention);
 			sensor_hm3_load_sram = sensor_hm3_setfiles_A_19p2_load_sram;
 			sensor_hm3_load_sram_size = sensor_hm3_setfile_A_19p2_sizes_load_sram;
+			sensor_hm3_max_load_sram_num = ARRAY_SIZE(sensor_hm3_setfile_A_19p2_sizes_load_sram);
 #endif
 		} else {
-			err("%s setfile index out of bound, take default (setfile_A mclk: 19.2MHz)", __func__);
+			err("setfile index out of bound, take default (setfile_A mclk: 19.2MHz)");
 			sensor_hm3_global = sensor_hm3_setfile_A_19p2_Global;
 			sensor_hm3_global_size = ARRAY_SIZE(sensor_hm3_setfile_A_19p2_Global);
 			sensor_hm3_setfiles = sensor_hm3_setfiles_A_19p2;
@@ -3720,6 +3906,7 @@ static int cis_hm3_probe(struct i2c_client *client,
 			sensor_hm3_max_retention_num = ARRAY_SIZE(sensor_hm3_setfile_A_19p2_sizes_retention);
 			sensor_hm3_load_sram = sensor_hm3_setfiles_A_19p2_load_sram;
 			sensor_hm3_load_sram_size = sensor_hm3_setfile_A_19p2_sizes_load_sram;
+			sensor_hm3_max_load_sram_num = ARRAY_SIZE(sensor_hm3_setfile_A_19p2_sizes_load_sram);
 #endif
 		}
 	} else {
@@ -3744,9 +3931,10 @@ static int cis_hm3_probe(struct i2c_client *client,
 			sensor_hm3_max_retention_num = ARRAY_SIZE(sensor_hm3_setfiles_A_retention);
 			sensor_hm3_load_sram = sensor_hm3_setfile_A_load_sram;
 			sensor_hm3_load_sram_size = sensor_hm3_setfile_A_sizes_load_sram;
+			sensor_hm3_max_load_sram_num = ARRAY_SIZE(sensor_hm3_setfile_A_sizes_load_sram);
 #endif
 		} else {
-			err("%s setfile index out of bound, take default (setfile_A)", __func__);
+			err("setfile index out of bound, take default (setfile_A)");
 			sensor_hm3_global = sensor_hm3_setfile_A_Global;
 			sensor_hm3_global_size = ARRAY_SIZE(sensor_hm3_setfile_A_Global);
 			sensor_hm3_setfiles = sensor_hm3_setfiles_A;
@@ -3765,9 +3953,32 @@ static int cis_hm3_probe(struct i2c_client *client,
 			sensor_hm3_max_retention_num = ARRAY_SIZE(sensor_hm3_setfiles_A_retention);
 			sensor_hm3_load_sram = sensor_hm3_setfile_A_load_sram;
 			sensor_hm3_load_sram_size = sensor_hm3_setfile_A_sizes_load_sram;
+			sensor_hm3_max_load_sram_num = ARRAY_SIZE(sensor_hm3_setfile_A_sizes_load_sram);
 #endif
 		}
 	}
+
+#ifdef USE_SENSOR_TEST_SETTING
+	is_vender_ts_set_default_setting_for_test(SENSOR_NAME_S5KHM3,
+		sensor_hm3_global,
+		sensor_hm3_global_size,
+		sensor_hm3_setfiles,
+		sensor_hm3_setfile_sizes,
+		(void *)sensor_hm3_pllinfos,
+		sensor_hm3_max_setfile_num);
+
+#if IS_ENABLED(USE_CAMERA_SENSOR_RETENTION)
+	is_vender_ts_set_default_retention_setting_for_test(SENSOR_NAME_S5KHM3,
+		sensor_hm3_global_retention,
+		sensor_hm3_global_retention_size,
+		sensor_hm3_retention,
+		sensor_hm3_retention_size,
+		sensor_hm3_max_retention_num,
+		sensor_hm3_load_sram,
+		sensor_hm3_load_sram_size,
+		sensor_hm3_max_load_sram_num);
+#endif
+#endif
 
 	if (cis->vendor_use_adaptive_mipi) {
 		for (i = 0; i < verify_sensor_mode_size; i++) {
@@ -3826,7 +4037,7 @@ static int __init sensor_cis_hm3_init(void)
 
 	ret = i2c_add_driver(&sensor_cis_hm3_driver);
 	if (ret)
-		err("failed to add %s driver: %d\n",
+		err("failed to add %s driver: %d",
 			sensor_cis_hm3_driver.driver.name, ret);
 
 	return ret;

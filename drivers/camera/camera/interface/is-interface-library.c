@@ -29,12 +29,8 @@
 #include "is-vender.h"
 #include "votf/camerapp-votf.h"
 #include "is-debug.h"
-#ifdef CONFIG_RKP
-#include <linux/uh.h>
-#include <linux/rkp.h>
-#endif
 #if IS_ENABLED(CONFIG_EXYNOS_MEMORY_LOGGER)
-#include <soc/samsung/exynos/memlogger.h>
+#include <soc/samsung/memlogger.h>
 #endif
 
 static int debug_ddk;
@@ -64,7 +60,7 @@ struct mutex *is_get_bin_load_ctrl(void)
 
 int is_log_write_console(char *str)
 {
-	is_info("[@][LIB] %s", str);
+	info("[@][LIB] %s", str);
 	return 0;
 }
 
@@ -116,12 +112,13 @@ int is_log_write(const char *str, ...)
 	spin_unlock_irqrestore(&lib->slock_debug, flag);
 
 	is_debug = is_debug_get();
-#if IS_ENABLED(CONFIG_EXYNOS_MEMORY_LOGGER)
+	if (IS_ENABLED(CONFIG_EXYNOS_MEMORY_LOGGER)) {
 		if (is_debug->mobj_printf_ddk)
 			memlog_write_printf(is_debug->mobj_printf_ddk,
 					MEMLOG_LEVEL_CAUTION,
 					"[%d] %s", cpu, lib->string);
-#endif
+	}
+
 #ifdef ENABLE_CONTINUOUS_DDK_LOG
 	is_debug->read_debug_fs_logfile = true;
 	wake_up_interruptible(&is_debug->debug_fs_logfile_queue);
@@ -379,7 +376,7 @@ static void mblk_init(struct lib_mem_block *mblk, struct is_priv_buf *pb,
 	strlcpy(mblk->name, name, sizeof(mblk->name));
 	mblk->type = type;
 
-	info_lib("memory block %s - kva: 0x%lu, dva: %pad, size: %zu\n",
+	info_lib("memory block %s - kva: 0x%pK, dva: %pad, size: %zu\n",
 			mblk->name, mblk->kva_base,
 			&mblk->dva_base, mblk->pb->size);
 
@@ -422,7 +419,7 @@ static void *alloc_from_mblk(struct lib_mem_block *mblk, u32 size)
 		fpsimd_flag = 1;
 	}
 
-	buf = kzalloc(sizeof(struct lib_buf), GFP_KERNEL);
+	buf = pablo_zalloc(sizeof(struct lib_buf), GFP_KERNEL);
 
 	if (fpsimd_flag)
 		is_fpsimd_get_func();
@@ -435,7 +432,7 @@ static void *alloc_from_mblk(struct lib_mem_block *mblk, u32 size)
 	spin_lock_irqsave(&mblk->lock, flag);
 	if ((mblk->end + size) > mblk->pb->size) {
 		spin_unlock_irqrestore(&mblk->lock, flag);
-		kfree(buf);
+		pablo_free(buf);
 
 		err_lib("out of (%s) memory block, available: %zu, request: %d",
 			mblk->name, mblk->pb->size - mblk->end, size);
@@ -510,7 +507,7 @@ static void free_to_mblk(struct lib_mem_block *mblk, void *kva)
 					buf->kva, &buf->dva, buf->size);
 
 			list_del(&buf->list);
-			kfree(buf);
+			pablo_free(buf);
 
 			break;
 		}
@@ -662,7 +659,7 @@ static void __maybe_unused *is_alloc_dma_pb(u32 size)
 		return NULL;
 	}
 
-	buf = kzalloc(sizeof(struct lib_buf), GFP_KERNEL);
+	buf = pablo_zalloc(sizeof(struct lib_buf), GFP_KERNEL);
 	if (!buf) {
 		err_lib("failed to allocate a library buffer");
 		return NULL;
@@ -671,7 +668,7 @@ static void __maybe_unused *is_alloc_dma_pb(u32 size)
 	pb = CALL_PTR_MEMOP(mem, alloc, mem->priv, size, NULL, 0);
 	if (IS_ERR_OR_NULL(pb)) {
 		err_lib("failed to allocate a private buffer");
-		kfree(buf);
+		pablo_free(buf);
 		return NULL;
 	}
 
@@ -746,7 +743,7 @@ static void __maybe_unused is_free_dma_pb(void *kva)
 			CALL_VOID_BUFOP(pb, free, pb);
 
 			list_del(&buf->list);
-			kfree(buf);
+			pablo_free(buf);
 
 			break;
 		}
@@ -763,7 +760,7 @@ static int mblk_dva(struct lib_mem_block *mblk, ulong kva, u32 *dva)
 		return -EINVAL;
 
 	if ((kva < mblk->kva_base) || (kva >= (mblk->kva_base + mblk->pb->size))) {
-		err_lib("invalid DVA request - kva: 0x%lu", kva);
+		err_lib("invalid DVA request - kva: 0x%pK", kva);
 		*dva = 0;
 		WARN_ON(1);
 
@@ -1141,7 +1138,7 @@ int is_sema_init(void **sema, int sema_count)
 	}
 
 	if (*sema == NULL)
-		*sema = kzalloc(sizeof(struct semaphore), GFP_KERNEL);
+		*sema = pablo_zalloc(sizeof(struct semaphore), GFP_KERNEL);
 
 	sema_init((struct semaphore *)*sema, sema_count);
 
@@ -1164,7 +1161,7 @@ int is_sema_finish(void *sema)
 #ifdef LIB_MEM_TRACK
 	add_free_track(MT_TYPE_SEMA, (ulong)sema);
 #endif
-	kfree(sema);
+	pablo_free(sema);
 	return 0;
 }
 
@@ -1205,7 +1202,7 @@ int is_mutex_init(void **mutex)
 	}
 
 	if (*mutex == NULL)
-		*mutex = kzalloc(sizeof(struct mutex), GFP_KERNEL);
+		*mutex = pablo_zalloc(sizeof(struct mutex), GFP_KERNEL);
 
 	mutex_init((struct mutex *)*mutex);
 
@@ -1235,7 +1232,7 @@ int is_mutex_finish(void *mutex_lib)
 #ifdef LIB_MEM_TRACK
 	add_free_track(MT_TYPE_MUTEX, (ulong)mutex_lib);
 #endif
-	kfree(mutex_lib);
+	pablo_free(mutex_lib);
 	return 0;
 }
 
@@ -1718,7 +1715,7 @@ int is_spin_lock_init(void **slock)
 	}
 
 	if (*slock == NULL)
-		*slock = kzalloc(sizeof(spinlock_t), GFP_KERNEL);
+		*slock = pablo_zalloc(sizeof(spinlock_t), GFP_KERNEL);
 
 	spin_lock_init((spinlock_t *)*slock);
 
@@ -1746,7 +1743,7 @@ int is_spin_lock_finish(void *slock_lib)
 #ifdef LIB_MEM_TRACK
 	add_free_track(MT_TYPE_SPINLOCK, (ulong)slock_lib);
 #endif
-	kfree(slock_lib);
+	pablo_free(slock_lib);
 
 	return 0;
 }
@@ -2112,7 +2109,7 @@ int lib_support_init(void)
 #ifdef LIB_MEM_TRACK
 	spin_lock_init(&lib->slock_mem_track);
 	INIT_LIST_HEAD(&lib->list_of_tracks);
-	lib->cur_tracks = vzalloc(sizeof(struct lib_mem_tracks));
+	lib->cur_tracks = pablo_zalloc(sizeof(struct lib_mem_tracks), GFP_KERNEL);
 	if (lib->cur_tracks)
 		list_add(&lib->cur_tracks->list,
 			&lib->list_of_tracks);
@@ -2226,8 +2223,9 @@ void is_flush_ddk_thread(void)
 
 			ret = kthread_stop(lib->task_taaisp[i].task);
 			if (ret) {
-				err_lib("kthread_stop fail (%d): exit_code(%d), exit_state(%d)",
+				err_lib("kthread_stop fail (%d): state(%ld), exit_code(%d), exit_state(%d)",
 					ret,
+					lib->task_taaisp[i].task->state,
 					lib->task_taaisp[i].task->exit_code,
 					lib->task_taaisp[i].task->exit_state);
 			}
@@ -2657,7 +2655,7 @@ static void save_dumped_to_file(struct kthread_work *work)
 	u32 *value;
 	char *line_content;
 
-	content = vzalloc(sizeof(char) * content_size);
+	content = pablo_zalloc(sizeof(char) * content_size, GFP_KERNEL);
 	if (!content) {
 		err("%s:failed to alloc content", __func__);
 		return;
@@ -2691,13 +2689,13 @@ static void save_dumped_to_file(struct kthread_work *work)
 	}
 
 	is_fwrite(filename, content, strlen(content));
-	info_lib("sfr dump %s saved", filename);
+	info_lib("sfr dump %s saved\n", filename);
 
 	__putname(line_content);
 p_err2:
 	__putname(filename);
 p_err1:
-	vfree(content);
+	pablo_free(content);
 }
 #endif
 
@@ -2854,7 +2852,7 @@ int is_dump_regs_addr_value(void *this, u32 chain_id, u32 **addr_array, u32 **va
 			(*value_array)[array_idx] = readl(base + hw_ip->dump_for_each_reg[j].sfr_offset);
 		}
 	}
-	info_lib("SFR DUMP (addr/value/size) %p/%p/%d", *addr_array, *value_array, array_idx);
+	info_lib("SFR DUMP (addr/value/size) %p/%p/%d\n", *addr_array, *value_array, array_idx);
 
 	return array_idx;
 }
@@ -2888,7 +2886,7 @@ int is_dump_init_reg_dump(u32 count)
 
 	lib->dump_to_file.dump_set_size = count;
 	atomic_set(&lib->dump_to_file.dump_set_idx, 0);
-	lib->dump_to_file.is_dump_set = vzalloc(sizeof(struct is_dump_set) * count);
+	lib->dump_to_file.is_dump_set = pablo_zalloc(sizeof(struct is_dump_set) * count, GFP_KERNEL);
 	kthread_init_worker(&lib->dump_to_file.worker);
 	snprintf(name, sizeof(name), "is_debugging");
 	lib->dump_to_file.task = kthread_run(kthread_worker_fn, &lib->dump_to_file.worker, name);
@@ -2910,7 +2908,7 @@ int is_dump_init_reg_dump(u32 count)
 	return 0;
 
 p_err:
-	vfree(lib->dump_to_file.is_dump_set);
+	pablo_free(lib->dump_to_file.is_dump_set);
 	lib->dump_to_file.dump_set_size = 0;
 
 	return ret;
@@ -3077,7 +3075,7 @@ void set_os_system_funcs(os_system_func_t *funcs)
 
 	funcs[24] = (os_system_func_t)is_svc_spin_lock_save;
 	funcs[25] = (os_system_func_t)is_svc_spin_unlock_restore;
-	funcs[26] = (os_system_func_t)get_random_u32;
+	funcs[26] = (os_system_func_t)get_random_int;
 	funcs[27] = (os_system_func_t)is_add_task;
 
 	funcs[28] = (os_system_func_t)is_get_usec;
@@ -3283,22 +3281,11 @@ int __nocfi is_load_ddk_bin(int loadType)
 	struct device *device = &lib_support.pdev->dev;
 	/* fixup the memory attribute for every region */
 	ulong lib_addr;
-#ifdef CONFIG_RKP
-	struct rkp_dynamic_load rkp_dyn;
-	static struct rkp_dynamic_load rkp_dyn_before = {0};
-#endif
 	ulong lib_isp = DDK_LIB_ADDR;
 #ifdef USE_ONE_BINARY
 	size_t bin_size = VRA_LIB_SIZE + DDK_LIB_SIZE;
 #else
 	size_t bin_size = DDK_LIB_SIZE;
-#endif
-#ifdef CONFIG_RKP
-	ulong lib_vra = VRA_LIB_ADDR;
-	struct is_memory_attribute memory_attribute[] = {
-		{__pgprot(PTE_RDONLY), PFN_UP(LIB_VRA_CODE_SIZE), lib_vra},
-		{__pgprot(PTE_RDONLY), PFN_UP(LIB_ISP_CODE_SIZE), lib_isp}
-	};
 #endif
 	struct is_core *core = (struct is_core *)dev_get_drvdata(device);
 	struct is_minfo *minfo;
@@ -3334,23 +3321,6 @@ int __nocfi is_load_ddk_bin(int loadType)
 	}
 
 	if (loadType == BINARY_LOAD_ALL) {
-#ifdef CONFIG_RKP
-		memset(&rkp_dyn, 0, sizeof(rkp_dyn));
-		rkp_dyn.binary_base = lib_addr;
-		rkp_dyn.binary_size = bin.size;
-		rkp_dyn.code_base1 = memory_attribute[INDEX_ISP_BIN].vaddr;
-		rkp_dyn.code_size1 = memory_attribute[INDEX_ISP_BIN].numpages * PAGE_SIZE;
-#ifdef USE_ONE_BINARY
-		rkp_dyn.type = RKP_DYN_FIMC_COMBINED;
-		rkp_dyn.code_base2 = memory_attribute[INDEX_VRA_BIN].vaddr;
-		rkp_dyn.code_size2 = memory_attribute[INDEX_VRA_BIN].numpages * PAGE_SIZE;
-#else
-		rkp_dyn.type = RKP_DYN_FIMC;
-#endif
-		if (rkp_dyn_before.type)
-			uh_call2(UH_APP_RKP, RKP_DYNAMIC_LOAD, RKP_DYN_COMMAND_RM, (u64)&rkp_dyn_before, 0, 0);
-		memcpy(&rkp_dyn_before, &rkp_dyn, sizeof(rkp_dyn));
-#endif
 		info_lib("binary info[%s] - type: C/D, from: %s\n",
 			bin_type,
 			was_loaded_by(&bin) ? "built-in" : "user-provided");
@@ -3365,13 +3335,6 @@ int __nocfi is_load_ddk_bin(int loadType)
 			ret = -EBADF;
 			goto fail;
 		}
-
-#ifdef CONFIG_RKP
-		uh_call2(UH_APP_RKP, RKP_DYNAMIC_LOAD, RKP_DYN_COMMAND_INS, (u64)&rkp_dyn, (u64)&ret, 0);
-		if (ret) {
-			err_lib("fail to load verify FIMC in EL2");
-		}
-#endif
 	} else { /* loadType == BINARY_LOAD_DATA */
 		if ((bin.size > CAMERA_BINARY_DDK_DATA_OFFSET) && (bin.size <= bin_size)) {
 			info_lib("binary info[%s] - type: D, from: %s\n",
@@ -3416,7 +3379,7 @@ int __nocfi is_load_ddk_bin(int loadType)
 			goto fail;
 		}
 
-		info_lib("memory_alloc (ddk_heap_size : 0x%x)", ddk_heap_size);
+		info_lib("memory_alloc (ddk_heap_size : 0x%x)\n", ddk_heap_size);
 
 		minfo = &core->resourcemgr.minfo;
 	}
@@ -3505,12 +3468,6 @@ int __nocfi is_load_rta_bin(int loadType)
 	os_system_func_t os_system_funcs[100];
 	ulong lib_rta = RTA_LIB_ADDR;
 
-#ifdef CONFIG_RKP
-	struct rkp_dynamic_load rkp_dyn;
-	static struct rkp_dynamic_load rkp_dyn_before = {0};
-	struct is_memory_attribute rta_memory_attribute = {
-		__pgprot(PTE_RDONLY), PFN_UP(LIB_RTA_CODE_SIZE), lib_rta};
-#endif
 	struct is_core *core = (struct is_core *)dev_get_drvdata(device);
 	struct is_minfo *minfo;
 
@@ -3530,17 +3487,6 @@ int __nocfi is_load_rta_bin(int loadType)
 	}
 
 	if (loadType == BINARY_LOAD_ALL) {
-#ifdef CONFIG_RKP
-		memset(&rkp_dyn, 0, sizeof(rkp_dyn));
-		rkp_dyn.binary_base = lib_rta;
-		rkp_dyn.binary_size = bin.size;
-		rkp_dyn.code_base1 = rta_memory_attribute.vaddr;
-		rkp_dyn.code_size1 = rta_memory_attribute.numpages * PAGE_SIZE;
-		rkp_dyn.type = RKP_DYN_FIMC;
-		if (rkp_dyn_before.type)
-			uh_call2(UH_APP_RKP, RKP_DYNAMIC_LOAD, RKP_DYN_COMMAND_RM, (u64)&rkp_dyn_before, 0, 0);
-		memcpy(&rkp_dyn_before, &rkp_dyn, sizeof(rkp_dyn));
-#endif
 		info_lib("binary info[RTA] - type: C/D, from: %s\n",
 			was_loaded_by(&bin) ? "built-in" : "user-provided");
 		if (bin.size <= RTA_LIB_SIZE) {
@@ -3554,12 +3500,6 @@ int __nocfi is_load_rta_bin(int loadType)
 			ret = -EBADF;
 			goto fail;
 		}
-#ifdef CONFIG_RKP
-		uh_call2(UH_APP_RKP, RKP_DYNAMIC_LOAD, RKP_DYN_COMMAND_INS, (u64)&rkp_dyn, (u64)&ret, 0);
-		if (ret) {
-			err_lib("fail to load verify FIMC in EL2");
-		}
-#endif
 
 	} else { /* loadType == BINARY_LOAD_DATA */
 		if ((bin.size > CAMERA_BINARY_RTA_DATA_OFFSET) && (bin.size <= RTA_LIB_SIZE)) {
@@ -3636,7 +3576,7 @@ static int __is_load_bin(void)
 	if (lib_support.binary_code_load_flg & BINARY_LOAD_DDK_DONE) {
 		ret = is_load_ddk_bin(load_type);
 	} else {
-		info_lib("DDK C/D binary reload start");
+		info_lib("DDK C/D binary reload start\n");
 		ret = is_load_ddk_bin(BINARY_LOAD_ALL);
 		if (ret == 0)
 			lib_support.binary_code_load_flg |= BINARY_LOAD_DDK_DONE;
@@ -3650,7 +3590,7 @@ static int __is_load_bin(void)
 	if (lib_support.binary_code_load_flg & BINARY_LOAD_RTA_DONE) {
 		ret = is_load_rta_bin(load_type);
 	} else {
-		info_lib("RTA C/D binary reload start");
+		info_lib("RTA C/D binary reload start\n");
 		ret = is_load_rta_bin(BINARY_LOAD_ALL);
 		if (ret == 0)
 			lib_support.binary_code_load_flg |= BINARY_LOAD_RTA_DONE;

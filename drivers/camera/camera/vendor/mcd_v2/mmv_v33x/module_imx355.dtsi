@@ -65,74 +65,39 @@
 					/* common = <width, height, fps, settle, mode, lane, speed, interleave, lrte, pd_mode> */
 					/* vcX = <map, hwformat, width, height, hwformat, type, width, height> */
 					mode0 {/* A-1 */
-						common = <3264 2448 30 0 0 CSI_DATA_LANES_4 702 CSI_MODE_VC_DT LRTE_DISABLE PD_NONE EX_NONE>;
+						common = <3264 2448 30 0 0 CSI_DATA_LANES_4 702 CSI_MODE_DT_ONLY LRTE_DISABLE PD_NONE EX_NONE>;
 						vc0 = </* in */ 0 HW_FORMAT_RAW10 3264 2448    /* out */ HW_FORMAT_RAW10 VC_NOTHING 0 0>;
 						vc1 = </* in */ 1 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
-						vc2 = </* in */ 2 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>; 
+						vc2 = </* in */ 2 HW_FORMAT_EMBEDDED_8BIT 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>; 
 						vc3 = </* in */ 3 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
 					};
 
 					mode1 {/* N-1 */
-						common = <3264 2448 30 0 1 CSI_DATA_LANES_4 715 CSI_MODE_VC_DT LRTE_DISABLE PD_NONE>;
+						common = <3264 2448 30 0 1 CSI_DATA_LANES_4 715 CSI_MODE_DT_ONLY LRTE_DISABLE PD_NONE>;
 						vc0 = </* in */ 0 HW_FORMAT_RAW10 3264 2248    /* out */ HW_FORMAT_RAW10 VC_NOTHING 0 0>;
 						vc1 = </* in */ 1 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
-						vc2 = </* in */ 2 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
+						vc2 = </* in */ 2 HW_FORMAT_EMBEDDED_8BIT 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
 						vc3 = </* in */ 3 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
 					};
 					mode2 {/* K-1 */
-						common = <3264 1836 30 0 2 CSI_DATA_LANES_4 702 CSI_MODE_VC_DT LRTE_DISABLE PD_NONE>;
+						common = <3264 1836 30 0 2 CSI_DATA_LANES_4 702 CSI_MODE_DT_ONLY LRTE_DISABLE PD_NONE>;
 						vc0 = </* in */ 0 HW_FORMAT_RAW10 3264 1836    /* out */ HW_FORMAT_RAW10 VC_NOTHING 3264 1836>;
 						vc1 = </* in */ 1 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
-						vc2 = </* in */ 2 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
+						vc2 = </* in */ 2 HW_FORMAT_EMBEDDED_8BIT 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
 						vc3 = </* in */ 3 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
 					};
 					mode3 {/* J-1 */
-						common = <3264 1836 30 0 3 CSI_DATA_LANES_4 689 CSI_MODE_VC_DT LRTE_DISABLE PD_NONE>;
+						common = <3264 1836 30 0 3 CSI_DATA_LANES_4 689 CSI_MODE_DT_ONLY LRTE_DISABLE PD_NONE>;
 						vc0 = </* in */ 0 HW_FORMAT_RAW10 3264 1836    /* out */ HW_FORMAT_RAW10 VC_NOTHING 3264 1836>;
 						vc1 = </* in */ 1 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
-						vc2 = </* in */ 2 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
+						vc2 = </* in */ 2 HW_FORMAT_EMBEDDED_8BIT 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
 						vc3 = </* in */ 3 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
 					};
-					mode4 {/* J-1 */
-						common = <800 600 115 0 4 CSI_DATA_LANES_4 720 CSI_MODE_VC_DT LRTE_DISABLE PD_NONE>;
-						vc0 = </* in */ 0 HW_FORMAT_RAW10 800 600    /* out */ HW_FORMAT_RAW10 VC_NOTHING 800 600>;
-						vc1 = </* in */ 1 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
-						vc2 = </* in */ 2 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
-						vc3 = </* in */ 3 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
-					};
-					mode5 {/* J-1 */
-						common = <2880 1980 30 0 5 CSI_DATA_LANES_4 702 CSI_MODE_VC_DT LRTE_DISABLE PD_NONE>;
-						vc0 = </* in */ 0 HW_FORMAT_RAW10 2880 1980    /* out */ HW_FORMAT_RAW10 VC_NOTHING 2880 1980>;
-						vc1 = </* in */ 1 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
-						vc2 = </* in */ 2 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
-						vc3 = </* in */ 3 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
-					};
-					mode6 {/* J-1 */
-						common = <2640 1980 30 0 6 CSI_DATA_LANES_4 702 CSI_MODE_VC_DT LRTE_DISABLE PD_NONE>;
-						vc0 = </* in */ 0 HW_FORMAT_RAW10 2640 1980    /* out */ HW_FORMAT_RAW10 VC_NOTHING 2640 1980>;
-						vc1 = </* in */ 1 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
-						vc2 = </* in */ 2 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
-						vc3 = </* in */ 3 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
-					};
-					mode7 {/* J-1 */
-						common = <1632 1224 30 0 7 CSI_DATA_LANES_4 702 CSI_MODE_VC_DT LRTE_DISABLE PD_NONE>;
-						vc0 = </* in */ 0 HW_FORMAT_RAW10 1632 1224    /* out */ HW_FORMAT_RAW10 VC_NOTHING 1632 1224>;
-						vc1 = </* in */ 1 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
-						vc2 = </* in */ 2 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
-						vc3 = </* in */ 3 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
-					};
-					mode8 {/* J-1 */
-						common = <1632 916 30 0 8 CSI_DATA_LANES_4 702 CSI_MODE_VC_DT LRTE_DISABLE PD_NONE>;
-						vc0 = </* in */ 0 HW_FORMAT_RAW10 1632 916    /* out */ HW_FORMAT_RAW10 VC_NOTHING 1632 916>;
-						vc1 = </* in */ 1 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
-						vc2 = </* in */ 2 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
-						vc3 = </* in */ 3 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
-					};
-					mode9 {/* M-1 */
-						common = <736 552 120 0 9 CSI_DATA_LANES_4 702 CSI_MODE_VC_DT LRTE_DISABLE PD_NONE>;
+					mode4 {/* M-1 */
+						common = <736 552 120 0 4 CSI_DATA_LANES_4 702 CSI_MODE_DT_ONLY LRTE_DISABLE PD_NONE>;
 						vc0 = </* in */ 0 HW_FORMAT_RAW10 736 552    /* out */ HW_FORMAT_RAW10 VC_NOTHING 736 552>;
 						vc1 = </* in */ 1 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
-						vc2 = </* in */ 2 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
+						vc2 = </* in */ 2 HW_FORMAT_EMBEDDED_8BIT 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
 						vc3 = </* in */ 3 HW_FORMAT_UNKNOWN 0 0        /* out */ HW_FORMAT_UNKNOWN VC_NOTHING 0 0>;
 					};
 				};
@@ -146,13 +111,13 @@
 						/* A start node number should be over the 10 for reserved number 0~9. */
 						/* pname = "name"; pin = <act value delay voltage>; gpio = <gpx# # 0x1>; */
 						10 { pname = "sen_rst_low"; pin = <PIN_OUTPUT 0 0>; gpio = <&gpm13 0 0x1>; };
-						20 { pname = "VDDIO_1.8V_CAM"; pin = <PIN_REGULATOR 1 0>; };
-						30 { pname = "VDDD_1.2V_SUB"; pin = <PIN_REGULATOR 1 0>; };
-						40 { pname = "VDDA_2.8V_SUB"; pin = <PIN_REGULATOR 1 500>; };
-						50 { pname = "on_i2c"; pin = <PIN_I2C 1 100>; };
+						20 { pname = "VDDIO_1.8V_CAM"; pin = <PIN_REGULATOR 1 2000>; };
+						30 { pname = "VDDD_1.2V_SUB"; pin = <PIN_REGULATOR 1 2000>; };
+						40 { pname = "VDDA_2.8V_SUB"; pin = <PIN_REGULATOR 1 2000>; };
+						50 { pname = "on_i2c"; pin = <PIN_I2C 1 0>; };
+						60 { pname = "sen_rst_high"; pin = <PIN_OUTPUT 1 1000>; gpio = <&gpm13 0 0x1>; };
 						70 { pname = "pin"; pin = <PIN_FUNCTION 2 1000>; };
 						80 { pname = "MCLK"; pin = <PIN_MCLK 1 12000>; gpio = <&gpg0 3 0x1>; };
-						90 { pname = "sen_rst_high"; pin = <PIN_OUTPUT 1 12000>; gpio = <&gpm13 0 0x1>; };
 					};
 
 					scenario_normal_off {
@@ -160,12 +125,11 @@
 						gpio_scenario = <GPIO_SCENARIO_OFF>;
 						/* A start node number should be over the 10 for reserved number 0~9. */
 						/* pname = "name"; pin = <act value delay voltage>; gpio = <gpx# # 0x1>; */
-						 5 { pname = "delay"; pin = <PIN_NONE 0 1000>; };
 						10 { pname = "sen_rst_low"; pin = <PIN_OUTPUT 0 0>; gpio = <&gpm13 0 0x1>; };
 						20 { pname = "off_i2c"; pin = <PIN_I2C 0 0>; };
-						30 { pname = "VDDD_1.2V_SUB"; pin = <PIN_REGULATOR 0 0>; };
-						40 { pname = "VDDA_2.8V_SUB"; pin = <PIN_REGULATOR 0 0>; };
-						50 { pname = "VDDIO_1.8V_CAM"; pin = <PIN_REGULATOR 0 100>; };
+						30 { pname = "VDDD_1.2V_SUB"; pin = <PIN_REGULATOR 0 2000>; };
+						40 { pname = "VDDA_2.8V_SUB"; pin = <PIN_REGULATOR 0 2000>; };
+						50 { pname = "VDDIO_1.8V_CAM"; pin = <PIN_REGULATOR 0 0>; };
 						60 { pname = "MCLK"; pin = <PIN_MCLK 0 0>; gpio = <&gpg0 3 0x1>; };
 						70 { pname = "pin"; pin = <PIN_FUNCTION 0 0>; };
 						80 { pname = "pin"; pin = <PIN_FUNCTION 1 0>; };

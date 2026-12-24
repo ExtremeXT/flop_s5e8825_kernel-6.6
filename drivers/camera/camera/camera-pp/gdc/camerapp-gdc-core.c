@@ -25,7 +25,7 @@
 #else
 #include <linux/io.h>
 #include <linux/iommu.h>
-/* #include <linux/dma-iommu.h> */
+#include <linux/dma-iommu.h>
 #endif
 
 #include <media/videobuf2-core.h>
@@ -37,7 +37,6 @@
 #endif
 
 #include "votf/camerapp-votf.h"
-#include "pd_mgr/camerapp-pd-mgr.h"
 #include "camerapp-gdc.h"
 #include "camerapp-hw-api-gdc.h"
 #include "camerapp-video.h"
@@ -52,8 +51,6 @@
 /* Output buffer flags that should be passed on to the driver */
 #define V4L2_BUFFER_OUT_FLAGS	(V4L2_BUF_FLAG_PFRAME | V4L2_BUF_FLAG_BFRAME | \
 				 V4L2_BUF_FLAG_KEYFRAME | V4L2_BUF_FLAG_TIMECODE)
-
-#define GDC_V4L2_DEVICE_CAPS (V4L2_CAP_VIDEO_M2M_MPLANE | V4L2_CAP_STREAMING)
 
 static int gdc_log_level;
 module_param_named(gdc_log_level, gdc_log_level, uint, S_IRUGO | S_IWUSR);
@@ -344,7 +341,7 @@ static int gdc_v4l2_querycap(struct file *file, void *fh,
 	cap->capabilities = V4L2_CAP_STREAMING |
 		V4L2_CAP_VIDEO_CAPTURE_MPLANE | V4L2_CAP_VIDEO_OUTPUT_MPLANE;
 	cap->capabilities |= V4L2_CAP_DEVICE_CAPS;
-	cap->device_caps = GDC_V4L2_DEVICE_CAPS;
+	cap->device_caps = V4L2_CAP_VIDEO_M2M_MPLANE;
 
 	return 0;
 }
@@ -876,8 +873,8 @@ static int gdc_v4l2_streamoff(struct file *file, void *fh,
 	struct gdc_dev *gdc = ctx->gdc_dev;
 	gdc_dbg("v4l2_stream_off\n");
 	if (!V4L2_TYPE_IS_OUTPUT(type)) {
-		if (camerapp_hw_gdc_sw_reset(gdc->regs_base))
-			dev_err(gdc->dev, "gdc sw reset fail\n");
+		if (atomic_read(&gdc->m2m.in_use) == 1)
+			camerapp_hw_gdc_sw_reset(gdc->regs_base);
 		gdc_clk_power_disable(gdc);
 	}
 
@@ -1159,30 +1156,33 @@ static struct vb2_ops gdc_vb2_ops = {
 	.stop_streaming		= gdc_vb2_stop_streaming,
 };
 
-static void set_vb2_queue(struct vb2_queue *vq, unsigned int type, struct gdc_ctx *ctx) {
-	memset(vq, 0, sizeof(*vq));
-	vq->type = type;
-	vq->io_modes = VB2_MMAP | VB2_USERPTR | VB2_DMABUF;
-	vq->ops = &gdc_vb2_ops;
-	vq->mem_ops = &vb2_dma_sg_memops;
-	vq->drv_priv = ctx;
-	vq->buf_struct_size = sizeof(struct vb2_gdc_buffer);
-	vq->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_COPY;
-}
-
 static int queue_init(void *priv, struct vb2_queue *src_vq,
 		      struct vb2_queue *dst_vq)
 {
 	struct gdc_ctx *ctx = priv;
 	int ret;
 
-	set_vb2_queue(src_vq, V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE, ctx);
+	memset(src_vq, 0, sizeof(*src_vq));
+	src_vq->type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
+	src_vq->io_modes = VB2_MMAP | VB2_USERPTR | VB2_DMABUF;
+	src_vq->ops = &gdc_vb2_ops;
+	src_vq->mem_ops = &vb2_dma_sg_memops;
+	src_vq->drv_priv = ctx;
+	src_vq->buf_struct_size = sizeof(struct vb2_gdc_buffer);
+	src_vq->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_COPY;
 
 	ret = vb2_queue_init(src_vq);
 	if (ret)
 		return ret;
 
-	set_vb2_queue(dst_vq, V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE, ctx);
+	memset(dst_vq, 0, sizeof(*dst_vq));
+	dst_vq->type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
+	dst_vq->io_modes = VB2_MMAP | VB2_USERPTR | VB2_DMABUF;
+	dst_vq->ops = &gdc_vb2_ops;
+	dst_vq->mem_ops = &vb2_dma_sg_memops;
+	dst_vq->drv_priv = ctx;
+	dst_vq->buf_struct_size = sizeof(struct vb2_gdc_buffer);
+	dst_vq->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_COPY;
 
 	return vb2_queue_init(dst_vq);
 }
@@ -1875,7 +1875,7 @@ static void gdc_m2m_device_run(void *priv)
 				gdc_info("MFC buffer is abnormal(i_ino:%ld)\n", dst_i_ino);
 				gdc_job_finish(gdc, ctx);
 			}
-			gdc_dbg("Waiting for MFC call(i_ino:%lu)\n", dst_i_ino);
+			gdc_dbg("Waiting for MFC call(i_ino:%d)\n", dst_i_ino);
 		}
 		return;
 	}
@@ -2024,7 +2024,7 @@ static int gdc_register_m2m_device(struct gdc_dev *gdc, int dev_id)
 	vfd->lock	= &gdc->lock;
 	vfd->vfl_dir	= VFL_DIR_M2M;
 	vfd->v4l2_dev	= v4l2_dev;
-	vfd->device_caps = GDC_V4L2_DEVICE_CAPS;
+	vfd->device_caps = V4L2_CAP_VIDEO_M2M_MPLANE;
 	scnprintf(vfd->name, sizeof(vfd->name), "%s:m2m", GDC_MODULE_NAME);
 
 	video_set_drvdata(vfd, gdc);
@@ -2202,7 +2202,6 @@ static int gdc_probe(struct platform_device *pdev)
 	struct resource *rsc;
 	struct device_node *np;
 	struct device_node *votf_np = NULL;
-	int irq;
 	int ret = 0;
 
 	gdc = devm_kzalloc(&pdev->dev, sizeof(struct gdc_dev), GFP_KERNEL);
@@ -2228,24 +2227,25 @@ static int gdc_probe(struct platform_device *pdev)
 	if (IS_ERR(gdc->regs_base))
 		return PTR_ERR(gdc->regs_base);
 
-	irq = platform_get_irq(pdev, 0);
-	if (irq < 0) {
+	rsc = platform_get_resource(pdev, IORESOURCE_IRQ, 0);
+	if (!rsc) {
 		dev_err(&pdev->dev, "failed to get IRQ resource\n");
 		return -ENOENT;
 	}
 
-	ret = devm_request_irq(&pdev->dev, irq, gdc_irq_handler, 0,
+	ret = devm_request_irq(&pdev->dev, rsc->start, gdc_irq_handler, 0,
 			"GDC0", gdc);
 	if (ret) {
 		dev_err(&pdev->dev, "failed to install irq\n");
 		return ret;
 	}
 
-	irq = platform_get_irq(pdev, 1);
-	if (irq < 0)
+	rsc = platform_get_resource(pdev, IORESOURCE_IRQ, 1);
+	if (!rsc)
 		dev_info(&pdev->dev, "there's no IRQ1 resource\n");
 	else {
-		ret = devm_request_irq(&pdev->dev, irq, gdc_irq_handler, 0,
+		ret = devm_request_irq(&pdev->dev, rsc->start,
+				gdc_irq_handler, 0,
 				"GDC1", gdc);
 		if (ret) {
 			dev_err(&pdev->dev, "failed to install irq\n");
@@ -2266,8 +2266,8 @@ static int gdc_probe(struct platform_device *pdev)
 		gdc->mfc_votf_base = ioremap(gdc->votf_src_dest[GDC_DST_ADDR], 0x10000);
 		gdc->domain = iommu_get_domain_for_dev(gdc->dev);
 		iommu_map(gdc->domain, gdc->votf_src_dest[GDC_DST_ADDR],
-			gdc->votf_src_dest[GDC_DST_ADDR], 0x10000, IOMMU_READ | IOMMU_WRITE, GFP_KERNEL);
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0) && LINUX_VERSION_CODE < KERNEL_VERSION(5, 15, 0))
+			gdc->votf_src_dest[GDC_DST_ADDR], 0x10000, 0);
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0))
 		iommu_dma_reserve_iova(gdc->dev,
 			gdc->votf_src_dest[GDC_DST_ADDR], 0x10000);
 #endif
@@ -2451,5 +2451,4 @@ builtin_platform_driver(gdc_driver);
 
 MODULE_AUTHOR("SamsungLSI Camera");
 MODULE_DESCRIPTION("EXYNOS CameraPP GDC driver");
-MODULE_IMPORT_NS(DMA_BUF);
 MODULE_LICENSE("GPL");

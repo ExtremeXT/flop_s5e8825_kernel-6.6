@@ -223,7 +223,7 @@ int __mcsc_in_cfg(struct is_device_ischain *device,
 
 	otcrop = (struct is_crop *)node->output.cropRegion;
 	if (IS_NULL_CROP(otcrop)) {
-		mlverr("[MCS] otcrop is NULL", device, node->vid);
+		merr("[MCS] otcrop is NULL", device, node->vid);
 		return -EINVAL;
 	}
 	incrop_cfg = *incrop;
@@ -231,7 +231,7 @@ int __mcsc_in_cfg(struct is_device_ischain *device,
 
 	fmt = is_find_format(node->pixelformat, node->flags);
 	if (!fmt) {
-		mlverr("[MCS] fmt is NULL", device, node->vid);
+		merr("[MCS] fmt is NULL", device, node->vid);
 		return -EINVAL;
 	}
 
@@ -541,6 +541,8 @@ static int is_ischain_mcs_tag(struct is_subdev *subdev,
 		ret = __mcsc_in_cfg(device, subdev, frame, out_node,
 				PARAM_MCS_INPUT, pmap);
 
+		out_node->result = 1;
+
 		for (i = 0; i < CAPTURE_NODE_MAX; i++) {
 			cap_node = &frame->shot_ext->node_group.capture[i];
 			if (!cap_node->vid)
@@ -563,6 +565,8 @@ static int is_ischain_mcs_tag(struct is_subdev *subdev,
 					dma_type == 1 ? "in" : "dma_out", ret);
 				goto p_err;
 			}
+
+			cap_node->result = 1;
 		}
 
 		for (i = 0; i < CAPTURE_NODE_MAX; i++) {

@@ -178,7 +178,7 @@
 						56 { pname = "VDDA_AF_OIS_3.0V_SUB2"; pin = <PIN_REGULATOR 1 10>; share = <SRT_ACQUIRE SHARED_PIN8 1>; };
 						57 { pname = "VDDAFOIS_3.0V_SUB2"; pin = <PIN_REGULATOR 1 0>; share = <SRT_ACQUIRE SHARED_PIN7 1>; };
 						60 { pname = "on_i2c"; pin = <PIN_I2C 1 10>; };
-						70 { pname = "sen_rst high"; pin = <PIN_OUTPUT 1 1900>; gpio = <&gpm10 1 0x1>; };
+						70 { pname = "sen_rst high"; pin = <PIN_OUTPUT 1 2400>; gpio = <&gpm10 1 0x1>; };
 					};
 
 					scenario_normal_off {
@@ -226,7 +226,7 @@
 						56 { pname = "VDDAFOIS_3.0V_SUB2"; pin = <PIN_REGULATOR 1 0>; share = <SRT_ACQUIRE SHARED_PIN7 1>; };
 						57 { pname = "VDDA_AF_OIS_3.0V_SUB2"; pin = <PIN_REGULATOR 1 0>; share = <SRT_ACQUIRE SHARED_PIN8 1>; };
 						60 { pname = "on_i2c"; pin = <PIN_I2C 1 10>; };
-						70 { pname = "sen_rst high"; pin = <PIN_OUTPUT 1 1900>; gpio = <&gpm10 1 0x1>; };
+						70 { pname = "sen_rst high"; pin = <PIN_OUTPUT 1 2400>; gpio = <&gpm10 1 0x1>; };
 					};
 
 					scenario_vision_off {

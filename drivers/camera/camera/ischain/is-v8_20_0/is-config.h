@@ -90,7 +90,6 @@
 #define USE_DDK_SHUT_DOWN_FUNC
 #define ENABLE_IRQ_MULTI_TARGET
 #define ENABLE_3AA_LIC_OFFSET	1
-#define PDP_RDMA_MO_LIMIT	0
 #define PDP_RDMA_LINE_GAP		(0x64)
 #define IS_MAX_HW_3AA_SRAM		(7552)
 
@@ -270,6 +269,7 @@
 #define AP_PHY_LDO_ALL_SAME  	1
 
 #define CLOGGING		1
+
 /*
  * ======================================================
  * CONFIG - Interface version configs

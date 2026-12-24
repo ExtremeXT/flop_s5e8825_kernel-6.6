@@ -21,7 +21,7 @@
 #include <linux/firmware.h>
 #include <linux/dma-mapping.h>
 #include <linux/scatterlist.h>
-#include <videodev2_exynos_camera.h>
+#include "videodev2_exynos_camera.h"
 #include <linux/v4l2-mediabus.h>
 #include <linux/bug.h>
 
@@ -214,7 +214,7 @@ static int is_ssx_video_s_ctrl(struct file *file, void *priv,
 	case V4L2_CID_IS_S_SENSOR_SIZE:
 		device->sensor_width = (ctrl->value & SENSOR_SIZE_WIDTH_MASK) >> SENSOR_SIZE_WIDTH_SHIFT;
 		device->sensor_height = (ctrl->value & SENSOR_SIZE_HEIGHT_MASK) >> SENSOR_SIZE_HEIGHT_SHIFT;
-		minfo("sensor size : %d x %d (0x%08X)", device,
+		minfo("sensor size : %d x %d (0x%08X)\n", device,
 				device->sensor_width, device->sensor_height, ctrl->value);
 		break;
 	case V4L2_CID_IS_FORCE_DONE:
@@ -232,13 +232,14 @@ static int is_ssx_video_s_ctrl(struct file *file, void *priv,
 	case V4L2_CID_IS_INTENT:
 	case V4L2_CID_IS_CAPTURE_EXPOSURETIME:
 	case V4L2_CID_IS_TRANSIENT_ACTION:
+	case V4L2_CID_IS_REMOSAIC_CROP_ZOOM_RATIO:
 	case V4L2_CID_IS_FORCE_FLASH_MODE:
 	case V4L2_CID_IS_OPENING_HINT:
 	case V4L2_CID_IS_CLOSING_HINT:
 	case V4L2_CID_IS_S_LLC_CONFIG:
 		ret = is_vidioc_s_ctrl(file, priv, ctrl);
 		if (ret) {
-			merr("is_vidioc_s_ctrl is fail(%d): %x, %d", device, ret,
+			merr("is_vidioc_s_ctrl is fail(%d): %lx, %d", device, ret,
 							ctrl->id, ctrl->id & 0xff);
 			goto p_err;
 		}
@@ -423,8 +424,8 @@ static int is_ssx_video_g_ctrl(struct file *file, void *priv,
 			ctrl->value = (width << 16) | height;
 		}
 		break;
-	case V4L2_CID_IS_G_SNR_STATUS:
-		if (test_bit(IS_SENSOR_FRONT_SNR_STOP, &device->state))
+	case V4L2_CID_IS_G_DTPSTATUS:
+		if (test_bit(IS_SENSOR_FRONT_DTP_STOP, &device->state))
 			ctrl->value = 1;
 		else
 			ctrl->value = 0;

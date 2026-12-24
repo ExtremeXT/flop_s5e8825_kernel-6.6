@@ -317,9 +317,7 @@ int itp_hw_s_module_size(void __iomem *base, u32 set_id, struct is_hw_size_confi
 	ITP_SET_R(base, set_id, ITP_R_STK_CROPY, crop_y);
 
 	/* SNADD */
-	val = 0;
-	val = ITP_SET_V(val, ITP_F_SNADD_STRIP_START_POSITION, config->dma_crop_x);
-	ITP_SET_R(base, set_id, ITP_R_SNADD_STRIP_PARAMS, val);
+	ITP_SET_R(base, set_id, ITP_R_SNADD_STRIP_PARAMS, config->dma_crop_x);
 
 	/* YUV CROP*/
 	val = 0;

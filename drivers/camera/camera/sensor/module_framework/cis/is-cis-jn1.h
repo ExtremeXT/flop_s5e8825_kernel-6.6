@@ -25,24 +25,18 @@
 #define USE_GROUP_PARAM_HOLD                      (0)
 #define TOTAL_NUM_OF_IVTPX_CHANNEL                (1)
 
-#define SENSOR_JN1_FINE_INTEGRATION_TIME                    (0x0100)  /* FINE_INTEG_TIME is a fixed value */
-#define SENSOR_JN1_COARSE_INTEGRATION_TIME_FULL             (5)  /* FULL Mode */
-#define SENSOR_JN1_COARSE_INTEGRATION_TIME_MIN_4SUM         (3)  /* 4 Binning Mode */
-#define SENSOR_JN1_COARSE_INTEGRATION_TIME_MIN_4SUM_A2A2    (4)  /* 4 Binning Mode + A2A2 */
-#define SENSOR_JN1_COARSE_INTEGRATION_TIME_MAX_4SUM         (10) /* 4 Binning Mode */
+#define SENSOR_JN1_FINE_INTEGRATION_TIME                    (0x0100)    /* FINE_INTEG_TIME is a fixed value (0x0200: 16bit - defailt value is 0x0100) */
+#define SENSOR_JN1_COARSE_INTEGRATION_TIME_MIN_FULL         (5) /* FULL Mode */
+#define SENSOR_JN1_COARSE_INTEGRATION_TIME_MIN_2SUM         (3) /* 2 Binning Mode */
+#define SENSOR_JN1_COARSE_INTEGRATION_TIME_MIN_4SUM         (3) /* 4 Binning Mode 120 fps */
+#define SENSOR_JN1_COARSE_INTEGRATION_TIME_MIN_4SUM_240     (4) /* 4 Binning Mode 240 fps */
 #define SENSOR_JN1_COARSE_INTEGRATION_TIME_MAX_MARGIN       (5)
-#define SENSOR_JN1_MAX_COARSE_INTEG_WITH_FRM_LENGTH_CTRL       (65503)
-#define SENSOR_JN1_MAX_CIT_LSHIFT_VALUE                        (11)
-#define SENSOR_JN1_MIN_FRAME_DURATION                          (100000)
-#define SENSOR_JN1_MIN_CAL_DIGITAL                   (1000)
 
-#define SENSOR_JN1_FRM_LENGTH_LINE_LSHIFT_ADDR       (0x0702)
-#define SENSOR_JN1_CIT_LSHIFT_ADDR             (0x0704)
 #define SENSOR_JN1_FRAME_LENGTH_LINE_ADDR      (0x0340)
 #define SENSOR_JN1_LINE_LENGTH_PCK_ADDR        (0x0342)
 #define SENSOR_JN1_FINE_INTEG_TIME_ADDR        (0x0200)
 #define SENSOR_JN1_COARSE_INTEG_TIME_ADDR      (0x0202)
-#define SENSOR_JN1_LONG_COARSE_INTEG_TIME_ADDR (0x0704)
+#define SENSOR_JN1_LONG_COARSE_INTEG_TIME_ADDR (0x021E)
 
 #define SENSOR_JN1_ANALOG_GAIN_ADDR            (0x0204)
 #define SENSOR_JN1_DIG_GAIN_ADDR               (0x020E)
@@ -66,30 +60,50 @@
 #define SENSOR_JN1_CAL_DEBUG                    (0)
 #define SENSOR_JN1_DEBUG_INFO                   (0)
 
-#ifdef CAL_FOR_HW_GGC_A26x
-#define SENSOR_JN1_HW_GGC_CAL_BASE_REAR        (0x13B2)
-#else
-#define SENSOR_JN1_HW_GGC_CAL_BASE_REAR        (0x1352)
-#endif
-#define SENSOR_JN1_HW_GGC_CAL_SIZE             (346)
-
-#define WRITE_SENSOR_CAL_FOR_HW_GGC             (1)
-
 #define SENSOR_JN1_GGC_DUMP_NAME                "/data/vendor/camera/JN1_GGC_DUMP.bin"
 
+/*
+ * [Mode Information]
+ *
+ * Reference File : S5KJN1SP_EVT0_Setfile_Ver0.6_210809.xlsx
+ * Update Data    : 2021-10-13
+ * Author         : g.lakshay
+ *
+ * - Remosaic Full For Single Still Remosaic Capture -
+ *    [  0 ] FULL : Remosaic Full 8000x6000 10fps       : Single Still Remosaic Capture (4:3)
+ *
+ * - 2x2 BIN For Still Preview / Capture -
+ *    [  1 ] 2SUM2BIN : 2 Binning Full 4000x3000 30fps    : Single Still Preview/Capture (4:3)
+ *    [  2 ] 2SUM2BIN : 2 Binning Crop 4000X2256 30fps    : Single Still Preview/Capture (16:9)
+ *    [  3 ] 2SUM2BIN : 2 Binning Crop 4000X1844 30fps    : Single Still Preview/Capture (19.5:9)
+ *    [  4 ] 2SUM2BIN : 2 Binning Crop 3680X3000 30fps    : MMS (11:9)
+ *    [  5 ] 2SUM2BIN : 2 Binning Crop 3000X3000 30fps    : Single Still Preview/Capture (1:1)
+ *    [  6 ] 4SUM4BIN : 4 Binning Full 2000X1500 94fps    : Fast-AE (2000x1500@94fps)
+ *    [  7 ] 4SUM4BIN : 4 Binning Crop 2000X1128 120fps   : SlowMotion (1280x720@120fps)
+ *    [  8 ] 4SUM4BIN : 4 Binning Crop 1920X1080 240fps   : SlowMotion (1280x720@240fps)
+ *
+ */
+
 enum sensor_jn1_mode_enum {
-	/* 4SUM Binning 30Fps */
-	SENSOR_JN1_4SUM_4080x3060_30FPS = 0,
-	SENSOR_JN1_4SUM_4080x2296_30FPS,
-	SENSOR_JN1_A2A2_2032x1524_120FPS,
+	/* 2SUM2BIN Binnig 30Fps */
+	SENSOR_JN1_2X2BIN_FULL_4000X3000_30FPS = 0,
+	SENSOR_JN1_2X2BIN_CROP_4000X2256_30FPS,
+	SENSOR_JN1_2X2BIN_CROP_4000X1844_30FPS,
+	SENSOR_JN1_2X2BIN_CROP_3664X3000_30FPS,
+	SENSOR_JN1_2X2BIN_CROP_3000X3000_30FPS,
+
+	/* 4SUM4BIN Binnig */
+	SENSOR_JN1_4X4BIN_FULL_4080X3060_30FPS,
+	SENSOR_JN1_4X4BIN_CROP_2000X1500_94FPS,
+	SENSOR_JN1_4X4BIN_CROP_2000X1128_120FPS,
+	SENSOR_JN1_4X4BIN_CROP_1920X1080_240FPS,
 
 	/* Remosaic */
 	JN1_MODE_REMOSAIC_START,
-	SENSOR_JN1_FULL_8160x6120_10FPS = JN1_MODE_REMOSAIC_START,
-	JN1_MODE_REMOSAIC_END = SENSOR_JN1_FULL_8160x6120_10FPS,
-	SENSOR_JN1_A2A2_1920x1080_240FPS,
-	SENSOR_JN1_4SUM_3200x1800_60FPS,
-	SENSOR_JN1_A2A2_2032x1148_120FPS,
+	SENSOR_JN1_REMOSAIC_FULL_9248x6932_12FPS = JN1_MODE_REMOSAIC_START,
+	SENSOR_JN1_REMOSAIC_CROP_4624x3468_30FPS,
+	SENSOR_JN1_REMOSAIC_CROP_4624x2604_30FPS,
+	JN1_MODE_REMOSAIC_END = SENSOR_JN1_REMOSAIC_CROP_4624x2604_30FPS,
 };
 
 #undef DISABLE_JN1_PDAF_TAIL_MODE

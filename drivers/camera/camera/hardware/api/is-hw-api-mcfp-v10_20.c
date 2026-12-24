@@ -12,7 +12,7 @@
  */
 
 #include <linux/delay.h>
-#include <soc/samsung/exynos/exynos-soc.h>
+#include <linux/soc/samsung/exynos-soc.h>
 #include "sfr/is-sfr-mcfp-v10_20.h"
 #include "is-hw-api-mcfp-v10_20.h"
 #include "is-hw-common-dma.h"
@@ -297,7 +297,7 @@ int mcfp0_hw_wait_idle(void __iomem *base)
 	int0_all = MCFP0_GET_R(base, MCFP0_R_CONTINT_MCFP_INT1_STATUS);
 	int1_all = MCFP0_GET_R(base, MCFP0_R_CONTINT_MCFP_INT2_STATUS);
 
-	info_hw("[MCFP] idle status after disable (idle:%d, int:0x%X, 0x%X)\n",
+	info_hw("[MCFP] idle status after disable (total:%d, curr:%d, idle:%d, int:0x%X, 0x%X)\n",
 			idle, int0_all, int1_all);
 
 	return ret;
