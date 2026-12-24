@@ -44,3 +44,18 @@ config SEC_KN_WATCH
 		------------------------------------------
 		Secondary | KEY_VOLUMEUP   | KEY_POWER
 		------------------------------------------
+
+config CRASH_KEY_USER
+	tristate "Enable Samsung user crash key"
+	depends on SEC_KEY_NOTIFIER
+	default n
+	help
+	  Samsung user crash key sequence handler.
+
+config HARD_RESET_HOOK
+	tristate "Enable Samsung hard reset hook"
+	depends on SEC_KEY_NOTIFIER
+	default n
+	help
+	  Trigger a kernel panic after holding VolDown + Power for 6s
+	  (before the PMIC 7s hardware cut-off) to capture crash logs.
