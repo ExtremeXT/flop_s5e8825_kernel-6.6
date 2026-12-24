@@ -356,26 +356,26 @@ static void __dsp_lib_manager_load_pm(struct dsp_lib *lib)
 
 		text_hdr = __dsp_elf32_get_ptr(elf, elf->shdr + ndx, sizeof(struct dsp_elf32_shdr));
 		if (!text_hdr) {
-			dsp_err("text_hdr is null\n");
+			DL_ERROR("text_hdr is null\n");
 			return;
 		}
 
 		text = __dsp_elf32_get_ptr(elf, elf->data + text_hdr->sh_offset, text_hdr->sh_size);
 		if (!text) {
-			dsp_err("text is null\n");
+			DL_ERROR("text is null\n");
 			return;
 		}
 
 		text_end = text + text_hdr->sh_size;
 		if (!text_end) {
-			dsp_err("text_end is null\n");
+			DL_ERROR("text_end is null\n");
 			return;
 		}
 
 		dest = (unsigned char *)(dsp_pm_start_addr +
 				lib->link_info->sec[ndx]);
 		if (!dest) {
-			dsp_err("dest is null\n");
+			DL_ERROR("dest is null\n");
 			return;
 		}
 
@@ -438,32 +438,32 @@ static void __dsp_lib_manager_load_sec(struct dsp_lib *lib,
 
 		mem_hdr = __dsp_elf32_get_ptr(elf, elf->shdr + ndx, sizeof(struct dsp_elf32_shdr));
 		if (!mem_hdr) {
-			dsp_err("mem_hdr is null\n");
+			DL_ERROR("mem_hdr is null\n");
 			return;
 		}
 
 		data = __dsp_elf32_get_ptr(elf, elf->data + mem_hdr->sh_offset, mem_hdr->sh_size);
 		if (!data) {
-			dsp_err("data is null\n");
+			DL_ERROR("data is null\n");
 			return;
 		}
 
 		data_end = data + mem_hdr->sh_size;
 		if (!data_end) {
-			dsp_err("data_end is null\n");
+			DL_ERROR("data_end is null\n");
 			return;
 		}
 
 		dl_data = lib->dl_out->data;
 		if (!dl_data) {
-			dsp_err("dl_data is null\n");
+			DL_ERROR("dl_data is null\n");
 			return;
 		}
 
 		dest = dl_data + sec.offset +
 			lib->link_info->sec[ndx];
 		if (!dest) {
-			dsp_err("dest is null\n");
+			DL_ERROR("dest is null\n");
 			return;
 		}
 

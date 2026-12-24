@@ -360,7 +360,7 @@ static int __create_lib(char *buf, unsigned int buf_len)
 				//TODO: Roll back tmp lib path gen code
 				if (strlen(token_value) < 6) {
 					dsp_dl_free(lib);
-					dsp_err("token_value is smaller than 6. token end before create xml\n");
+					DL_ERROR("token_value is smaller than 6. token end before create xml\n");
 					return -1;
 				}
 
