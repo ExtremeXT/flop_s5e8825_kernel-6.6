@@ -1007,6 +1007,13 @@ static u32 __ufs_cal_set_bits(u32 reqs)
 	return (reqs * 0x01010101) >> 24;
 }
 
+static void __sync_cache_timer_fn(struct timer_list *t)
+{
+	struct exynos_ufs *ufs = from_timer(ufs, t, sync_cache_timer);
+
+	exynos_ufs_dump_debug_info(ufs->hba);
+}
+
 static void exynos_ufs_set_nexus_t_xfer_req(struct ufs_hba *hba,
 				int tag, bool cmd)
 {
@@ -1041,8 +1048,14 @@ static void exynos_ufs_set_nexus_t_xfer_req(struct ufs_hba *hba,
 			op = UFS_PERF_OP_R;
 		else if (scmd->cmnd[0] == 0x2A)
 			op = UFS_PERF_OP_W;
-		else if (scmd->cmnd[0] == 0x35)
+		else if (scmd->cmnd[0] == 0x35) {
 			op = UFS_PERF_OP_S;
+			if (lrbp->lun == 2) {
+				mod_timer(&ufs->sync_cache_timer,
+					  jiffies + msecs_to_jiffies(20000));
+				ufs->sync_cache_pended = 1;
+			}
+		}
 		if (ufs->perf) {
 			qd = __ufs_cal_set_bits(hba->outstanding_reqs);
 			ufs_perf_update(ufs->perf, qd, scmd, op);
@@ -1115,6 +1128,10 @@ static void exynos_ufs_compl_nexus_t_xfer_req(void *data, struct ufs_hba *hba,
 		return;
 	}
 
+	if (lrbp->lun == 2 && ufs->sync_cache_pended) {
+		del_timer(&ufs->sync_cache_timer);
+		ufs->sync_cache_pended = 0;
+	}
 	tag = lrbp->task_tag;
 
 	/* When it's first command completion after resume, check uac. */
@@ -1283,85 +1300,9 @@ static int __exynos_ufs_suspend(struct ufs_hba *hba, enum ufs_pm_op pm_op,
 	return 0;
 }
 
-int exynos_ufs_write_ee_control(struct ufs_hba *hba)
-{
-	int err;
-	u32 ee_mask = hba->ee_ctrl_mask;
-
-	mutex_lock(&hba->ee_ctrl_mutex);
-	err = ufshcd_query_attr_retry(hba, UPIU_QUERY_OPCODE_WRITE_ATTR,
-				       QUERY_ATTR_IDN_EE_CONTROL, 0, 0,
-				       &ee_mask);
-	mutex_unlock(&hba->ee_ctrl_mutex);
-	if (err)
-		dev_err(hba->dev, "%s: failed to write ee control %d\n",
-			__func__, err);
-	return err;
-}
-
-static inline bool exynos_ufs_is_auto_hibern8_supported(struct ufs_hba *hba)
-{
-	return (hba->capabilities & MASK_AUTO_HIBERN8_SUPPORT) &&
-		!(hba->quirks & UFSHCD_QUIRK_BROKEN_AUTO_HIBERN8);
-}
-
-static void exynos_ufs_configure_auto_hibern8(struct ufs_hba *hba)
-{
-	if (!exynos_ufs_is_auto_hibern8_supported(hba))
-		return;
-
-	ufshcd_writel(hba, hba->ahit, REG_AUTO_HIBERNATE_IDLE_TIMER);
-}
-
-static void __ufs_resume_async(struct work_struct *work)
-{
-	struct exynos_ufs *ufs =
-		container_of(work, struct exynos_ufs, resume_work);
-	struct ufs_hba *hba = ufs->hba;
-	unsigned long flags;
-	int ret;
-
-	down(&hba->host_sem);
-	dev_info(hba->dev, "%s: ufs async resume started\n", __func__);
-
-	if (atomic_inc_return(&hba->scsi_block_reqs_cnt) == 1)
-		scsi_block_requests(hba->host);
-
-	ufs->skip_flush = true;
-	ufs_sec_set_err_detect(false);
-	ret = ufshcd_link_recovery(hba);
-	if (ret) {
-		spin_lock_irqsave(hba->host->host_lock, flags);
-		hba->ufshcd_state = UFSHCD_STATE_ERROR;
-		spin_unlock_irqrestore(hba->host->host_lock, flags);
-		goto out;
-	}
-
-	ret = ufshcd_bkops_ctrl(hba, hba->urgent_bkops_lvl);
-
-	if (hba->ee_usr_mask)
-		ret = exynos_ufs_write_ee_control(hba);
-
-	exynos_ufs_configure_auto_hibern8(hba);
-
-out:
-	if (ret)
-		ufshcd_update_evt_hist(hba, UFS_EVT_WL_RES_ERR, (u32)ret);
-
-	if (atomic_dec_and_test(&hba->scsi_block_reqs_cnt))
-		scsi_unblock_requests(hba->host);
-
-	ufs_sec_set_err_detect(true);
-	hba->clk_gating.is_suspended = false;
-	ufshcd_release(hba);
-	hba->pm_op_in_progress = false;
-	up(&hba->host_sem);
-}
-
 static int __exynos_ufs_resume(struct ufs_hba *hba, enum ufs_pm_op pm_op)
 {
 	struct exynos_ufs *ufs = to_exynos_ufs(hba);
-	unsigned long flags;
 	int ret = 0;
 
 	if (!IS_C_STATE_ON(ufs) ||
@@ -1376,17 +1317,10 @@ static int __exynos_ufs_resume(struct ufs_hba *hba, enum ufs_pm_op pm_op)
 	exynos_ufs_fmp_resume(hba);
 
 	ufs->resume_state = 1;
+
 	ufshcd_set_link_off(hba);
-	if (!hba->pm_op_in_progress || hba->shutting_down)
-		return 0;
 
-	spin_lock_irqsave(hba->host->host_lock, flags);
-	hba->ufshcd_state = UFSHCD_STATE_RESET;
-	spin_unlock_irqrestore(hba->host->host_lock, flags);
-	schedule_work(&ufs->resume_work);
-	ret = -EBUSY;
-
-	return ret;
+	return 0;
 }
 
 #if 0
@@ -2308,7 +2242,7 @@ static int exynos_ufs_probe(struct platform_device *pdev)
 
 	/* register vendor hooks: compl_commmand, etc */
 	exynos_ufs_register_vendor_hooks();
-	INIT_WORK(&ufs->resume_work, __ufs_resume_async);
+	timer_setup(&ufs->sync_cache_timer, __sync_cache_timer_fn, 0);
 
 	/* go to core driver through the glue driver */
 	ret = ufshcd_pltfrm_init(pdev, &exynos_ufs_ops);
@@ -2336,8 +2270,7 @@ static int exynos_ufs_remove(struct platform_device *pdev)
 
 	ufs_host_index--;
 
-	/* async resume work must not run after teardown */
-	cancel_work_sync(&ufs->resume_work);
+	del_timer_sync(&ufs->sync_cache_timer);
 
 	exynos_ufs_sysfs_exit(ufs);
 
@@ -2411,24 +2344,9 @@ resume:
 
 	return ret;
 }
-
-static int exynos_ufs_suspend_prepare(struct device *dev)
-{
-	struct ufs_hba *hba = dev_get_drvdata(dev);
-	struct exynos_ufs *ufs = to_exynos_ufs(hba);
-	int ret;
-
-	ret = ufshcd_suspend_prepare(dev);
-	if (ret)
-		return ret;
-	flush_work(&ufs->resume_work);
-	return 0;
-}
-
 #else
 #define exynos_ufs_suspend	NULL
 #define exynos_ufs_resume	NULL
-#define exynos_ufs_suspend_prepare	NULL
 #endif /* CONFIG_PM_SLEEP */
 
 static void exynos_ufs_shutdown(struct platform_device *pdev)
@@ -2440,7 +2358,7 @@ static void exynos_ufs_shutdown(struct platform_device *pdev)
 
 	hba = (struct ufs_hba *)platform_get_drvdata(pdev);
 
-	cancel_work_sync(&ufs->resume_work);
+	del_timer_sync(&ufs->sync_cache_timer);
 
 	hba->ufshcd_state = UFSHCD_STATE_ERROR;
 
@@ -2452,7 +2370,7 @@ static void exynos_ufs_shutdown(struct platform_device *pdev)
 
 static const struct dev_pm_ops exynos_ufs_dev_pm_ops = {
 	SET_SYSTEM_SLEEP_PM_OPS(exynos_ufs_suspend, exynos_ufs_resume)
-	.prepare	 = exynos_ufs_suspend_prepare,
+	.prepare	 = ufshcd_suspend_prepare,
 	.complete	 = ufshcd_resume_complete,
 };
 

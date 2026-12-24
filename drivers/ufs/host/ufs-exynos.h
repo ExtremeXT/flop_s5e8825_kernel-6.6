@@ -174,7 +174,6 @@ struct exynos_ufs {
 	   UAC(Unit Attention Condition). */
 	u32 resume_state;
 	bool suspend_done;
-	struct work_struct resume_work;
 
 	/* This variable is for featuring hw functionality */
 	void *fmp;
@@ -186,6 +185,8 @@ struct exynos_ufs {
 
 	/* cache of hardware contents */
 	unsigned long nexus;
+	struct timer_list sync_cache_timer;
+	u32 sync_cache_pended;
 	bool skip_flush;
 };
 
