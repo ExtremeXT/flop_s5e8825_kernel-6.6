@@ -13,7 +13,7 @@
 #include <linux/mutex.h>
 #include <linux/err.h>
 #include <linux/of_gpio.h>
-#include <linux/pm_wakeup.h>
+#include <linux/device.h>
 #include <linux/workqueue.h>
 #include <linux/module.h>
 #include <linux/types.h>
@@ -161,7 +161,7 @@ static bool check_chip_id(int chip_id)
 	return false;
 }
 
-static int probe(struct i2c_client *i2c, const struct i2c_device_id *id)
+static int probe(struct i2c_client *i2c)
 {
 	struct sb_mfc *mfc = NULL;
 	int ret = 0, wpc_det = 0, chip_id = 0;
@@ -226,10 +226,9 @@ skip_probe:
 	return ret;
 }
 
-static int remove(struct i2c_client *client)
+static void remove(struct i2c_client *client)
 {
 	mfc_log("\n");
-	return 0;
 }
 
 #if defined(CONFIG_PM)

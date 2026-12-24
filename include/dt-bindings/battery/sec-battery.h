@@ -380,13 +380,12 @@
 #define FOD_FLAG_NONE			0
 #define FOD_FLAG_ADD			1
 #define FOD_FLAG_USE_CC			2
-#define FOD_FLAG_USE_CV			3
-#define FOD_FLAG_USE_FULL		4
-#define FOD_FLAG_USE_DEF_PAD	5
-#define FOD_FLAG_USE_DEF_OP		6
+#define FOD_FLAG_USE_DEFAULT	3
 #define SET_FOD_CC(_flag)		(FOD_FLAG_ ##_flag)
 #define SET_FOD_CV(_flag)		(FOD_FLAG_ ##_flag << 4)
 #define SET_FOD_FULL(_flag)		(FOD_FLAG_ ##_flag << 8)
+#define SET_FOD_HV_CC(_flag)	(FOD_FLAG_ ##_flag << 12)
+#define SET_FOD_HV_CV(_flag)	(FOD_FLAG_ ##_flag << 16)
 
 #define	DC_MODE_NONE	0
 #define	DC_MODE_1TO1	1 /* Unused */

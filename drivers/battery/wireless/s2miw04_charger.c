@@ -3131,6 +3131,7 @@ static void mfc_wpc_vout_mode_work(struct work_struct *work)
 		break;
 	case WIRELESS_VOUT_9V_STEP:
 		vout = MFC_VOUT_9V;
+		fallthrough;
 	case WIRELESS_VOUT_10V_STEP:
 		vout_step++;
 		if (vout_step <= vout) {
@@ -5645,7 +5646,6 @@ static int mfc_chg_parse_dt(struct device *dev,
 {
 	int ret = 0;
 	struct device_node *np = dev->of_node;
-	enum of_gpio_flags irq_gpio_flags;
 	int len, i;
 	const u32 *p;
 
@@ -5725,8 +5725,8 @@ static int mfc_chg_parse_dt(struct device *dev,
 	}
 
 	/* wpc_det */
-	ret = pdata->wpc_det = of_get_named_gpio_flags(np, "battery,wpc_det",
-			0, &irq_gpio_flags);
+	ret = pdata->wpc_det = of_get_named_gpio(np, "battery,wpc_det",
+			0);
 	if (ret < 0) {
 		dev_err(dev, "%s: can't get wpc_det\r\n", __func__);
 	} else {
@@ -5735,8 +5735,8 @@ static int mfc_chg_parse_dt(struct device *dev,
 			__func__, pdata->wpc_det, pdata->irq_wpc_det);
 	}
 	/* wpc_int (This GPIO means MFC_AP_INT) */
-	ret = pdata->wpc_int = of_get_named_gpio_flags(np, "battery,wpc_int",
-			0, &irq_gpio_flags);
+	ret = pdata->wpc_int = of_get_named_gpio(np, "battery,wpc_int",
+			0);
 	if (ret < 0) {
 		dev_err(dev, "%s: can't wpc_int\r\n", __func__);
 	} else {
@@ -5746,14 +5746,14 @@ static int mfc_chg_parse_dt(struct device *dev,
 	}
 
 	/* mst_pwr_en (MST PWR EN) */
-	ret = pdata->mst_pwr_en = of_get_named_gpio_flags(np, "battery,mst_pwr_en",
-			0, &irq_gpio_flags);
+	ret = pdata->mst_pwr_en = of_get_named_gpio(np, "battery,mst_pwr_en",
+			0);
 	if (ret < 0)
 		dev_err(dev, "%s: can't mst_pwr_en\r\n", __func__);
 
 	/* wpc_pdrc (This GPIO means VRECT_INT) */
-	ret = pdata->wpc_pdrc = of_get_named_gpio_flags(np, "battery,wpc_pdrc",
-			0, &irq_gpio_flags);
+	ret = pdata->wpc_pdrc = of_get_named_gpio(np, "battery,wpc_pdrc",
+			0);
 	if (ret < 0) {
 		dev_err(dev, "%s : can't wpc_pdrc\r\n", __func__);
 	} else {
@@ -5763,8 +5763,8 @@ static int mfc_chg_parse_dt(struct device *dev,
 	}
 
 	/* wpc_pdet_b (PDET_B) */
-	ret = pdata->wpc_pdet_b = of_get_named_gpio_flags(np, "battery,wpc_pdet_b",
-			0, &irq_gpio_flags);
+	ret = pdata->wpc_pdet_b = of_get_named_gpio(np, "battery,wpc_pdet_b",
+			0);
 	if (ret < 0) {
 		dev_err(dev, "%s : can't wpc_pdet_b\r\n", __func__);
 	} else {
@@ -5774,20 +5774,20 @@ static int mfc_chg_parse_dt(struct device *dev,
 	}
 
 	/* wpc_en (MFC EN) */
-	ret = pdata->wpc_en = of_get_named_gpio_flags(np, "battery,wpc_en",
-			0, &irq_gpio_flags);
+	ret = pdata->wpc_en = of_get_named_gpio(np, "battery,wpc_en",
+			0);
 	if (ret < 0)
 		dev_err(dev, "%s: can't wpc_en\r\n", __func__);
 
 	/* coil_sw_en (COIL SW EN N) */
-	ret = pdata->coil_sw_en = of_get_named_gpio_flags(np, "battery,coil_sw_en",
-			0, &irq_gpio_flags);
+	ret = pdata->coil_sw_en = of_get_named_gpio(np, "battery,coil_sw_en",
+			0);
 	if (ret < 0)
 		dev_err(dev, "%s: can't coil_sw_en\r\n", __func__);
 
 	/* ping_nen (PING nEN) */
-	ret = pdata->ping_nen = of_get_named_gpio_flags(np, "battery,wpc_ping_nen",
-			0, &irq_gpio_flags);
+	ret = pdata->ping_nen = of_get_named_gpio(np, "battery,wpc_ping_nen",
+			0);
 	if (ret < 0)
 		dev_err(dev, "%s : can't wpc_ping_nen\r\n", __func__);
 
@@ -6060,8 +6060,7 @@ static enum alarmtimer_restart mfc_phm_alarm(
 }
 
 static int mfc_s2miw04_charger_probe(
-						struct i2c_client *client,
-						const struct i2c_device_id *id)
+						struct i2c_client *client)
 {
 	struct device_node *of_node = client->dev.of_node;
 	struct mfc_charger_data *charger;
@@ -6363,13 +6362,11 @@ err_parse_dt:
 	return ret;
 }
 
-static int mfc_s2miw04_charger_remove(struct i2c_client *client)
+static void mfc_s2miw04_charger_remove(struct i2c_client *client)
 {
 	struct mfc_charger_data *charger = i2c_get_clientdata(client);
 
 	alarm_cancel(&charger->phm_alarm);
-
-	return 0;
 }
 
 #if defined(CONFIG_PM)
