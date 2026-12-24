@@ -904,8 +904,8 @@ static struct hall_ic_pdata *hall_ic_parsing_dt(struct device *dev)
 		}
 
 		if (of_property_read_u32(pp, "flags", &flags)) {
-			pr_err("failed to get flags: 0x%x\n", flags);
-			return ERR_PTR(-EINVAL);
+			pr_err("failed to get flags: 0x%x, using fallback\n", flags);
+			flags = 1;
 		}
 		pr_info("%s flags: %d\n", __func__, flags);
 
