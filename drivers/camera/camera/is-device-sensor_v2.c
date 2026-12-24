@@ -1219,7 +1219,7 @@ int is_sensor_dm_tag(struct is_device_sensor *device,
 		}
 
 		if (is_get_debug_param(IS_DEBUG_PARAM_CSI) && merge_f_id)
-			minfo("[SS%d][F%d] frame_id(0x%lx)\n", device, device->device_id,
+			minfo("[SS%d][F%d] frame_id(0x%llx)\n", device, device->device_id,
 				frame->fcount, merge_f_id);
 
 #ifdef DBG_JITTER
@@ -2581,7 +2581,7 @@ static int is_sensor_s_fmt(void *device, struct is_queue *iq)
 	struct v4l2_subdev *subdev_module;
 	struct v4l2_subdev *subdev_csi;
 	struct v4l2_subdev_format subdev_format;
-	struct v4l2_subdev_pad_config pad_cfg;
+	struct v4l2_subdev_state pad_cfg;
 	struct is_fmt *format;
 	u32 width;
 	u32 height;

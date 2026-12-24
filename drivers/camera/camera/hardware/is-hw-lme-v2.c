@@ -41,16 +41,16 @@ static inline void __is_hw_lme_end_notifier(struct is_hw_ip *hw_ip, u32 instance
 	is_lib_isp_event_notifier(hw_ip, &hw_lme->lib[instance],
 			instance, fcount, LME_EVENT_FRAME_END, strip_index, NULL);
 
-	msdbg_hw(3, "%s: hw_mv: kva 0x%lx byte %d\n", instance, hw_ip, __func__,
+	msdbg_hw(3, "%s: hw_mv: kva 0x%llx byte %d\n", instance, hw_ip, __func__,
 		hw_lme->data.hw_mv_kva, hw_lme->data.hw_mv_bytes);
 
-	msdbg_hw(3, "%s: hw_sad: kva 0x%lx byte %d\n", instance, hw_ip, __func__,
+	msdbg_hw(3, "%s: hw_sad: kva 0x%llx byte %d\n", instance, hw_ip, __func__,
 		hw_lme->data.hw_sad_kva, hw_lme->data.hw_sad_bytes);
 
-	msdbg_hw(3, "%s: sw_mv: kva 0x%lx byte %d\n", instance, hw_ip, __func__,
+	msdbg_hw(3, "%s: sw_mv: kva 0x%llx byte %d\n", instance, hw_ip, __func__,
 		hw_lme->data.sw_mv_kva, hw_lme->data.sw_mv_bytes);
 
-	msdbg_hw(3, "%s: sw_hdr_mv: kva 0x%lx byte %d\n", instance, hw_ip, __func__,
+	msdbg_hw(3, "%s: sw_hdr_mv: kva 0x%llx byte %d\n", instance, hw_ip, __func__,
 		hw_lme->data.sw_hdr_mv_kva, hw_lme->data.sw_hdr_mv_bytes);
 }
 
@@ -60,7 +60,7 @@ static void __is_hw_lme_end_tasklet(unsigned long data)
 	struct is_hw_lme *hw_lme = (struct is_hw_lme *)hw_ip->priv_info;
 	u32 instance = atomic_read(&hw_ip->instance);
 
-	msdbg_hw(2, "%s: src 0x%lx\n",
+	msdbg_hw(2, "%s: src 0x%x\n",
 		instance, hw_ip, __func__, hw_lme->irq_state[LME_INTR]);
 
 	__is_hw_lme_end_notifier(hw_ip, instance);
@@ -183,7 +183,7 @@ static int is_hw_lme_handle_interrupt(u32 id, void *context)
 			CALL_HW_OPS(hw_ip, dbg_trace, hw_ip, hw_fcount,
 					DEBUG_POINT_FRAME_START);
 			if (!atomic_read(&hardware->streaming[hardware->sensor_position[instance]]))
-				dbg_lme(4, "[F:%d]F.S\n", instance, hw_ip, hw_fcount);
+				dbg_lme(4, "[F:%d]F.S\n", hw_fcount);
 
 			CALL_HW_OPS(hw_ip, frame_start, hw_ip, instance);
 		}
@@ -209,7 +209,7 @@ static int is_hw_lme_handle_interrupt(u32 id, void *context)
 					IS_SHOT_SUCCESS, true);
 
 			if (!atomic_read(&hardware->streaming[hardware->sensor_position[instance]]))
-				dbg_lme(4, "[F:%d]F.E\n", instance, hw_ip, hw_fcount);
+				dbg_lme(4, "[F:%d]F.E\n", hw_fcount);
 
 			if (atomic_read(&hw_ip->count.fs) < atomic_read(&hw_ip->count.fe)) {
 				mserr_hw("fs(%d), fe(%d), dma(%d), status(0x%x)",
@@ -986,7 +986,7 @@ static void __is_hw_lme_update_param_internal_buf(struct is_hw_ip *hw_ip, struct
 					hw_lme->mbmv0_dva,
 					(u32 *)&sframe->dva[0]);
 				dbg_lme(4,
-					"[MBMV0]cmd:%d,dva[0]:0x%llx,frame_dva[0]:0x%llx\n",
+					"[MBMV0]cmd:%d,dva[0]:0x%x,frame_dva[0]:0x%llx\n",
 					param_set->dma.cur_input_cmd,
 					hw_lme->mbmv0_dva[0], sframe->dva[0]);
 			} else if (sframe->id == IS_LVN_LME_MBMV1 &&
@@ -1000,7 +1000,7 @@ static void __is_hw_lme_update_param_internal_buf(struct is_hw_ip *hw_ip, struct
 					hw_lme->mbmv1_dva,
 					(u32 *)&sframe->dva[0]);
 				dbg_lme(4,
-					"[MBMV1]cmd:%d,dva[0]:0x%llx,frame_dva[0]:0x%llx\n",
+					"[MBMV1]cmd:%d,dva[0]:0x%x,frame_dva[0]:0x%llx\n",
 					param_set->dma.cur_input_cmd,
 					hw_lme->mbmv1_dva[0],
 					sframe->dva[0]);
@@ -1279,7 +1279,7 @@ static int is_hw_lme_shot(struct is_hw_ip *hw_ip, struct is_frame *frame,
 				param_set->cur_input_dva,
 				frame->dvaddr_buffer);
 
-	dbg_lme(4, "[HW][%s][CUR_IN] cmd: %d, input_dva: 0x%x, dvaddr_buffer[0]: 0x%x\n",
+	dbg_lme(4, "[HW][%s][CUR_IN] cmd: %d, input_dva: 0x%x, dvaddr_buffer[0]: 0x%llx\n",
 		__func__, param_set->dma.cur_input_cmd,
 		param_set->cur_input_dva[0], frame->dvaddr_buffer[0]);
 
@@ -1326,7 +1326,7 @@ static int is_hw_lme_shot(struct is_hw_ip *hw_ip, struct is_frame *frame,
 			param_set->output_kva_motion_pure,
 			frame->lmecKTargetAddress);
 
-	dbg_lme(4, "[HW][%s][MV_OUT_KVA] output_kva_motion_pure[0]: 0x%lx, lmecKTargetAddress[0]: 0x%lx\n",
+	dbg_lme(4, "[HW][%s][MV_OUT_KVA] output_kva_motion_pure[0]: 0x%llx, lmecKTargetAddress[0]: 0x%llx\n",
 		__func__, param_set->output_kva_motion_pure[0], frame->lmecKTargetAddress[0]);
 
 #if IS_ENABLED(CONFIG_LME_SAD)
@@ -1348,7 +1348,7 @@ static int is_hw_lme_shot(struct is_hw_ip *hw_ip, struct is_frame *frame,
 			param_set->output_kva_motion_processed,
 			frame->lmemKTargetAddress);
 
-	dbg_lme(4, "[HW][%s][RTA_MV_OUT_KVA] output_kva_motion_processed[0]: 0x%lx, lmemKTargetAddress[0]: 0x%lx\n",
+	dbg_lme(4, "[HW][%s][RTA_MV_OUT_KVA] output_kva_motion_processed[0]: 0x%llx, lmemKTargetAddress[0]: 0x%llx\n",
 		__func__, param_set->output_kva_motion_processed[0], frame->lmemKTargetAddress[0]);
 
 config:

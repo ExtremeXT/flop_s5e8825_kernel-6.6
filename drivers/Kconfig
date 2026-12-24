@@ -345,5 +345,7 @@ source "drivers/vibrator/common/Kconfig"
 source "drivers/vibrator/awinic/aw8622x/Kconfig"
 source "drivers/vibrator/common/inputff/Kconfig"
 source "drivers/optics/Kconfig"
+source "drivers/jsqz/Kconfig"
+source "drivers/mcfrc/Kconfig"
 
 endmenu

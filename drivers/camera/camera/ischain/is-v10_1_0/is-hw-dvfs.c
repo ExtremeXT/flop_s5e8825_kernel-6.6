@@ -154,7 +154,7 @@ int is_hw_dvfs_get_scenario_param(struct is_device_ischain *device,
 	}
 	param->rear_face = param->sensor_active_map & param->rear_mask;
 	param->front_face = param->sensor_active_map & param->front_mask;
-	dbg_dvfs(1, "[DVFS] %s() sensor_map: 0x%x, sensor_active_map: 0x%x, rear: 0x%x, front: 0x%x, dual_mode: %d, fps_th: %d\n",
+	dbg_dvfs(1, "[DVFS] %s() sensor_map: 0x%lx, sensor_active_map: 0x%lx, rear: 0x%x, front: 0x%x, dual_mode: %d, fps_th: %d\n",
 		device, __func__, param->sensor_map, param->sensor_active_map,
 		param->rear_face, param->front_face, param->dual_mode, fps_th);
 
@@ -660,6 +660,7 @@ int is_hw_dvfs_get_rear_single_ultrawide_scenario(struct is_device_ischain *devi
 				case 1:
 					if (vendor == IS_DVFS_SCENARIO_VENDOR_SUPER_STEADY)
 						return IS_DVFS_SN_REAR_SINGLE_ULTRAWIDE_VIDEO_FHD30_HF_SUPERSTEADY;
+					fallthrough;
 				default:
 					goto dvfs_err;
 				}
@@ -672,6 +673,7 @@ int is_hw_dvfs_get_rear_single_ultrawide_scenario(struct is_device_ischain *devi
 				case 1:
 					if (vendor == IS_DVFS_SCENARIO_VENDOR_SUPER_STEADY)
 						return IS_DVFS_SN_REAR_SINGLE_ULTRAWIDE_VIDEO_FHD60_HF_SUPERSTEADY;
+					fallthrough;
 				default:
 					goto dvfs_err;
 				}

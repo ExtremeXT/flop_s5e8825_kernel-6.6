@@ -792,8 +792,7 @@ static struct is_actuator_ops actuator_ops = {
 	.get_hall_value = sensor_ak737x_actuator_get_hall_value,
 };
 
-int sensor_ak737x_actuator_probe(struct i2c_client *client,
-		const struct i2c_device_id *id)
+int sensor_ak737x_actuator_probe(struct i2c_client *client)
 {
 	int ret = 0;
 	struct is_core *core;

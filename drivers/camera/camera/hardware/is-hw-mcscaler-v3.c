@@ -533,8 +533,10 @@ static int is_hw_mcsc_rdma_cfg(struct is_hw_ip *hw_ip, struct is_frame *frame,
 			break;
 		case DMA_INOUT_PLANE_3:
 			rdma_addr[2] = dst_dva[2 + dva_i];
+			fallthrough;
 		case DMA_INOUT_PLANE_2:
 			rdma_addr[1] = dst_dva[1 + dva_i];
+			fallthrough;
 		case DMA_INOUT_PLANE_1:
 			rdma_addr[0] = dst_dva[dva_i];
 			break;

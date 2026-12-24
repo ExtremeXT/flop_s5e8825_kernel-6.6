@@ -688,7 +688,7 @@ int ois_mcu_init(struct v4l2_subdev *subdev)
 		if (val == 0x01) {
 			/* loading gyro data */
 			gyro_data_size = ois_mcu_get_efs_data(mcu, &gyro_data_x, &gyro_data_y, &gyro_data_z);
-			info_mcu("Read Gyro offset data :  0x%04x, 0x%04x, 0x%04x", gyro_data_x, gyro_data_y, gyro_data_z);
+			info_mcu("Read Gyro offset data :  0x%04lx, 0x%04lx, 0x%04lx", gyro_data_x, gyro_data_y, gyro_data_z);
 			gyro_data_x = gyro_data_x * scale_factor;
 			gyro_data_y = gyro_data_y * scale_factor;
 			gyro_data_z = gyro_data_z * scale_factor;
@@ -3383,7 +3383,7 @@ long ois_mcu_open_fw(struct is_core *core)
 	setup_binary_loader(&mcu_bin, 3, -EAGAIN, NULL, NULL);
 	ret = request_binary(&mcu_bin, IS_MCU_PATH, IS_MCU_FW_NAME, mcu->dev);
 	if (ret) {
-		err_mcu("request_firmware was failed(%ld)\n", ret);
+		err_mcu("request_firmware was failed(%d)\n", ret);
 		ret = 0;
 		goto request_err;
 	}

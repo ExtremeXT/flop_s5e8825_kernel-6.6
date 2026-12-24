@@ -73,7 +73,7 @@ static void prepare_sfr_dump(struct is_hardware *hardware)
 				serr_hw("sfr %d dump memory alloc fail", hw_ip, i);
 			else
 				sinfo_hw("sfr %d dump memory (V/P/S):(%lx/%lx/0x%X)[0x%llX~0x%llX]\n", hw_ip,
-					i, hw_ip->sfr_dump[i], (void *)virt_to_phys(hw_ip->sfr_dump[i]),
+					i, (unsigned long)hw_ip->sfr_dump[i], (unsigned long)virt_to_phys(hw_ip->sfr_dump[i]),
 					reg_size, hw_ip->regs_start[i], hw_ip->regs_end[i]);
 		}
 	}
@@ -244,8 +244,8 @@ void _is_hw_frame_dbg_trace(struct is_hw_ip *hw_ip, u32 fcount, u32 dbg_pts)
 			DEBUG_POINT_FRAME_START, DEBUG_POINT_FRAME_END, "HW");
 		break;
 	default:
-		merr_hw("%s: Invalid event (%d)\n",
-			hw_ip->instance, __func__, dbg_pts);
+		merr_hw("Invalid event (%d)\n",
+			atomic_read(&hw_ip->instance), dbg_pts);
 		break;
 	}
 
@@ -266,8 +266,8 @@ void _is_hw_frame_dbg_ext_trace(struct is_hw_ip *hw_ip, u32 fcount, u32 dbg_pts,
 		hw_ip->debug_ext_info[ext_id].time[dbg_pts] = cpu_clock(raw_smp_processor_id());
 		break;
 	default:
-		merr_hw("%s: Invalid event (%d)\n",
-			hw_ip->instance, __func__, dbg_pts);
+		merr_hw("Invalid event (%d)\n",
+			atomic_read(&hw_ip->instance), dbg_pts);
 		break;
 	}
 
@@ -3524,7 +3524,7 @@ void is_hardware_dma_cfg_64bit(char *name, struct is_hw_ip *hw_ip,
 			dst_p_i = dst_kva_i + plane_i;
 			dst_kva[dst_p_i] = src_kva[src_p_i];
 
-			msdbg_hw(2, "[F:%d]%s_src_kva[%d] is 0x%lx\n",
+			msdbg_hw(2, "[F:%d]%s_src_kva[%d] is 0x%llx\n",
 				frame->instance, hw_ip,
 				frame->fcount, name, plane_i, src_kva[src_p_i]);
 		}

@@ -1378,7 +1378,7 @@ static int _is_queue_subbuf_prepare(struct device *dev,
 	struct is_mem *mem;
 
 	mdbgv_lvn(3, "[%s][I%d]subbuf_prepare: queue 0x%lx\n", vctx, video,
-			queue->name, index, queue);
+			queue->name, index, (unsigned long)queue);
 
 	/* Extract input subbuf */
 	node = &node_group->leader;
@@ -1976,7 +1976,7 @@ int is_buf_prepare(struct vb2_buffer *vb)
 		frame->shot = &frame->shot_ext->shot;
 		frame->shot_size = sizeof(frame->shot);
 		if (sizeof(struct camera2_shot_ext) > SIZE_OF_META_PLANE) {
-			mverr("Meta size overflow %d", vctx, video,
+			mverr("Meta size overflow %lu", vctx, video,
 					sizeof(struct camera2_shot_ext));
 			FIMC_BUG(1);
 		}
@@ -2074,9 +2074,9 @@ static void __is_buf_finish(struct vb2_buffer *vb)
 
 	if (IS_ENABLED(LOGICAL_VIDEO_NODE) &&
 			iq->mode == CAMERA_NODE_LOGICAL) {
-		mdbgv_lvn(3, "[%s][I%d]buf_finish: queue 0x%lx\n",
+		mdbgv_lvn(3, "[%s][I%u]buf_finish: queue \n",
 				ivc, iv,
-				vn_name[iv->id], index, iq);
+				vn_name[iv->id], index);
 #ifndef ENABLE_SKIP_PER_FRAME_MAP
 #ifdef ENABLE_LVN_DUMMYOUTPUT
 		/* release input */
@@ -2228,7 +2228,7 @@ int is_start_streaming(struct vb2_queue *vbq, unsigned int count)
 
 	if (iq->buf_rdycount &&
 			!test_bit(IS_QUEUE_BUFFER_READY, &iq->state)) {
-		err("[%s] need at least %u buffers", iq->name);
+		err("[%s] need at least buffers", iq->name);
 		return -EINVAL;
 	}
 
@@ -2704,7 +2704,7 @@ int is_video_open(struct file *file)
 	ivc = is_vctx_open(file, iv, instance, iv->subdev_id, vn_name[iv->id]);
 	if (IS_ERR_OR_NULL(ivc)) {
 		ret = PTR_ERR(ivc);
-		err("failure in open_vctx(): %d", instance, ret);
+		err("failure in open_vctx(): %d", instance);
 		goto err_vctx_open;
 	}
 
@@ -3034,7 +3034,7 @@ int is_vidioc_reqbufs(struct file *file, void* fh,
 	if (!b->count) {
 		ret = CALL_QOPS(iq, reqbufs, ivc->device, iq, b->count);
 		if (ret) {
-			mverr("failure in reqbufs QOP", ivc, iv, ret);
+			mverr("failure in reqbufs QOP", ivc, iv);
 			return ret;
 		}
 	}
@@ -3354,13 +3354,13 @@ int is_vidioc_g_ctrl(struct file *file, void * fh, struct v4l2_control *a)
 		if (iv->video_type != IS_VIDEO_TYPE_LEADER) {
 			a->value = is_g_ctrl_completes(file);
 		} else {
-			mierr("unsupported ioctl(%lx, %d)", instance,
+			mierr("unsupported ioctl(%x, %d)", instance,
 						a->id, a->id & 0xff);
 			return -EINVAL;
 		}
 		break;
 	default:
-		mierr("unsupported ioctl(%lx, %d)", instance, a->id,
+		mierr("unsupported ioctl(%x, %d)", instance, a->id,
 							a->id & 0xff);
 		return -EINVAL;
 	}
@@ -3380,6 +3380,7 @@ static int is_g_ctrl_capture_meta(struct file *file, struct v4l2_ext_control *ex
 	u32 size, fcount;
 	ulong meta_kva = 0, cap_shot_kva;
 	int dma_buf_fd, ret;
+	struct iosys_map map = IOSYS_MAP_INIT_VADDR((void *)meta_kva);
 
 	mdbgv_video(ivc, iv, __func__);
 
@@ -3401,8 +3402,15 @@ static int is_g_ctrl_capture_meta(struct file *file, struct v4l2_ext_control *ex
 		goto err_get_dbuf;
 	}
 
-	meta_kva = (ulong)dma_buf_vmap(dma_buf);
-	if (IS_ERR_OR_NULL((void *)meta_kva)) {
+	ret = (ulong)dma_buf_vmap(dma_buf, &map);
+	if (ret < 0) {
+		err("Failed to dma_buf_vmap, ret = %d", ret);
+		ret = -ENOMEM;
+		goto err_vmap;
+	}
+
+	meta_kva = (ulong)map.vaddr;
+	if (!meta_kva) {
 		err("Failed to get kva %ld", meta_kva);
 		ret = -ENOMEM;
 		goto err_vmap;
@@ -3411,7 +3419,7 @@ static int is_g_ctrl_capture_meta(struct file *file, struct v4l2_ext_control *ex
 	/* To start the end of camera2_shot_ext */
 	cap_shot_kva = meta_kva + sizeof(struct camera2_shot_ext);
 
-	mdbgv_ischain("%s: request capture meta update. fcount(%d), size(%d), addr(%llx)\n",
+	mdbgv_ischain("%s: request capture meta update. fcount(%d), size(%d), addr(%lx)\n",
 		ivc, __func__, fcount, size, cap_shot_kva);
 
 	ret = is_ischain_g_ddk_capture_meta_update(group, device, fcount, size, (ulong)cap_shot_kva);
@@ -3421,8 +3429,8 @@ static int is_g_ctrl_capture_meta(struct file *file, struct v4l2_ext_control *ex
 	}
 
 p_err:
-	if (!IS_ERR_OR_NULL((void *) dma_buf)) {
-		dma_buf_vunmap(dma_buf, (void *)meta_kva);
+	if (!IS_ERR_OR_NULL((void *) dma_buf) && meta_kva != 0) {
+		dma_buf_vunmap(dma_buf, &map);
 		meta_kva = 0;
 	}
 
@@ -3554,7 +3562,7 @@ static int is_s_ctrl_camera_type(struct file *file, struct v4l2_control *a)
 		else
 			idi->interface->fw_boot_mode = WARM_BOOT;
 	} else {
-		mverr("invalid camera type", ivc, iv, a->id);
+		mverr("invalid camera type", ivc, iv);
 		return -EINVAL;
 	}
 
@@ -3679,7 +3687,7 @@ int is_vidioc_s_ctrl(struct file *file, void *fh, struct v4l2_control *a)
 		if (iv->video_type == IS_VIDEO_TYPE_LEADER) {
 			set_bit(IS_GROUP_REQUEST_FSTOP, &ivc->group->state);
 		} else {
-			mierr("unsupported ioctl(%lx, %d)", instance,
+			mierr("unsupported ioctl(%x, %d)", instance,
 						a->id, a->id & 0xff);
 			return -EINVAL;
 		}
@@ -3771,7 +3779,7 @@ int is_vidioc_s_ctrl(struct file *file, void *fh, struct v4l2_control *a)
 	default:
 		ret = is_vender_vidioc_s_ctrl(ivc, a);
 		if (ret) {
-			mierr("unsupported ioctl(%lx, %d)", instance, a->id,
+			mierr("unsupported ioctl(%x, %d)", instance, a->id,
 								a->id & 0xff);
 			return -EINVAL;
 		}

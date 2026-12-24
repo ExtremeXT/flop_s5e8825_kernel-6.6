@@ -12,7 +12,7 @@
  */
 
 #include <linux/delay.h>
-#include <linux/soc/samsung/exynos-soc.h>
+#include <soc/samsung/exynos/exynos-soc.h>
 #include "sfr/is-sfr-mcfp-v10_20.h"
 #include "is-hw-api-mcfp-v10_20.h"
 #include "is-hw-common-dma.h"

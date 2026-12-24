@@ -18,6 +18,7 @@
 #include "is-dt.h"
 #include "is-sysfs.h"
 #include "is-notifier.h"
+#include "is-vendor-interface.h"
 
 #include <linux/device.h>
 #include <linux/vmalloc.h>
@@ -2705,9 +2706,25 @@ void is_vender_store_af(struct is_vender *vender, struct tof_data_t *data){
 #endif
 
 void is_vendor_store_tof_info(struct is_vender *vender, struct tof_info_t *info){
+	int ret;
 	struct is_vender_specific *specific;
 	specific = vender->private_data;
 
-	copy_from_user(&specific->tof_info, info, sizeof(struct tof_info_t));
+	ret = copy_from_user(&specific->tof_info, info, sizeof(struct tof_info_t));
 	return;
 }
+
+int is_vendor_register_ops(struct is_vendor_interface_ops *ops)
+{
+	struct is_core *core = is_get_is_core();
+
+	if (!core) {
+		err("is_core is not yet initialized");
+		return -EFAULT;
+	}
+
+	core->vender.is_vendor_interface_ops = ops;
+
+	return 0;
+}
+EXPORT_SYMBOL_GPL(is_vendor_register_ops);

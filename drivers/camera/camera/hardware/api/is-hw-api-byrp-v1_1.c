@@ -13,7 +13,7 @@
 
 
 #include <linux/delay.h>
-#include <linux/soc/samsung/exynos-soc.h>
+#include <soc/samsung/exynos/exynos-soc.h>
 #include "is-hw-api-byrp.h"
 #include "is-hw-common-dma.h"
 #include "is-hw.h"
@@ -227,7 +227,7 @@ int byrp_hw_wait_idle(void __iomem *base)
 	int0_all = BYRP_GET_R(base, BYRP_R_INT_REQ_INT0_STATUS);
 	int1_all = BYRP_GET_R(base, BYRP_R_INT_REQ_INT1_STATUS);
 
-	info_hw("[BYRP] idle status after disable (total: %d, curr: %d, idle: %d, int0: 0x%X, int1: 0x%X)\n",
+	info_hw("[BYRP] idle status after disable (idle: %d, int0: 0x%X, int1: 0x%X)\n",
 			idle, int0_all, int1_all);
 
 	return ret;

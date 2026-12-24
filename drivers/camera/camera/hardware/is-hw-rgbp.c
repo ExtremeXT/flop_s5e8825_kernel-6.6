@@ -803,7 +803,7 @@ static void __is_hw_rgbp_check_size(struct is_hw_ip *hw_ip, struct rgbp_param_se
 		output->width, output->height);
 	msdbgs_hw(2, "dma_output: format(%d),crop_size(%dx%d)\n", instance, hw_ip,
 		output_dma->format, output_dma->dma_crop_width, output_dma->dma_crop_height);
-	msdbgs_hw(2, "[%d]<<< hw_rgbp_check_size <<<\n", instance, hw_ip);
+	msdbgs_hw(2, "<<< hw_rgbp_check_size <<<\n", instance, hw_ip);
 }
 
 static int __is_hw_rgbp_bypass(struct is_hw_ip *hw_ip, u32 set_id)

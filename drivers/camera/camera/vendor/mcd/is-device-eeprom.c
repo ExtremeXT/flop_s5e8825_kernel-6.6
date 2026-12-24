@@ -46,14 +46,19 @@
  * published by the Free Software Foundation.
  */
 
-static int sensor_eeprom_probe(struct i2c_client *client,
-	const struct i2c_device_id *id)
+static int sensor_eeprom_probe(struct i2c_client *client)
 {
 	struct is_core *core;
 	static bool probe_retried = false;
 	struct is_device_eeprom *eeprom;
 	struct is_vender_specific *specific;
 	struct device *is_dev;
+	const struct i2c_device_id *id = i2c_client_get_device_id(client);
+
+	if (!id) {
+		probe_err("id is NULL");
+		return -ENODEV;
+	}
 
 	is_dev = is_get_is_dev();
 
@@ -115,11 +120,9 @@ probe_defer:
 
 }
 
-static int sensor_eeprom_remove(struct i2c_client *client)
+static void sensor_eeprom_remove(struct i2c_client *client)
 {
-	int ret = 0;
-
-	return ret;
+	return;
 }
 
 #ifdef CONFIG_OF

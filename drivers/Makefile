@@ -283,6 +283,8 @@ obj-y += vibrator/awinic/aw8622x/
 obj-y += vibrator/common/
 obj-y += vibrator/common/inputff/
 obj-y += optics/
+obj-y += jsqz/
+obj-y += mcfrc/
 
 obj-y += wlan/platform/
 #obj-$(CONFIG_CNSS2) += wlan/platform/cnss2

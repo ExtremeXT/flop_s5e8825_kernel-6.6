@@ -22,7 +22,7 @@ static int control_flash_gpio(u32 gpio, int val) {
 			printk(KERN_ERR "gpio request fail %d", gpio);
 			return ret;
 		}
-		__gpio_set_value(gpio, val);
+		gpio_set_value(gpio, val);
 		gpio_free(gpio);
 	}
 

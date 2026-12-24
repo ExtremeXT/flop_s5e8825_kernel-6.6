@@ -14,9 +14,9 @@
 #include <linux/delay.h>
 #include <linux/wait.h>
 
-#include <soc/samsung/debug-snapshot.h>
+#include <soc/samsung/exynos/debug-snapshot.h>
 #include <soc/samsung/exynos-bcm_dbg.h>
-#include <soc/samsung/memlogger.h>
+#include <soc/samsung/exynos/memlogger.h>
 
 #include "is-config.h"
 #include "is-debug.h"
@@ -474,8 +474,8 @@ void is_dbg_draw_digit(struct is_debug_dma_info *dinfo, u64 digit)
 	u32 bytesperline, pixelsize;
 
 	if (!dinfo || !dinfo->addr) {
-		err("Invalid parameters. dinfo(0x%lx) addr(0x%lx)\n",
-				dinfo, dinfo ? dinfo->addr : 0);
+		err("Invalid parameters. dinfo  addr(0x%lx)\n",
+				dinfo ? dinfo->addr : 0);
 		return;
 	}
 
@@ -681,7 +681,7 @@ int is_debug_memlog_alloc_dump(phys_addr_t paddr, size_t size, const char *name)
 	strncpy(is_debug.mobj_dump[idx].name, name, (PATH_MAX - 1));
 	atomic_inc(&is_debug.mobj_dump_nums);
 
-	info("[MEMLOG][I:%d] memlog_alloc_dump for %s(addr:0x%x, size:0x%x)\n",
+	info("[MEMLOG][I:%d] memlog_alloc_dump for %s(addr:0x%llx, size:0x%zx)",
 			atomic_read(&is_debug.mobj_dump_nums), name, paddr, size);
 
 	return 0;
@@ -695,7 +695,7 @@ void is_debug_memlog_dump_cr_all(int log_level)
 	for (i = 0; i < nums; i++) {
 		if (is_debug.mobj_dump[i].obj) {
 			memlog_do_dump(is_debug.mobj_dump[i].obj, log_level);
-			info("[MEMLOG][Lv:%d][I:%d] %s CR dumped(addr:0x%x, size:0x%x)\n",
+			info("[MEMLOG][Lv:%d][I:%d] %s CR dumped(addr:0x%llx, size:0x%zx)",
 					log_level, i,
 					is_debug.mobj_dump[i].name,
 					is_debug.mobj_dump[i].paddr,
@@ -1253,7 +1253,7 @@ int is_debug_info_dump(struct seq_file *s, struct is_debug_event *debug_event)
 				critical_done = 1;
 
 			tv = ktime_to_timespec64(log_print->time);
-			seq_printf(s, "[%d][%6ld.%06ld] num(%d) ", log_print->cpu,
+			seq_printf(s, "[%d][%6lld.%06ld] num(%d) ", log_print->cpu,
 				tv.tv_sec, tv.tv_nsec / 1000, log_print->log_num);
 			seq_printf(s, "%s\n", log_print->dbg_msg);
 
@@ -1296,9 +1296,9 @@ void is_debug_s2d(bool en_s2d, const char *fmt, ...)
 		dump_stack();
 
 		if (dbg_snapshot_expire_watchdog() < 0)
-			panic("DSS doesn't support S2D", buf);
+			panic("DSS doesn't support S2D %s", buf);
 	} else {
-		panic(buf);
+		panic("%s", buf);
 	}
 }
 EXPORT_SYMBOL(is_debug_s2d);

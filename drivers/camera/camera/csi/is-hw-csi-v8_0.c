@@ -970,7 +970,7 @@ int csi_hw_g_dma_common_frame_id(u32 __iomem *base_reg, u32 batch_num, u32 *fram
 	frame_id[1] = merge_f_id >> 32;
 
 	dbg_common(is_get_debug_param(IS_DEBUG_PARAM_CSI),
-		"[CSI]", " f_id_dec: cnt(%d), prev(%x, %x), cur(%x, %x), merge(%lx)\n",
+		"[CSI]", " f_id_dec: cnt(%d), prev(%x, %x), cur(%x, %x), merge(%llx)\n",
 		cnt, prev_f_id_0, prev_f_id_1, cur_f_id_0, cur_f_id_1, merge_f_id);
 
 	return 0;

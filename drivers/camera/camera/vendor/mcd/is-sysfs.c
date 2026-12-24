@@ -1186,7 +1186,7 @@ static ssize_t camera_af_hall_show(char *buf, enum is_cam_info_index cam_index)
 
 	ret = CALL_ACTUATOROPS(actuator, get_hall_value, actuator->subdev, &hall_value);
 	if (ret) {
-		err("[%s] actuator read af hall fail\n", sensor_id);
+		err("[%d] actuator read af hall fail\n", sensor_id);
 		goto p_err;
 	}
 
@@ -3454,8 +3454,7 @@ static ssize_t camera_ois_autotest_show(struct device *dev,
 		return sprintf(buf, "%s\n", wide_buffer);
 	} else {
 		err("OIS power is not enabled.");
-		return sprintf(buf, "%s,%d,%s,%d\n", "fail", sin_x, "fail", sin_y,
-			"fail", sin_x_2nd, "fail", sin_y_2nd, "fail", sin_x_3rd, "fail", sin_y_3rd);
+		return sprintf(buf, "%s,%d,%s,%d\n", "fail", sin_x, "fail", sin_y);
 	}
 }
 
@@ -3640,7 +3639,7 @@ static ssize_t camera_ois_rawdata_store(struct device *dev,
 
 	if (check_ois_power) {
 		if (count > MAX_GYRO_EFS_DATA_LENGTH || count == 0) {
-			err("%s count is abnormal, count = %d", __func__, count);
+			err("%s count is abnormal, count = %zu", __func__, count);
 			return 0;
 		}
 
@@ -4091,7 +4090,7 @@ static ssize_t camera_ois_read_ext_clock_show(struct device *dev,
 		err("OIS power is not enabled.");
 	}
 
-	return sprintf(buf, "%ld\n", clock);
+	return sprintf(buf, "%u\n", clock);
 }
 
 static ssize_t camera_ois_rear3_read_cross_talk_show(struct device *dev,
@@ -5271,7 +5270,7 @@ int is_create_sysfs(struct is_core *core)
 	svc_cheating_prevent_device_file_create();
 
 	if (camera_class == NULL) {
-		camera_class = class_create(THIS_MODULE, "camera");
+		camera_class = class_create("camera");
 		if (IS_ERR(camera_class)) {
 			pr_err("Failed to create class(camera)!\n");
 			return PTR_ERR(camera_class);

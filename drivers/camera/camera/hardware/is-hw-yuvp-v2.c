@@ -776,7 +776,7 @@ static void __is_hw_yuvp_check_size(struct is_hw_ip *hw_ip, struct yuvp_param_se
 		output->crop_offset_x, output->crop_offset_y,
 		output->crop_width, output->crop_height,
 		output->width, output->height);
-	msdbgs_hw(2, "[%d]<<< hw_yuvp_check_size <<<\n", instance, hw_ip);
+	msdbgs_hw(2, "<<< hw_yuvp_check_size <<<\n", instance, hw_ip);
 }
 
 static int __is_hw_yuvp_bypass(struct is_hw_ip *hw_ip, u32 set_id)

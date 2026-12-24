@@ -225,7 +225,7 @@ int print_req_work_list(struct is_work_list *this)
 	err("[INF] req(%02X, %02d): ", this->id, this->work_request_cnt);
 
 	list_for_each_entry_safe(work, temp, &this->work_request_head, list) {
-		is_cont("%X([%d][G%X][F%d])->", work->msg.command,
+		is_cont("%X([%d][G%llx][F%d])->", work->msg.command,
 				work->msg.instance, work->msg.group, work->fcount);
 	}
 

@@ -1161,7 +1161,7 @@ void cstat_hw_s_fro(void __iomem *base, u32 num_buffer, unsigned long grp_mask)
 	if (prev_fro_en != fro_en) {
 		info_hw("[CSTAT] FRO: %d -> %d\n", prev_fro_en, fro_en);
 		if (fro_en)
-			info_hw("[CSTAT] FRO ON. num_buffer %d grp_mask 0x%X\n",
+			info_hw("[CSTAT] FRO ON. num_buffer %d grp_mask 0x%lX\n",
 					num_buffer, grp_mask);
 		/* fro core reset */
 		CSTAT_SET_R_DIRECT(base, CSTAT_R_FRO_SW_RESET, 1);
@@ -1428,7 +1428,7 @@ int cstat_hw_create_dma(void __iomem *base, enum cstat_dma_id dma_id,
 			byr_fmt_map, yuv_fmt_map, rgb_fmt_map,
 			/* state */0);
 
-	dbg_hw(2, "[CSTAT][%s] created. id %d BYR 0x%X YUV 0x%X RGB 0x%X\n",
+	dbg_hw(2, "[CSTAT][%s] created. id %d BYR 0x%lX YUV 0x%lX RGB 0x%lX\n",
 			cstat_dmas[dma_id].name, dma_id,
 			byr_fmt_map, yuv_fmt_map, rgb_fmt_map);
 
@@ -1464,6 +1464,8 @@ static inline bool cstat_hw_is_yuv(u32 hw_format, u32 hw_order)
 		/* 8bit RGB planar format is handled as YUV444 3p format */
 		if (hw_order == DMA_INOUT_ORDER_BGR)
 			return true;
+		else
+			return false;
 	default:
 		return false;
 	}
@@ -1519,6 +1521,7 @@ int cstat_hw_s_rdma_cfg(struct is_common_dma *dma,
 		break;
 	case 1: /* SBWC_LOSSYLESS_32B/64B */
 		hdr_stride_1p = is_hw_dma_get_header_stride(width, CSTAT_COMP_BLOCK_WIDTH, 16);
+		fallthrough;
 	case 2: /* SBWC_LOSSY_32B/64B */
 		stride_1p = is_hw_dma_get_payload_stride(cfg.sbwc_en, pixel_size, width,
 				comp_64b_align, lossy_byte32num,
@@ -1579,7 +1582,7 @@ int cstat_hw_s_rdma_cfg(struct is_common_dma *dma,
 	dbg_hw(2, "[CSTAT][%s]sbwc_cfg: en %d 64b_align %d byte32num %d\n",
 			dma->name,
 			cfg.sbwc_en, comp_64b_align, lossy_byte32num);
-	dbg_hw(2, "[CSTAT][%s]dma_addr: img[0] 0x%lx\n",
+	dbg_hw(2, "[CSTAT][%s]dma_addr: img[0] 0x%x\n",
 			dma->name,
 			cfg.addrs[0]);
 
@@ -1776,8 +1779,10 @@ static void cstat_hw_s_conv_cfg(void __iomem *base, u32 hw_format)
 	switch (hw_format) {
 	case DMA_INOUT_FORMAT_YUV420:
 		en_420 = true;
+		fallthrough;
 	case DMA_INOUT_FORMAT_YUV422:
 		en_422 = true;
+		fallthrough;
 	case DMA_INOUT_FORMAT_YUV444:
 		en_yuv = true;
 		break;
@@ -1916,7 +1921,7 @@ int cstat_hw_s_wdma_cfg(void __iomem *base, struct is_common_dma *dma,
 	dbg_hw(2, "[CSTAT][%s]stride_cfg: img %d\n",
 			dma->name,
 			stride_1p);
-	dbg_hw(2, "[CSTAT][%s]dma_addr: img[0] 0x%lx\n",
+	dbg_hw(2, "[CSTAT][%s]dma_addr: img[0] 0x%x\n",
 			dma->name,
 			cfg.addrs[0]);
 

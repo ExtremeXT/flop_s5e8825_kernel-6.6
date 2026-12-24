@@ -262,7 +262,7 @@ skip_get_module:
 			if (!im->pinned_setfile[position])
 				refcount_set(&im->refcount_setfile[position], 1);
 
-			minfo("preloaded(%ldus) %s is ready to use, size: 0x%zx(0x%zx)\n", device,
+			minfo("preloaded(%lldus) %s is ready to use, size: 0x%zx(0x%zx)\n", device,
 							PABLO_KTIME_US_DELTA_NOW(time_to_ready),
 							module->setfile_name,
 							module->setfile_pb->size,
@@ -299,7 +299,7 @@ skip_get_module:
 			if (!im->pinned_setfile[position])
 				refcount_set(&im->refcount_setfile[position], 1);
 
-			minfo("reloaded(%ldus) %s is ready to use, size: 0x%zx(0x%zx)\n", device,
+			minfo("reloaded(%lldus) %s is ready to use, size: 0x%zx(0x%zx)\n", device,
 							PABLO_KTIME_US_DELTA_NOW(time_to_ready),
 							im->name_setfile[position],
 							im->pb_setfile[position]->size,
@@ -311,7 +311,7 @@ skip_get_module:
 		if (!im->pinned_setfile[position])
 			refcount_inc(&im->refcount_setfile[position]);
 
-		minfo("pinned(%ldus) %s is ready to use, size: 0x%zx\n", device,
+		minfo("pinned(%lldus) %s is ready to use, size: 0x%zx\n", device,
 					PABLO_KTIME_US_DELTA_NOW(time_to_ready),
 					im->name_setfile[position],
 					im->pb_setfile[position]->size);
@@ -1224,7 +1224,7 @@ p_sensor_config:
 	framerate = is_sensor_g_framerate(sensor);
 	ex_mode = is_sensor_g_ex_mode(sensor);
 
-	minfo("[ISC:D] binning(%d):%d\n", device, binning);
+	minfo("[ISC:D] binning(%d)\n", device, binning);
 
 	if (test_bit(IS_ISCHAIN_REPROCESSING, &device->state))
 		bns_binning = 1000;
@@ -3920,7 +3920,7 @@ static int is_ischain_group_shot(struct is_device_ischain *device,
 	struct is_frame *frame;
 	enum is_frame_state next_state = FS_PROCESS;
 
-	mgrdbgs(4, " %s\n", group, group, check_frame, check_frame->index, __func__);
+	mgrdbgs(4, " %u\n", group, group, check_frame, check_frame->index);
 
 	frame = is_ischain_check_frame(group, check_frame);
 	if (IS_ERR_OR_NULL(frame)) {

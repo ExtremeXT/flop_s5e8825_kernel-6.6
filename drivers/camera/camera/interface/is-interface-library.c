@@ -30,7 +30,7 @@
 #include "votf/camerapp-votf.h"
 #include "is-debug.h"
 #if IS_ENABLED(CONFIG_EXYNOS_MEMORY_LOGGER)
-#include <soc/samsung/memlogger.h>
+#include <soc/samsung/exynos/memlogger.h>
 #endif
 
 static int debug_ddk;
@@ -376,7 +376,7 @@ static void mblk_init(struct lib_mem_block *mblk, struct is_priv_buf *pb,
 	strlcpy(mblk->name, name, sizeof(mblk->name));
 	mblk->type = type;
 
-	info_lib("memory block %s - kva: 0x%pK, dva: %pad, size: %zu\n",
+	info_lib("memory block %s - kva: 0x%lu, dva: %pad, size: %zu\n",
 			mblk->name, mblk->kva_base,
 			&mblk->dva_base, mblk->pb->size);
 
@@ -760,7 +760,7 @@ static int mblk_dva(struct lib_mem_block *mblk, ulong kva, u32 *dva)
 		return -EINVAL;
 
 	if ((kva < mblk->kva_base) || (kva >= (mblk->kva_base + mblk->pb->size))) {
-		err_lib("invalid DVA request - kva: 0x%pK", kva);
+		err_lib("invalid DVA request - kva: 0x%lu", kva);
 		*dva = 0;
 		WARN_ON(1);
 
@@ -2223,9 +2223,8 @@ void is_flush_ddk_thread(void)
 
 			ret = kthread_stop(lib->task_taaisp[i].task);
 			if (ret) {
-				err_lib("kthread_stop fail (%d): state(%ld), exit_code(%d), exit_state(%d)",
+				err_lib("kthread_stop fail (%d): exit_code(%d), exit_state(%d)",
 					ret,
-					lib->task_taaisp[i].task->state,
 					lib->task_taaisp[i].task->exit_code,
 					lib->task_taaisp[i].task->exit_state);
 			}
@@ -3075,7 +3074,7 @@ void set_os_system_funcs(os_system_func_t *funcs)
 
 	funcs[24] = (os_system_func_t)is_svc_spin_lock_save;
 	funcs[25] = (os_system_func_t)is_svc_spin_unlock_restore;
-	funcs[26] = (os_system_func_t)get_random_int;
+	funcs[26] = (os_system_func_t)get_random_u32;
 	funcs[27] = (os_system_func_t)is_add_task;
 
 	funcs[28] = (os_system_func_t)is_get_usec;

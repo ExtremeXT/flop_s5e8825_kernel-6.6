@@ -52,6 +52,7 @@ struct is_vender {
 	int closing_hint;
 	int isp_max_width;
 	int isp_max_height;
+	struct is_vendor_interface_ops *is_vendor_interface_ops;
 };
 
 enum {

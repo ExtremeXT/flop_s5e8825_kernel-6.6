@@ -934,7 +934,7 @@ void is_sensor_ctl_frame_evt(struct is_device_sensor *device)
 				memset(&hall_data, 0, sizeof(hall_data));
 				ret = CALL_OISOPS(sensor_peri->mcu->ois, ois_get_hall_data, sensor_peri->subdev_mcu, &hall_data);
 				if (ret < 0) {
-					err("[SEN:%d] v4l2_subdev_call(ois_get_hall_data) is fail(%d)", ret);
+					err("[%s] v4l2_subdev_call(ois_get_hall_data) is fail(%d)", module->sensor_name, ret);
 					goto p_err;
 				}
 

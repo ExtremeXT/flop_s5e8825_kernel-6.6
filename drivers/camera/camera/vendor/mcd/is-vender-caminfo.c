@@ -320,7 +320,7 @@ static long is_vender_caminfo_ioctl(struct file *file, unsigned int cmd, unsigne
 	mutex_lock(&p_vender_caminfo->mlock);
 
 	if (cmd != IS_CAMINFO_IOCTL_COMMAND) {
-		err("%s : not support cmd:%x, arg:%x", __func__, cmd, arg);
+		err("%s : not support cmd:%x, arg:%lx", __func__, cmd, arg);
 		ret = -EINVAL;
 		goto EXIT;
 	}
@@ -385,7 +385,7 @@ static long is_vender_caminfo_ioctl(struct file *file, unsigned int cmd, unsigne
 		break;
 #endif
 	default:
-		err("%s : not support cmd number:%u, arg:%x", __func__, ioctl_cmd.cmd, arg);
+		err("%s : not support cmd number:%u, arg:%lx", __func__, ioctl_cmd.cmd, arg);
 		ret = -EINVAL;
 		break;
 	}

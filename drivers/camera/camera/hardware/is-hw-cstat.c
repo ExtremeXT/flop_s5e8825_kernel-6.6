@@ -173,11 +173,11 @@ static int is_hw_cstat_dbg_set(const char *val, const struct kernel_param *kp)
 
 		ret = kstrtoul(argv[1], 0, &dbg_info.dma_id);
 		if (ret) {
-			err("Invalid dma_id %d ret %d", dbg_info.dma_id, ret);
+			err("Invalid dma_id %lu ret %d", dbg_info.dma_id, ret);
 			goto func_exit;
 		}
 
-		info("Disable WDMA: 0x%x\n", dbg_info.dma_id);
+		info("Disable WDMA: 0x%lx\n", dbg_info.dma_id);
 
 		break;
 	default:
@@ -259,7 +259,7 @@ static inline void is_hw_cstat_frame_end(struct is_hw_ip *hw_ip, u32 instance, b
 		e_id = EVENT_CSTAT_FRAME_END;
 	} else {
 		e_id = EVENT_CSTAT_FRAME_END_REG_WRITE_FAILURE;
-		mswarn_hw("[F%d] CONFIG_LOCK_DELAY 0x%x 0x%x", instance, hw_ip,
+		mswarn_hw("[F%d] CONFIG_LOCK_DELAY 0x%lx 0x%lx", instance, hw_ip,
 				hw_fcount,
 				hw->irq_state[CSTAT_INT1],
 				hw->irq_state[CSTAT_INT2]);
@@ -338,7 +338,7 @@ static inline void is_hw_cstat_end_notifier(struct is_hw_ip *hw_ip, u32 instance
 	/* cache invalidate */
 	pb = frame->pb_output;
 	CALL_BUFOP(pb, sync_for_cpu, pb, 0, pb->size, DMA_FROM_DEVICE);
-	msdbg_hw(2, "[F%d][%s] cache invalidate: kva 0x%lx, size: %d", instance, hw_ip,
+	msdbg_hw(2, "[F%d][%s] cache invalidate: kva %p, size: %zu", instance, hw_ip,
 		 frame->fcount, sd->name, frame->pb_output->kva, frame->pb_output->size);
 
 	stat = &hw->stat[frame->index];
@@ -438,7 +438,7 @@ static int is_hw_cstat_isr1(u32 hw_id, void *data)
 	}
 
 	if (!test_bit(HW_OPEN, &hw_ip->state) || !test_bit(HW_RUN, &hw_ip->state)) {
-		mserr_hw("[INT1][F%d] invalid HW state 0x%x src 0x%lx 0x%lx", instance, hw_ip,
+		mserr_hw("[INT1][F%d] invalid HW state 0x%lx src 0x%lx 0x%lx", instance, hw_ip,
 				hw_fcount, hw_ip->state, int1, int2);
 		atomic_dec(&hw->isr_run_count);
 		wake_up(&hw->isr_wait_queue);
@@ -560,7 +560,7 @@ static int is_hw_cstat_isr1(u32 hw_id, void *data)
 	}
 skip_isr_event:
 	if (int_status)
-		mswarn_hw("[F%d] invalid interrupt: event_state(%d), int_status(%x)",
+		mswarn_hw("[F%d] invalid interrupt: event_state(%lu), int_status(%x)",
 				instance, hw_ip, hw_fcount, hw->event_state, int_status);
 
 
@@ -640,7 +640,7 @@ static int is_hw_cstat_isr2(u32 hw_id, void *data)
 	msdbg_hw(2, "[INT2][F%d] src 0x%x\n", instance, hw_ip, hw_fcount, src);
 
 	if (!test_bit(HW_CONFIG, &hw_ip->state) || test_bit(HW_SUSPEND, &hw_ip->state)) {
-		msinfo_hw("[INT2] Ignore ISR before init_shot 0x%lx\n",
+		msinfo_hw("[INT2] Ignore ISR before init_shot 0x%x\n",
 				instance, hw_ip, src);
 		atomic_dec(&hw->isr_run_count);
 		wake_up(&hw->isr_wait_queue);
@@ -649,7 +649,7 @@ static int is_hw_cstat_isr2(u32 hw_id, void *data)
 	}
 
 	if (!test_bit(HW_OPEN, &hw_ip->state) || !test_bit(HW_RUN, &hw_ip->state)) {
-		mserr_hw("[INT2][F%d] invalid HW state 0x%x src 0x%x", instance, hw_ip,
+		mserr_hw("[INT2][F%d] invalid HW state 0x%lx src 0x%x", instance, hw_ip,
 				hw_fcount, hw_ip->state, src);
 		atomic_dec(&hw->isr_run_count);
 		wake_up(&hw->isr_wait_queue);
@@ -1537,7 +1537,7 @@ static void is_hw_cstat_s_stat_cfg(struct is_hw_ip *hw_ip, u32 instance,
 	for (sd_id = 0; sd_id < IS_CSTAT_SUBDEV_NUM; sd_id++) {
 		sd = &device->subdev_cstat[sd_id];
 		if (!test_bit(IS_SUBDEV_START, &sd->state)) {
-			mswarn_hw("[%s] Not in START state 0x%x", instance, hw_ip,
+			mswarn_hw("[%s] Not in START state 0x%lx", instance, hw_ip,
 					sd->name, sd->state);
 			continue;
 		}
@@ -1830,7 +1830,7 @@ static int is_hw_cstat_s_size_regs(struct is_hw_ip *hw_ip, struct cstat_param_se
 		size_cfg->bns_binning = 2000;
 		break;
 	default:
-		mserr_hw("unidentified bns_r(%d) use CSTAT_BNS_X2P0", p_set->instance_id, hw_ip);
+		mserr_hw("unidentified bns_r use CSTAT_BNS_X2P0", p_set->instance_id, hw_ip);
 		size_cfg->bns_binning = 2000;
 		break;
 	}
@@ -2361,7 +2361,7 @@ static int is_hw_cstat_apply_setfile(struct is_hw_ip *hw_ip, u32 scenario,
 		if (sensor_position < SENSOR_POSITION_MAX) {
 			cal_addr = hw->lib_support->minfo->kvaddr_cal[sensor_position];
 
-			msinfo_hw("load cal data, position: %d, addr: 0x%pK\n",
+			msinfo_hw("load cal data, position: %d, addr: 0x%lu\n",
 					instance, hw_ip, sensor_position, cal_addr);
 
 			ret = is_lib_isp_load_cal_data(&hw->lib[instance], instance, cal_addr);
@@ -2730,7 +2730,7 @@ static int is_hw_cstat_set_config(struct is_hw_ip *hw_ip, u32 chain_id,
 		msinfo_hw("[F:%d] CSTAT vhist_bypass(%d), vhist_grid(%d)\n",
 				instance, hw_ip, fcount,
 				cstat_config->vhist_bypass,
-				cstat_config->vhist_grid_num, cstat_config->vhist_grid_num);
+				cstat_config->vhist_grid_num);
 
 	memcpy(&hw->config, conf, sizeof(hw->config));
 

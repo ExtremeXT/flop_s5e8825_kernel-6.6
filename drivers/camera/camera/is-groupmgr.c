@@ -1362,7 +1362,7 @@ static void is_group_set_group_ops(struct is_group *leader_group, struct is_hard
 		g_ldr = g_ldr->next;
 	}
 
-	mginfo("%s: hw_map[0x%X]\n", leader_group, leader_group, __func__, hw->hw_map[instance]);
+	mginfo("%s: hw_map[0x%lX]\n", leader_group, leader_group, __func__, hw->hw_map[instance]);
 }
 
 

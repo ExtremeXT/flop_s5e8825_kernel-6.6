@@ -9,7 +9,7 @@
  * published by the Free Software Foundation.
  */
 
-#include <soc/samsung/debug-snapshot.h>
+#include <soc/samsung/exynos/debug-snapshot.h>
 
 #include "camerapp-debug.h"
 
@@ -27,9 +27,9 @@ void camerapp_debug_s2d(bool en_s2d, const char *fmt, ...)
 		dump_stack();
 
 		if (dbg_snapshot_expire_watchdog() < 0)
-			panic("DSS doesn't support S2D", buf);
+			panic("DSS doesn't support S2D: %s", buf);
 	} else {
-		panic(buf);
+		panic("%s", buf);
 	}
 }
 EXPORT_SYMBOL_GPL(camerapp_debug_s2d);

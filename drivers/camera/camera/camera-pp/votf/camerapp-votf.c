@@ -11,7 +11,6 @@
 
 #include <linux/delay.h>
 #include <linux/sched/clock.h>
-#include <linux/dma-iommu.h>
 #include "camerapp-votf.h"
 #include "camerapp-votf-reg.h"
 #include "camerapp-debug.h"
@@ -325,7 +324,7 @@ int votfitf_create_link(int src_ip, int dst_ip)
 
 	votf = get_votf_dev_by_ip(&src_vinfo);
 	if (!votf) {
-		votf_err("[IP0x%x]Failed to get votf dev", src_ip, __func__);
+		votf_err("[IP0x%x]Failed to get votf dev", src_ip);
 		return -EINVAL;
 	}
 
@@ -2164,16 +2163,13 @@ int votf_probe(struct platform_device *pdev)
 
 			if (votf->use_axi) {
 				ret = iommu_map(votf->domain, addr, addr,
-						0x10000, 0);
+						0x10000, IOMMU_READ | IOMMU_WRITE, GFP_KERNEL);
 				if (ret) {
 					dev_err(&pdev->dev,
 						"%s: iommu_map is fail(%d)",
 						__func__, ret);
 					return ret;
 				}
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0))
-				iommu_dma_reserve_iova(dev, addr, 0x10000);
-#endif
 			}
 
 			votf->votf_addr[ip] = ioremap(addr, 0x10000);

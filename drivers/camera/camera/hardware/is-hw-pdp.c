@@ -662,7 +662,7 @@ int pdp_set_param(struct v4l2_subdev *subdev, struct cr_set *regs, u32 regs_size
 	}
 
 	if (test_bit(IS_PDP_WAITING_IDLE, &pdp->state)) {
-		info("%s, skip PDP(%08x) RTA setting during streaming off", __func__, pdp->base);
+		info("%s, skip PDP(%pK) RTA setting during streaming off", __func__, pdp->base);
 		return 0;
 	}
 
@@ -670,7 +670,7 @@ int pdp_set_param(struct v4l2_subdev *subdev, struct cr_set *regs, u32 regs_size
 	pdp_hw_s_pdstat_path(pdp->base, true);
 
 	pdp_hw_g_corex_state(pdp->base, &corex_enable);
-	dbg_pdp(1, "state[0x%X], corex[%d]", pdp, pdp->state, corex_enable);
+	dbg_pdp(1, "state[0x%lX], corex[%d]", pdp, pdp->state, corex_enable);
 
 	if (test_bit(IS_PDP_SET_PARAM, &pdp->state) && corex_enable) {
 		dbg_pdp(0, "PDP(%pa) store RTA set, size(%d)\n", pdp, &pdp->regs_start, regs_size);
@@ -860,7 +860,7 @@ void __nocfi pdp_notify(struct v4l2_subdev *subdev, unsigned int type, void *dat
 			}
 		}
 		spin_unlock_irqrestore(&pdp->slock_paf_action, flag);
-
+		break;
 	default:
 		break;
 	}
@@ -2202,7 +2202,7 @@ static void is_hw_pdp_show_status(struct is_hw_ip *hw_ip, u32 instance)
 
 	pdp_hw_get_line(pdp->base, &total_line, &curr_line);
 	msinfo_hw("total_line:%d, curr_line:%d", instance, hw_ip,
-			pdp->id, total_line, curr_line);
+			total_line, curr_line);
 }
 
 static const struct v4l2_subdev_core_ops core_ops = {

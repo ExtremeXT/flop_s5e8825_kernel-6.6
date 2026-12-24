@@ -43,7 +43,7 @@
 #endif
 #endif
 #include <linux/cpuidle.h>
-#include <linux/soc/samsung/exynos-soc.h>
+#include <soc/samsung/exynos/exynos-soc.h>
 #include <soc/samsung/bts.h>
 #if IS_ENABLED(CONFIG_CMU_EWF)
 #include <soc/samsung/cmu_ewf.h>
@@ -51,18 +51,20 @@
 
 #include <linux/of_fdt.h>
 #include <linux/of_reserved_mem.h>
+#include <linux/panic_notifier.h>
 
-#include <soc/samsung/exynos-itmon.h>
+#include <soc/samsung/exynos/exynos-itmon.h>
 
 #if IS_ENABLED(CONFIG_EXYNOS_SNAPSHOT)
 #include <linux/exynos-ss.h>
 #elif defined(CONFIG_DEBUG_SNAPSHOT)
 #include <linux/debug-snapshot.h>
 #endif
-#include <soc/samsung/debug-snapshot.h>
+#include <soc/samsung/exynos/debug-snapshot.h>
 #include <soc/samsung/exynos-bcm_dbg.h>
-#include <soc/samsung/exynos-sci_dbg.h>
+#if IS_ENABLED(CONFIG_ION)
 #include <linux/ion.h>
+#endif
 
 #include "is-resourcemgr.h"
 #include "is-hw.h"
@@ -289,7 +291,7 @@ static int pablo_rscmgr_init_log_rmem(struct is_resourcemgr *rscmgr, struct rese
 	memset((void *)rscmgr->minfo.kvaddr_debug, 0x0, rmem->size - 1);
 	dbg_snapshot_add_bl_item_info("log_camera", rmem->base, rmem->size);
 
-	probe_info("[RSC]log rmem(V/P/S): 0x%pK/%pap/%pap\n",
+	probe_info("[RSC]log rmem(V/P/S): 0x%luK/%pap/%pap\n",
 					rscmgr->minfo.kvaddr_debug,
 					&rmem->base, &rmem->size);
 
@@ -314,7 +316,7 @@ static int pablo_rscmgr_init_bin_rmem(struct is_resourcemgr *rscmgr, struct rese
 #endif
 
 	if (vm->size < LIB_SIZE) {
-		probe_err("insufficient bin rmem (0x%lx < 0x%lx)", vm->size, LIB_SIZE);
+		probe_err("insufficient bin rmem (0x%lx < 0x%x)", vm->size, LIB_SIZE);
 		return -ENOMEM;
 	}
 
@@ -324,7 +326,7 @@ static int pablo_rscmgr_init_bin_rmem(struct is_resourcemgr *rscmgr, struct rese
 
 	npages = pablo_bin_vm.size >> PAGE_SHIFT;
 	page = phys_to_page(pablo_bin_vm.phys_addr);
-	pages = pablo_malloc_array(npages, sizeof(struct page *), GFP_KERNEL);
+	pages = kmalloc_array(npages, sizeof(struct page *), GFP_KERNEL);
 	if (!pages) {
 		probe_err("failed to alloc pages: %d", npages);
 		return -ENOMEM;
@@ -333,22 +335,35 @@ static int pablo_rscmgr_init_bin_rmem(struct is_resourcemgr *rscmgr, struct rese
 	for (i = 0; i < npages; i++)
 		pages[i] = page++;
 
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0))
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0))
+	int ret = vmap_pages_range_noflush((unsigned long)pablo_bin_vm.addr,
+							(unsigned long)pablo_bin_vm.addr + get_vm_area_size(&pablo_bin_vm),
+									prot, pages, PAGE_SHIFT);
+	if (ret) {
+			probe_err("vmap_pages_range_noflush failed (err=%d)",
+						ret);
+			kfree(pages);
+			return -ENOMEM;
+	}
+#elif (LINUX_VERSION_CODE < KERNEL_VERSION(6, 6, 0) && LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0))
 	if (map_kernel_range((unsigned long)pablo_bin_vm.addr,
 				get_vm_area_size(&pablo_bin_vm), prot, pages) < 0) {
+		probe_err("failed to map rmem for binary");
+		kfree(pages);
+		return -ENOMEM;
 #else
 	if (map_vm_area(&pablo_bin_vm, prot, pages)) {
-#endif
 		probe_err("failed to map rmem for binary");
-		pablo_free(pages);
+		kfree(pages);
 		return -ENOMEM;
 	}
+#endif
 
 	probe_info("[RSC]bin rmem(V/P/S): 0x%pK/%pap/%pap\n",
 					pablo_bin_vm.addr,
 					&rmem->base, &rmem->size);
 
-	pablo_free(pages);
+	kfree(pages);
 
 	return 0;
 }
@@ -396,7 +411,7 @@ static int pablo_alloc_n_map(struct is_mem *mem, struct vm_struct *vm, pgprot_t 
 	struct page **pages;
 	struct page **tpages;
 
-	pages = pablo_malloc(sizeof(struct page *) * npages, GFP_KERNEL);
+	pages = vmalloc(sizeof(struct page *) * npages);
 	if (!pages) {
 		probe_err("failed to alloc pages: %d", npages);
 		return -ENOMEM;
@@ -408,7 +423,7 @@ static int pablo_alloc_n_map(struct is_mem *mem, struct vm_struct *vm, pgprot_t 
 	if (IS_ERR_OR_NULL(pb)) {
 		probe_err("failed to alloc buffer - addr: 0x%pK, size: 0x%lx",
 							vm->addr, vm->size);
-		pablo_free(pages);
+		vfree(pages);
 		return -ENOMEM;
 	}
 
@@ -419,7 +434,7 @@ static int pablo_alloc_n_map(struct is_mem *mem, struct vm_struct *vm, pgprot_t 
 		if (i >= npages) {
 			probe_err("failed to setup pages: %d", npages);
 			CALL_VOID_BUFOP(pb, free, pb);
-			pablo_free(pages);
+			vfree(pages);
 			return -EINVAL;
 		}
 
@@ -427,21 +442,37 @@ static int pablo_alloc_n_map(struct is_mem *mem, struct vm_struct *vm, pgprot_t 
 			*(tpages++) = page++;
 	}
 
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0))
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0))
+	int ret = vmap_pages_range_noflush((unsigned long)vm->addr,
+									(unsigned long)vm->addr + get_vm_area_size(vm),	
+								   prot, pages, PAGE_SHIFT);  
+	if (ret) {
+			probe_err("vmap_pages_range_noflush failed (err=%d)",
+					  ret);
+			vfree(pages);
+			CALL_VOID_BUFOP(pb, free, pb);
+			return -ENOMEM;
+	}
+#elif (LINUX_VERSION_CODE < KERNEL_VERSION(6, 6, 0) && LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0))
 	if (map_kernel_range((unsigned long)vm->addr,
 				get_vm_area_size(vm), prot, pages) < 0) {
-#else
-	if (map_vm_area(vm, prot, pages)) {
-#endif
+
 		probe_err("failed to map buffer - addr: 0x%pK, size: 0x%lx",
 							vm->addr, vm->size);
 		CALL_VOID_BUFOP(pb, free, pb);
-		pablo_free(pages);
+		vfree(pages);
 		return -ENOMEM;
 	}
-
+#else
+	if (map_vm_area(vm, prot, pages)) {
+		probe_err("failed to mapping between virt and phys for binary");
+		vfree(pages);
+		CALL_VOID_BUFOP(pb, free, pb);
+		return -ENOMEM;
+	}
+#endif
 	probe_info("[RSC]alloc & map(V/S): 0x%pK/0x%lx\n", vm->addr, vm->size);
-	pablo_free(pages);
+	vfree(pages);
 
 	return 0;
 }
@@ -629,13 +660,13 @@ static int is_resourcemgr_init_mem(struct is_resourcemgr *resourcemgr)
 		resourcemgr->minfo.phaddr_dummy =
 			CALL_BUFOP(minfo->pb_dummy, phaddr, minfo->pb_dummy);
 
-		probe_info("[RSC] Dummy buffer: dva(0x%pad) kva(0x%pK) pha(0x%pad)\n",
+		probe_info("[RSC] Dummy buffer: dva(0x%pad) kva(0x%lu) pha(0x%pad)\n",
 			&resourcemgr->minfo.dvaddr_dummy,
 			resourcemgr->minfo.kvaddr_dummy,
 			&resourcemgr->minfo.phaddr_dummy);
 	}
 
-	probe_info("[RSC] Kernel virtual for debug: 0x%pK\n", resourcemgr->minfo.kvaddr_debug);
+	probe_info("[RSC] Kernel virtual for debug: 0x%lu\n", resourcemgr->minfo.kvaddr_debug);
 	probe_info("[RSC] is_init_mem done\n");
 p_err:
 	return ret;
@@ -729,19 +760,19 @@ static int is_resourcemgr_init_dynamic_mem(struct is_resourcemgr *resourcemgr)
 	if (minfo->pb_taaisp) {
 		kva = CALL_BUFOP(minfo->pb_taaisp, kvaddr, minfo->pb_taaisp);
 		dva = CALL_BUFOP(minfo->pb_taaisp, dvaddr, minfo->pb_taaisp);
-		info("[RSC] TAAISP_DMA memory kva:0x%pK, dva: %pad\n", kva, &dva);
+		info("[RSC] TAAISP_DMA memory kva:0x%lu, dva: %pad\n", kva, &dva);
 	}
 
 	if (minfo->pb_tnr) {
 		kva = CALL_BUFOP(minfo->pb_tnr, kvaddr, minfo->pb_tnr);
 		dva = CALL_BUFOP(minfo->pb_tnr, dvaddr, minfo->pb_tnr);
-		info("[RSC] TNR_DMA memory kva:0x%pK, dva: %pad\n", kva, &dva);
+		info("[RSC] TNR_DMA memory kva:0x%lu, dva: %pad\n", kva, &dva);
 	}
 
 	if (minfo->pb_orbmch) {
 		kva = CALL_BUFOP(minfo->pb_orbmch, kvaddr, minfo->pb_orbmch);
 		dva = CALL_BUFOP(minfo->pb_orbmch, dvaddr, minfo->pb_orbmch);
-		info("[RSC] ORBMCH_DMA memory kva:0x%pK, dva: %pad\n", kva, &dva);
+		info("[RSC] ORBMCH_DMA memory kva:0x%lu, dva: %pad\n", kva, &dva);
 	}
 
 	info("[RSC] %s done\n", __func__);
@@ -794,14 +825,14 @@ static int is_resourcemgr_alloc_secure_mem(struct is_resourcemgr *resourcemgr)
 			/* 3aa/isp internal DMA buffer */
 			minfo->pb_taaisp_s = CALL_PTR_MEMOP(mem, alloc, mem->priv,
 					TAAISP_DMA_SIZE, "camera_heap",
-					ION_FLAG_CACHED | ION_EXYNOS_FLAG_PROTECTED);
+					ION_EXYNOS_FLAG_PROTECTED);
 			if (IS_ERR_OR_NULL(minfo->pb_taaisp_s)) {
 				err("failed to allocate buffer for TAAISP_DMA_S");
 				ret = -ENOMEM;
 				goto err_alloc_taaisp_s;
 			}
 
-			info("[RSC]memory_alloc(TAAISP_DMA_S): %08lx\n",
+			info("[RSC]memory_alloc(TAAISP_DMA_S): %08x\n",
 					TAAISP_DMA_SIZE);
 		} else {
 			minfo->pb_taaisp_s = NULL;
@@ -819,7 +850,7 @@ static int is_resourcemgr_alloc_secure_mem(struct is_resourcemgr *resourcemgr)
 				goto err_alloc_tnr_s;
 			}
 
-			info("[RSC]memory_alloc(TNR_DMA_S): %08lx\n", TNR_S_DMA_SIZE);
+			info("[RSC]memory_alloc(TNR_DMA_S): %08x\n", TNR_S_DMA_SIZE);
 		} else {
 			minfo->pb_tnr_s = NULL;
 		}
@@ -895,7 +926,7 @@ int is_heap_mem_alloc_dynamic(struct is_resourcemgr *resourcemgr,
 
 	if (type == IS_BIN_LIB_HINT_DDK) {
 		if (minfo->kvaddr_heap_ddk) {
-			info_lib("DDK heap is already allocated(addr:0x%pK), use it\n", minfo->kvaddr_heap_ddk);
+			info_lib("DDK heap is already allocated(addr:0x%lx), use it", minfo->kvaddr_heap_ddk);
 			return 0;
 		}
 
@@ -918,10 +949,10 @@ int is_heap_mem_alloc_dynamic(struct is_resourcemgr *resourcemgr,
 
 		minfo->kvaddr_heap_ddk = CALL_BUFOP(minfo->pb_heap_ddk, kvaddr, minfo->pb_heap_ddk);
 
-		info_lib("memory_alloc(DDK heap)(V/S): 0x%pK/0x%x", minfo->kvaddr_heap_ddk, heap_size);
+		info_lib("memory_alloc(DDK heap)(V/S): 0x%lx/0x%x", minfo->kvaddr_heap_ddk, heap_size);
 	} else if (type == IS_BIN_LIB_HINT_RTA) {
 		if (minfo->kvaddr_heap_rta) {
-			info_lib("RTA heap is already allocated(addr:0x%pK), use it\n", minfo->kvaddr_heap_rta);
+			info_lib("RTA heap is already allocated(addr:0x%lx), use it", minfo->kvaddr_heap_rta);
 			return 0;
 		}
 
@@ -937,7 +968,7 @@ int is_heap_mem_alloc_dynamic(struct is_resourcemgr *resourcemgr,
 
 		minfo->kvaddr_heap_rta = CALL_BUFOP(minfo->pb_heap_rta, kvaddr, minfo->pb_heap_rta);
 
-		info_lib("memory_alloc(RTA heap)(V/S): 0x%pK/0x%x\n", minfo->kvaddr_heap_rta, heap_size);
+		info_lib("memory_alloc(RTA heap)(V/S): 0x%lx/0x%x", minfo->kvaddr_heap_rta, heap_size);
 	}
 
 	return 0;
@@ -2352,7 +2383,7 @@ int is_resource_update_lic_sram(struct is_resourcemgr *resourcemgr, void *device
 	}
 
 p_skip_update_sram:
-	minfo("[RSC] LIC taa_sram([0]%d, [1]%d, [2]%d, [3]%d, [sum]%d)\n", ischain,
+	minfo("[RSC] LIC taa_sram([0]%zu, [1]%zu, [2]%zu, [3]%zu, [sum]%d)\n", ischain,
 		lic_sram->taa_sram[0],
 		lic_sram->taa_sram[1],
 		lic_sram->taa_sram[2],

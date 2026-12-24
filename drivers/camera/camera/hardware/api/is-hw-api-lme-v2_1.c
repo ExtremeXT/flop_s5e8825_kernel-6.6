@@ -13,7 +13,7 @@
 
 
 #include <linux/delay.h>
-#include <linux/soc/samsung/exynos-soc.h>
+#include <soc/samsung/exynos/exynos-soc.h>
 #include "is-hw-api-lme-v2_0.h"
 #include "is-hw-common-dma.h"
 #include "is-hw.h"
@@ -164,7 +164,7 @@ int lme_hw_wait_idle(void __iomem *base, u32 set_id)
 
 	int_all = LME_GET_R(base + GET_LME_COREX_OFFSET(set_id), LME_R_CONTINT_SIPULME2P1P0_4SETS_INT1_STATUS);
 
-	info_hw("[LME] idle status after disable (total:%d, curr:%d, idle:%d, int1:0x%X)\n",
+	info_hw("[LME] idle status after disable (idle:%d, int1:0x%X)\n",
 			idle, int_all);
 
 	return ret;

@@ -136,7 +136,7 @@ int is_itf_open_wrap(struct is_device_ischain *device, u32 flag)
 	u32 rsccount;
 	u32 ginstance = 0, ginstance_c = 0;
 
-	info_hw("%s: flag(%d) sen(%d)\n", __func__, flag);
+	info_hw("%s: flag(%d)\n", __func__, flag);
 
 	sensor   = device->sensor;
 	instance = device->instance;
@@ -464,7 +464,7 @@ int is_itf_process_on_wrap(struct is_device_ischain *device, u64 group_ids)
 	groupmgr = device->groupmgr;
 	path = &device->path;
 
-	minfo_hw("itf_process_on_wrap: [G:0x%lx]\n", instance, group_ids);
+	minfo_hw("itf_process_on_wrap: [G:0x%llx]\n", instance, group_ids);
 
 	mutex_lock(&hardware->itf_lock);
 
@@ -511,7 +511,7 @@ int is_itf_process_off_wrap(struct is_device_ischain *device, u64 group_ids,
 	groupmgr = device->groupmgr;
 	path = &device->path;
 
-	minfo_hw("itf_process_off_wrap: [G:0x%lx](%d)\n", instance, group_ids, fstop);
+	minfo_hw("itf_process_off_wrap: [G:0x%llx](%d)\n", instance, group_ids, fstop);
 
 	mutex_lock(&hardware->itf_lock);
 

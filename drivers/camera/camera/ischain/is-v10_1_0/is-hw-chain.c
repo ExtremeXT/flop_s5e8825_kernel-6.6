@@ -2467,7 +2467,7 @@ void is_hw_update_prfi(struct is_hardware *hardware, struct is_group *group,
 			hw_slot = is_hw_slot_id(hw_list[hw_index]);
 
 			if (!valid_hw_slot_id(hw_slot)) {
-				merr_hw("invalid hw_idex (%d,%d)", instance, hw_list[hw_index]);
+				merr_hw("invalid hardware ID %d (slot %u)", instance, hw_list[hw_index], hw_slot);
 				return;
 			}
 
@@ -2490,13 +2490,13 @@ void is_hw_update_prfi(struct is_hardware *hardware, struct is_group *group,
 	}
 
 
-	dbg_interface(2, "[SENSOR] (%dx%d) -> binning (%dx%d) -> crop (%d,%d,%dx%d)", frame->instance,
+	dbg_interface(2, "[SENSOR] (%dx%d) -> binning (%dx%d) -> crop (%d,%d,%dx%d)",
 		prfi.sensor_calibration_size.width, prfi.sensor_calibration_size.height,
 		prfi.sensor_binning.x, prfi.sensor_binning.y,
 		prfi.sensor_crop.offset.x, prfi.sensor_crop.offset.y,
 		prfi.sensor_crop.size.width, prfi.sensor_crop.size.height);
 
-	dbg_interface(2, "[CSTAT] (%dx%d) -> dzoom (%d,%d,%dx%d) -> bns (%dx%d)", frame->instance,
+	dbg_interface(2, "[CSTAT] (%dx%d) -> dzoom (%d,%d,%dx%d) -> bns (%dx%d)",
 		prfi.cstat_input_size.width, prfi.cstat_input_size.height,
 		prfi.cstat_crop_dzoom.offset.x, prfi.cstat_crop_dzoom.offset.y,
 		prfi.cstat_crop_dzoom.size.width, prfi.cstat_crop_dzoom.size.height,

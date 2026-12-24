@@ -35,6 +35,7 @@
 #if IS_ENABLED(CONFIG_OF)
 #include <linux/of.h>
 #endif
+#include <linux/pinctrl/consumer.h>
 
 #include "is-core.h"
 #include "is-cmd.h"
@@ -55,7 +56,7 @@
 #include <linux/exynos_iovmm.h>
 #else
 #include <linux/iommu.h>
-#include <linux/dma-iommu.h>
+/* #include <linux/dma-iommu.h> */
 #endif
 #endif
 
@@ -236,7 +237,7 @@ static int is_secure_face(struct is_core *core,
 			if (ret != 0) {
 				err("[SMC] SMC_SECCAM_PREPARE fail(%d)", ret);
 			} else {
-				info("[SMC] Call SMC_SECCAM_PREPARE ret(%d) / state(%d->%d)\n",
+				info("[SMC] Call SMC_SECCAM_PREPARE ret(%d) / state(%lu->%d)\n",
 					ret, core->secure_state, IS_STATE_SECURED);
 				core->secure_state = IS_STATE_SECURED;
 			}
@@ -252,7 +253,7 @@ static int is_secure_face(struct is_core *core,
 			if (ret != 0) {
 				err("[SMC] SMC_SECCAM_UNPREPARE fail(%d)\n", ret);
 			} else {
-				info("[SMC] Call SMC_SECCAM_UNPREPARE ret(%d) / smc_state(%d->%d)\n",
+				info("[SMC] Call SMC_SECCAM_UNPREPARE ret(%d) / smc_state(%lu->%d)\n",
 					ret, core->secure_state, IS_STATE_UNSECURE);
 				core->secure_state = IS_STATE_UNSECURE;
 			}
@@ -289,8 +290,8 @@ KUNIT_EXPORT_SYMBOL(is_secure_func);
 #ifdef ENABLE_FAULT_HANDLER
 #define IS_PRINT_TARGET_DVA(TARGET) \
 	if (leader_frame->TARGET[i]) \
-		pr_err("[@][%d] %s[%d]: 0x%08X\n", \
-			instance, #TARGET, i, leader_frame->TARGET[i]);
+		pr_err("[@][%d] %s[%d]: 0x%016llX\n", \
+			instance, #TARGET, i, (unsigned long long)leader_frame->TARGET[i]);
 
 static void is_print_target_dva(struct is_frame *leader_frame, u32 instance)
 {
@@ -1831,4 +1832,5 @@ builtin_platform_driver_probe(is_driver, is_probe);
 
 MODULE_AUTHOR("Gilyeon im<kilyeon.im@samsung.com>");
 MODULE_DESCRIPTION("Exynos FIMC_IS2 driver");
+MODULE_IMPORT_NS(DMA_BUF);
 MODULE_LICENSE("GPL");

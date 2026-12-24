@@ -380,7 +380,7 @@ u8 sensor_cis_get_duration_shifter(struct is_cis *cis, u32 input_duration)
 		}
 	}
 
-	dbg_sensor(1, "%s [%d] input_duration(%d), max_duration(%d), shifter(%d)\n",
+	dbg_sensor(1, "%s [%d] input_duration(%d), max_duration(%llu), shifter(%d)\n",
 		__func__, cis->id, input_duration, max_duration_16bit, shifter);
 
 	return shifter;

@@ -25,7 +25,6 @@
 #else
 #include <linux/io.h>
 #include <linux/iommu.h>
-#include <linux/dma-iommu.h>
 #endif
 
 #include <media/videobuf2-core.h>
@@ -1875,7 +1874,7 @@ static void gdc_m2m_device_run(void *priv)
 				gdc_info("MFC buffer is abnormal(i_ino:%ld)\n", dst_i_ino);
 				gdc_job_finish(gdc, ctx);
 			}
-			gdc_dbg("Waiting for MFC call(i_ino:%d)\n", dst_i_ino);
+			gdc_dbg("Waiting for MFC call(i_ino:%lu)\n", dst_i_ino);
 		}
 		return;
 	}
@@ -2266,11 +2265,7 @@ static int gdc_probe(struct platform_device *pdev)
 		gdc->mfc_votf_base = ioremap(gdc->votf_src_dest[GDC_DST_ADDR], 0x10000);
 		gdc->domain = iommu_get_domain_for_dev(gdc->dev);
 		iommu_map(gdc->domain, gdc->votf_src_dest[GDC_DST_ADDR],
-			gdc->votf_src_dest[GDC_DST_ADDR], 0x10000, 0);
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0))
-		iommu_dma_reserve_iova(gdc->dev,
-			gdc->votf_src_dest[GDC_DST_ADDR], 0x10000);
-#endif
+			gdc->votf_src_dest[GDC_DST_ADDR], 0x10000, IOMMU_READ | IOMMU_WRITE, GFP_KERNEL);
 	} else {
 		gdc->votf_src_dest[GDC_SRC_ADDR] = 0;
 		gdc->votf_src_dest[GDC_DST_ADDR] = 0;
@@ -2449,6 +2444,7 @@ static struct platform_driver gdc_driver = {
 };
 builtin_platform_driver(gdc_driver);
 
+MODULE_IMPORT_NS(DMA_BUF);
 MODULE_AUTHOR("SamsungLSI Camera");
 MODULE_DESCRIPTION("EXYNOS CameraPP GDC driver");
 MODULE_LICENSE("GPL");

@@ -14,6 +14,7 @@
 #include <linux/sched.h>
 #include <linux/of.h>
 #include <linux/of_gpio.h>
+#include <linux/pinctrl/consumer.h>
 
 #include <exynos-is.h>
 
@@ -410,7 +411,7 @@ static int parse_phy_ldos(struct device *dev, struct regulator ***ldos, int *num
 
 		(*ldos)[i] = regulator_get(dev, name);
 		if (IS_ERR((*ldos)[i])) {
-			probe_err("failed get regulator - %s: %d\n", name, (*ldos)[i]);
+			probe_err("failed get regulator - %s: %d\n", name, i);
 			ret = PTR_ERR((*ldos)[i]);
 			goto err_get_regulator;
 		}
@@ -580,7 +581,7 @@ int is_chain_dev_parse_dt(struct platform_device *pdev)
 		pdata->is_memlog_size[0] = IS_MEMLOG_PRINTF_DRV_SIZE;
 		pdata->is_memlog_size[1] = IS_MEMLOG_PRINTF_DDK_SIZE;
 	}
-	probe_info("ret(%d) is_memlog_size(0x%#08lx, 0x%#08lx)", ret,
+	probe_info("ret(%d) is_memlog_size(0x%#08x, 0x%#08x)", ret,
 		pdata->is_memlog_size[0], pdata->is_memlog_size[1]);
 
 	vender_np = of_get_child_by_name(np, "vender");
