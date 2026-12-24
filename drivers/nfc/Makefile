@@ -40,4 +40,4 @@ endif
 
 ccflags-y 			+= -DRECOVERY_ENABLE -UDEBUG
 
-
+obj-y += nxp/

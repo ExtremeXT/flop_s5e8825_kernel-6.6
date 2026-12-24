@@ -60,6 +60,7 @@ int acpm_get_nfc_log_buf(struct nfc_clk_req_log **buf, u32 *last_ptr, u32 *len)
 
 	return 0;
 }
+EXPORT_SYMBOL_GPL(acpm_get_nfc_log_buf);
 
 #if defined(CONFIG_EXYNOS_RGT) || defined(CONFIG_EXYNOS_RGT_MODULE)
 extern void exynos_rgt_dbg_snapshot_regulator(u32 val, unsigned long long time);
