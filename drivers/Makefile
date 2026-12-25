@@ -295,6 +295,11 @@ obj-y += wlan/platform/
 obj-$(CONFIG_QCA_CLD_WLAN) += wlan/qcacld-3.0/
 obj-y += wlan/kernel_modules/
 
+obj-y += wlan/bcmdhd_101_24/
+obj-y += input/wacom/
+obj-y += uwb/
+obj-y += sensors/vl53l5/
+
 # Exynos SoC subdirs
 obj-y += soc/samsung/exynos/cpif/
 obj-y += soc/samsung/exynos/gnssif/

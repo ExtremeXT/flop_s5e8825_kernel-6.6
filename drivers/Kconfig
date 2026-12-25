@@ -347,5 +347,9 @@ source "drivers/vibrator/common/inputff/Kconfig"
 source "drivers/optics/Kconfig"
 source "drivers/jsqz/Kconfig"
 source "drivers/mcfrc/Kconfig"
+source "drivers/wlan/bcmdhd_101_24/Kconfig"
+source "drivers/input/wacom/Kconfig"
+source "drivers/uwb/Kconfig"
+source "drivers/sensors/vl53l5/Kconfig"
 
 endmenu

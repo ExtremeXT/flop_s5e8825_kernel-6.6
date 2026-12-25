@@ -13,9 +13,11 @@
 
 #include <linux/err.h>
 #include <linux/slab.h>
-#include <linux/pmic/s2dos05.h>
+#include <linux/regulator/s2dos05.h>
 #include <linux/platform_device.h>
-#include <linux/pmic/pmic_class.h>
+#if IS_ENABLED(CONFIG_DRV_SAMSUNG_PMIC)
+#include <linux/regulator/pmic_class.h>
+#endif
 
 #define CURRENT_METER		1
 #define POWER_METER		2
@@ -31,6 +33,9 @@ struct adc_info {
 	u8 adc_sync_mode;
 	unsigned long *adc_val;
 	u8 adc_ctrl1;
+#if IS_ENABLED(CONFIG_SEC_PM)
+	bool is_sm3080;
+#endif /* CONFIG_SEC_PM */
 };
 
 enum s2dos05_adc_ch {
@@ -131,6 +136,16 @@ static void s2m_adc_read_data(struct device *dev, int channel)
 		dev_err(dev, "%s: invalid adc mode(%d)\n",
 			__func__, adc_meter->adc_mode);
 	}
+#if IS_ENABLED(CONFIG_SEC_PM)
+	if (adc_meter->is_sm3080) {
+		s2dos05_update_reg(adc_meter->i2c, S2DOS05_REG_PWRMT_CTRL2,
+				0, ADC_EN_MASK);
+		usleep_range(150, 200);
+		s2dos05_update_reg(adc_meter->i2c, S2DOS05_REG_PWRMT_CTRL2,
+				ADC_EN_MASK, ADC_EN_MASK);
+		dev_info(dev, "%s: power meter on/off\n", __func__);
+	}
+#endif /* CONFIG_SEC_PM */
 }
 
 static unsigned long get_coeff(struct device *dev, u8 adc_reg_num)
@@ -427,6 +442,17 @@ static ssize_t adc_ctrl1_store(struct device *dev, struct device_attribute *attr
 	return count;
 }
 
+#if IS_ENABLED(CONFIG_SEC_PM)
+static ssize_t adc_validity_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct adc_info *adc_meter = dev_get_drvdata(dev);
+	u8 adc_validity;
+
+	s2dos05_read_reg(adc_meter->i2c, S2DOS05_REG_OCL, &adc_validity);
+	return snprintf(buf, PAGE_SIZE, "%d\n", (adc_validity >> 7));
+}
+#endif /* CONFIG_SEC_PM */
+
 static struct pmic_device_attribute powermeter_attr[] = {
 	PMIC_ATTR(adc_val_all, S_IRUGO, adc_val_all_show, NULL),
 	PMIC_ATTR(adc_en, S_IRUGO | S_IWUSR, adc_en_show, adc_en_store),
@@ -441,6 +467,9 @@ static struct pmic_device_attribute powermeter_attr[] = {
 	PMIC_ATTR(adc_val_6, S_IRUGO, adc_val_6_show, NULL),
 	PMIC_ATTR(adc_val_7, S_IRUGO, adc_val_7_show, NULL),
 	PMIC_ATTR(adc_ctrl1, S_IRUGO | S_IWUSR, adc_ctrl1_show, adc_ctrl1_store),
+#if IS_ENABLED(CONFIG_SEC_PM)
+	PMIC_ATTR(adc_validity, S_IRUGO, adc_validity_show, NULL),
+#endif /* CONFIG_SEC_PM */
 };
 
 static int s2dos05_create_powermeter_sysfs(struct s2dos05_dev *s2dos05)
@@ -465,6 +494,18 @@ static int s2dos05_create_powermeter_sysfs(struct s2dos05_dev *s2dos05)
 		if (err)
 			goto remove_pmic_device;
 	}
+
+#if IS_ENABLED(CONFIG_SEC_PM)
+	if (!IS_ERR_OR_NULL(s2dos05->sec_disp_pmic_dev)) {
+		err = sysfs_create_link(&s2dos05->sec_disp_pmic_dev->kobj,
+				&s2dos05_adc_dev->kobj, "power_meter");
+		if (err) {
+			pr_err("%s: fail to create link for power_meter\n",
+					__func__);
+			goto remove_pmic_device;
+		}
+	}
+#endif /* CONFIG_SEC_PM */
 
 	return 0;
 
@@ -546,6 +587,12 @@ void s2dos05_powermeter_init(struct s2dos05_dev *s2dos05)
 	/*  SMP_NUM = 1100(16384) ~16s in case of aync mode */
 	if (adc_meter->adc_sync_mode == ASYNC_MODE)
 		adc_meter->adc_ctrl1 = 0x0C;
+
+#if IS_ENABLED(CONFIG_SEC_PM)
+	adc_meter->is_sm3080 = s2dos05->is_sm3080;
+	if (adc_meter->is_sm3080)
+		adc_meter->adc_ctrl1 = 0x0B; /* 10 seconds */
+#endif /* CONFIG_SEC_PM */
 
 	s2dos05_write_reg(s2dos05->i2c,
 			  S2DOS05_REG_PWRMT_CTRL1, adc_meter->adc_ctrl1);

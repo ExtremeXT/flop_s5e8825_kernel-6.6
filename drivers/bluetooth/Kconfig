@@ -486,5 +486,10 @@ config MSM_BT_POWER
 	  to Bluetooth device. This will control LDOs/Clock/GPIOs to
 	  control Bluetooth Chipset based on power on/off sequence.
 
+config BT_BCM43XX
+	tristate "Enable BCM43XX driver"
+	depends on RFKILL
+	help
+	  Adds BCM43XX RFKILL driver for Broadcom BCM4359 chipset for exynos.
 
 endmenu
