@@ -2367,6 +2367,10 @@ static struct platform_driver exynos_ufs_driver = {
 	.shutdown = exynos_ufs_shutdown,
 };
 
+#if IS_ENABLED(CONFIG_REGULATOR_S2MPS25)
+MODULE_SOFTDEP("pre: s2mps25-regulator");
+#endif
+
 module_platform_driver(exynos_ufs_driver);
 MODULE_DESCRIPTION("Exynos Specific UFSHCI driver");
 MODULE_AUTHOR("Seungwon Jeon <tgih.jun@samsung.com>");
