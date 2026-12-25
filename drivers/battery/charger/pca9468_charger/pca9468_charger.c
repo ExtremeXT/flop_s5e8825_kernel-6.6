@@ -5414,8 +5414,7 @@ static int pca9468_create_debugfs_entries(struct pca9468_charger *chip)
 }
 
 
-static int pca9468_charger_probe(struct i2c_client *client,
-			const struct i2c_device_id *id)
+static int pca9468_charger_probe(struct i2c_client *client)
 {
 	struct power_supply_config chager_cfg = {};
 	struct pca9468_platform_data *pdata;
@@ -5572,7 +5571,7 @@ err_regmap_init:
 #endif
 }
 
-static int pca9468_charger_remove(struct i2c_client *client)
+static void pca9468_charger_remove(struct i2c_client *client)
 {
 	struct pca9468_charger *pca9468_chg = i2c_get_clientdata(client);
 
@@ -5594,8 +5593,6 @@ static int pca9468_charger_remove(struct i2c_client *client)
 #endif
 
 	pr_info("%s: --\n", __func__);
-
-	return 0;
 }
 
 static void pca9468_charger_shutdown(struct i2c_client *client)

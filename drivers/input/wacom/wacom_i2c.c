@@ -3294,8 +3294,7 @@ int wacom_create_enabled(struct wacom_i2c *wac_i2c)
 	return retval;
 }
 
-static int wacom_i2c_probe(struct i2c_client *client,
-		const struct i2c_device_id *id)
+static int wacom_i2c_probe(struct i2c_client *client)
 {
 	struct wacom_g5_platform_data *pdata = dev_get_platdata(&client->dev);
 	struct wacom_i2c *wac_i2c;
@@ -3671,7 +3670,7 @@ static void wacom_i2c_shutdown(struct i2c_client *client)
 	input_info(true, &wac_i2c->client->dev, "%s Done\n", __func__);
 }
 
-static int wacom_i2c_remove(struct i2c_client *client)
+static void wacom_i2c_remove(struct i2c_client *client)
 {
 	struct wacom_i2c *wac_i2c = i2c_get_clientdata(client);
 
@@ -3720,8 +3719,6 @@ static int wacom_i2c_remove(struct i2c_client *client)
 	regulator_put(wac_i2c->pdata->avdd);
 
 	input_info(true, &wac_i2c->client->dev, "%s Done\n", __func__);
-
-	return 0;
 }
 
 static const struct i2c_device_id wacom_i2c_id[] = {

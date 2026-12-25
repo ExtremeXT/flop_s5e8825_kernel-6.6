@@ -65,7 +65,6 @@
 #include <linux/delay.h>
 #include <linux/slab.h>
 #include <linux/spi/spi.h>
-#include <stddef.h>
 #include <linux/fs.h>
 #include <asm/uaccess.h>
 

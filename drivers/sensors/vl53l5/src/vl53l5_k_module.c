@@ -105,6 +105,7 @@
 #include <linux/spi/spidev.h>
 #include <linux/platform_device.h>
 #include <linux/of_platform.h>
+#include <linux/pinctrl/consumer.h>
 
 #ifdef CONFIG_SENSORS_VL53L5_SLSI
 extern int sensors_register(struct device **dev, void *drvdata,
@@ -2083,21 +2084,14 @@ done_freemem:
 	return status;
 }
 
-int vl53l5_k_spi_remove(struct spi_device *device)
+void vl53l5_k_spi_remove(struct spi_device *device)
 {
-	int status = 0;
 	struct vl53l5_k_module_t *p_module = spi_get_drvdata(device);
-
-	LOG_FUNCTION_START("");
 
 	vl53l5_k_log_debug("Driver cleanup");
 	vl53l5_k_cleanup(p_module);
 
 	kref_put(&p_module->spi_info.ref, memory_release);
-
-	LOG_FUNCTION_END(status);
-	status = vl53l5_k_convert_error_to_linux_error(status);
-	return status;
 }
 #ifdef STM_VL53L5_SUPPORT_SEC_CODE
 void vl53l5_k_spi_shutdown(struct spi_device *device)

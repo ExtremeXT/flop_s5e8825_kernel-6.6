@@ -33,7 +33,7 @@
 #include <linux/pm_wakeup.h>
 #include <linux/of_gpio.h>
 #include <linux/of.h>
-#include <linux/serial_s3c.h>
+#include <linux/serial_s3c_ext.h>
 #include <linux/workqueue.h>
 #include <soc/samsung/exynos-cpupm.h>
 
@@ -316,7 +316,7 @@ static int bcm43xx_bluetooth_probe(struct platform_device *pdev)
 #endif
 	pr_info("[BT] bcm43xx_bluetooth_probe.\n");
 
-	bt_gpio.bt_en = of_get_gpio(pdev->dev.of_node, 0);
+	bt_gpio.bt_en = of_get_named_gpio(pdev->dev.of_node, "gpios", 0);
 
 	if (!gpio_is_valid(bt_gpio.bt_en)) {
 		pr_err("[BT] bt_gpio.bt_en get gpio failed.\n");
@@ -330,7 +330,7 @@ static int bcm43xx_bluetooth_probe(struct platform_device *pdev)
 		return rc;
 	}
 
-	bt_gpio.bt_wake =of_get_gpio(pdev->dev.of_node, 1);
+	bt_gpio.bt_wake = of_get_named_gpio(pdev->dev.of_node, "gpios", 1);
 
 	if (!gpio_is_valid(bt_gpio.bt_wake)) {
 		pr_err("[BT] bt_gpio.bt_wake get gpio failed.\n");
@@ -345,7 +345,7 @@ static int bcm43xx_bluetooth_probe(struct platform_device *pdev)
 		return rc;
 	}
 
-	bt_gpio.bt_hostwake =of_get_gpio(pdev->dev.of_node, 2);
+	bt_gpio.bt_hostwake = of_get_named_gpio(pdev->dev.of_node, "gpios", 2);
 
 	if (!gpio_is_valid(bt_gpio.bt_hostwake)) {
 		pr_err("[BT] bt_gpio.bt_hostwake get gpio failed.\n");

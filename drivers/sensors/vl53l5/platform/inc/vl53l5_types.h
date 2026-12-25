@@ -63,11 +63,6 @@
 #ifndef _VL53L5_TYPES_H_
 #define _VL53L5_TYPES_H_
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif
-
 #ifdef __KERNEL__
 #include <linux/types.h>
 #include <linux/string.h>
@@ -78,56 +73,8 @@ extern "C"
 #include <stddef.h>
 #endif
 
-#ifndef NULL
-#error "Error NULL definition should be done. Please add required include "
-#endif
-
-
 #ifndef STM_VL53L5_SUPPORT_LEGACY_CODE
 #define STM_VL53L5_SUPPORT_SEC_CODE
-#endif
-
-
-#if defined(__BORLANDC__)
-#include <vector>
-#endif
-
-#if !defined(_MSC_VER) && !defined(__BORLANDC__)
-#include <stdbool.h>
-#else
-#pragma once
-
-#define false   0
-#define true    1
-
-#define bool int
-#endif
-
-#if !defined(STDINT_H) && !defined(_STDINT_H) && !defined(__STDINT_H) && \
-	!defined(_GCC_STDINT_H) && !defined(__STDINT_DECLS) && \
-	!defined(_GCC_WRAP_STDINT_H)  && !defined(_STDINT) && \
-	!defined(_LINUX_TYPES_H)
-
-typedef u64 uint64_t;
-
-typedef i64 int64_t;
-
-typedef u32 uint32_t;
-
-typedef i32 int32_t;
-
-typedef u16 uint16_t;
-
-typedef i16 int16_t;
-
-typedef u8 uint8_t;
-
-typedef i8 int8_t;
-
-#endif
-
-#ifdef __cplusplus
-}
 #endif
 
 #endif /* _VL53L5_TYPES_H_ */

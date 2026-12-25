@@ -73,7 +73,7 @@ int vl53l5_k_release(struct inode *inode, struct file *file);
 
 int vl53l5_k_spi_probe(struct spi_device *device);
 
-int vl53l5_k_spi_remove(struct spi_device *device);
+void vl53l5_k_spi_remove(struct spi_device *device);
 
 int vl53l5_k_setup(struct vl53l5_k_module_t *p_module);
 

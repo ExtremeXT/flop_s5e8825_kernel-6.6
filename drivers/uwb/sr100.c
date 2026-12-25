@@ -643,7 +643,7 @@ write_end:
 static ssize_t sr100_hbci_read(struct sr100_dev *sr100_dev,char* buf, size_t count){
   int ret = -EIO;
   if(count > SR100_RXBUF_SIZE) {
-    UWB_LOG_ERR("count(%d) out of range(0-%d)\n", count, SR100_RXBUF_SIZE);
+    UWB_LOG_ERR("count(%zu) out of range(0-%d)\n", count, SR100_RXBUF_SIZE);
     ret = -EINVAL;
     goto hbci_fail;
   }
@@ -1304,7 +1304,7 @@ err_exit:
  *
  * Returns     : retval 0 if ok else -1 on error
  ****************************************************************************/
-static int sr100_remove(struct spi_device* spi) {
+static void sr100_remove(struct spi_device* spi) {
   struct sr100_dev* sr100_dev = sr100_get_data(spi);
   UWB_LOG_INFO("Entry : %s\n", __FUNCTION__);
   if(sr100_dev != NULL) {
@@ -1328,7 +1328,6 @@ static int sr100_remove(struct spi_device* spi) {
     kfree(sr100_dev);
   }
   UWB_LOG_INFO("Exit : %s\n", __FUNCTION__);
-  return 0;
 }
 
 /**

@@ -69,7 +69,6 @@
 #include "dci_luts.h"
 #include "vl53l5_ots_defs.h"
 #include "vl53l5_ots_luts.h"
-#include <stddef.h>
 
 #include "vl53l5_types.h"
 #include "vl53l5_results_config.h"
