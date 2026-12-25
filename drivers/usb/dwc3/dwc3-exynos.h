@@ -111,7 +111,6 @@ struct dwc3_exynos {
 	int			vbus_state;
 	struct dwc3_exynos_config config;
 	bool			pullup_state;
-	bool			force_pullup;
 
 	struct delayed_work	usb_qos_lock_delayed_work;
 	int			is_perf;
@@ -150,15 +149,6 @@ struct dwc3_reg_group {
 	u32 start;
 	u32 end;
 	u32 off;
-};
-
-struct usb_udc {
-        struct usb_gadget_driver        *driver;
-        struct usb_gadget               *gadget;
-        struct device                   dev;
-        struct list_head                list;
-        bool                            vbus;
-        bool                            started;
 };
 
 bool dwc3_exynos_rsw_available(struct device *dev);

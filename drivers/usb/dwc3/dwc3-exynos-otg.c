@@ -60,6 +60,7 @@
 
 #define PORT_POWER		BIT(9)
 #define XHCI_HUB_EVENT_TIMEOUT	(300)
+#define TURN_GADGET(on)		(on ? "TURN_ON_GADGET" : "TURN_OFF_GADGET")
 
 enum usb_port_state {
 	PORT_EMPTY = 0,		/* OTG only */
@@ -111,6 +112,7 @@ extern struct wakeup_source *shared_hcd_wakelock;
 
 
 extern bool g_vbus_active;
+extern bool is_b_sess_user;
 
 #if defined(CONFIG_SOC_S5E9955)
 int host_detect;
@@ -598,6 +600,9 @@ static int dwc3_otg_start_host(struct otg_fsm *fsm, int on)
 #endif
 		}
 
+		/* update phy tune value before phy_enable */
+		dwc3_otg_phy_tune(fsm);
+
 #if defined(CONFIG_OTG_CDP_SUPPORT)
 		/* vbus control test */
 		pr_info("%s : psy_do_property vbus enable\n", __func__);
@@ -652,9 +657,6 @@ static int dwc3_otg_start_host(struct otg_fsm *fsm, int on)
 		g_xhci_exynos->srhdev = NULL;
 		pr_info("%s: register_notify\n", __func__);
 		dwc3_exynos_otg_register_notify();
-
-		/* update phy tune value before phy_enable */
-		dwc3_otg_phy_tune(fsm);
 
 		dwc3_exynos_core_init(dwc, exynos);
 		dwc3_bus_control(exynos, 1);
@@ -865,6 +867,7 @@ static int dwc3_otg_start_gadget(struct otg_fsm *fsm, int on)
 	int ret = 0;
 	int wait_counter = 0, extra_delay = 0;
 	u32 evt_count, evt_buf_cnt;
+	char *gadget_state[] = { TURN_GADGET(on), NULL };
 
 	if (!otg->gadget) {
 		dev_err(dev, "%s does not have any gadget\n", __func__);
@@ -891,6 +894,9 @@ static int dwc3_otg_start_gadget(struct otg_fsm *fsm, int on)
 	if (on) {
 		__pm_stay_awake(dotg->wakelock);
 		pr_info("%s: usb_role_switch_set_role = DWC3_GCTL_PRTCAP_DEVICE\n", __func__);
+
+		/* update phy tune value before phy_enable */
+		dwc3_otg_phy_tune(fsm);
 
 		usb_role_switch_set_role(dwc->role_sw, DWC3_GCTL_PRTCAP_DEVICE);
 		if (dotg->pm_qos_hsi0_val) {
@@ -944,9 +950,6 @@ static int dwc3_otg_start_gadget(struct otg_fsm *fsm, int on)
 			pm_runtime_set_suspended(dev);
 		}
 
-		/* update phy tune value before phy_enable */
-		dwc3_otg_phy_tune(fsm);
-
 		dwc3_exynos_core_init(dwc, exynos);
 
 #if IS_ENABLED(CONFIG_USB_EXYNOS_TPMON_MODULE)
@@ -955,14 +958,16 @@ static int dwc3_otg_start_gadget(struct otg_fsm *fsm, int on)
 		dwc3_otg_pm_ctrl(exynos, 0);
 		dwc3_bus_control(exynos, 0);
 
+		/*
+		 * Skip sending the uevent when the b_sess flag is changed by the
+		 * user through sysfs, However, send the uevent when there is a
+		 * cable connect/disconnect event.
+		 */
+		if (is_b_sess_user != true)
+			kobject_uevent_env(&exynos->dev->kobj, KOBJ_BIND, gadget_state);
+
 		exynos->vbus_state = true;
 
-		if (g_dwc3_exynos->force_pullup && !dwc->pullups_connected &&
-				dwc->gadget && dwc->gadget->udc->driver) {
-			pr_info("Trigger force pullup \n");
-			usb_gadget_connect(dwc->gadget);
-			g_dwc3_exynos->force_pullup = false;
-		}
 #if	IS_ENABLED(CONFIG_USB_CONFIGFS_F_SS_MON_GADGET) && IS_ENABLED(CONFIG_SEC_USB_CB)
 		vbus_session_notify_cb(dwc->gadget, on, EAGAIN);
 #endif
@@ -1160,6 +1165,10 @@ dwc3_otg_store_b_sess(struct device *dev,
 	}
 #endif
 	fsm->b_sess_vld = !!b_sess_vld;
+	/*
+	 * Skip sending uevent when b_sess is changed by user using sysfs.
+	 */
+	is_b_sess_user = true;
 	mutex_unlock(&fsm->lock);
 
 	dwc3_otg_run_sm(fsm);

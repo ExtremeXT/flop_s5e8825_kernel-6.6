@@ -161,6 +161,7 @@ static int entry_dwc3_gadget_pullup(struct kretprobe_instance *ri,
 
 	pr_info("%s on=%d, pullups_connected=%d\n", __func__, is_on, dwc->pullups_connected);
 
+#if IS_ENABLED(CONFIG_SOC_S5E8855)
 	/*
 	 * Avoid unnecessary DWC3 core wake-ups If the Exynos configuration
 	 * is not completed.
@@ -170,8 +171,8 @@ static int entry_dwc3_gadget_pullup(struct kretprobe_instance *ri,
 				__func__, g_dwc3_exynos->vbus_state);
 
 		regs->regs[1] = 0;
-		g_dwc3_exynos->force_pullup = true;
 	}
+#endif
 
 	if (is_on == true)
 		__irq_apply_affinity_hint(dwc->irq_gadget, cpumask_of(0x1), true);
