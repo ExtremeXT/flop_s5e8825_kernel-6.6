@@ -51,6 +51,21 @@ struct samsung_dma_buffer {
 	struct deferred_freelist_item deferred_free;
 };
 
+struct sg_table *samsung_heap_map_dma_buf(struct dma_buf_attachment *a,
+					  enum dma_data_direction direction);
+void samsung_heap_unmap_dma_buf(struct dma_buf_attachment *a,
+				struct sg_table *table,
+				enum dma_data_direction direction);
+int samsung_heap_dma_buf_begin_cpu_access(struct dma_buf *dmabuf,
+					  enum dma_data_direction direction);
+int samsung_heap_dma_buf_end_cpu_access(struct dma_buf *dmabuf,
+					enum dma_data_direction direction);
+int samsung_heap_mmap(struct dma_buf *dmabuf, struct vm_area_struct *vma);
+int samsung_heap_vmap(struct dma_buf *dmabuf, struct iosys_map *map);
+void samsung_heap_vunmap(struct dma_buf *dmabuf, struct iosys_map *map);
+int samsung_heap_dma_buf_get_flags(struct dma_buf *dmabuf, unsigned long *flags);
+void samsung_heap_dma_buf_release(struct dma_buf *dmabuf);
+
 /*
  * struct samsung_heap_ops
  * @allocate : Allocate the page as much as buffer->len, which is aligned with
@@ -123,6 +138,7 @@ void show_dmabuf_dva(struct device *dev);
 #define DMA_HEAP_FLAG_DEFERRED_FREE BIT(3)
 #define DMA_HEAP_FLAG_PREFETCH BIT(4)
 #define DMA_HEAP_FLAG_DIRECT_IO BIT(5)
+#define DMA_HEAP_FLAG_UNTOUCHABLE BIT(6)
 
 static inline bool dma_heap_flags_direct_io(unsigned long flags)
 {
@@ -147,6 +163,11 @@ static inline bool dma_heap_flags_uncached(unsigned long flags)
 static inline bool dma_heap_flags_protected(unsigned long flags)
 {
 	return !!(flags & DMA_HEAP_FLAG_PROTECTED);
+}
+
+static inline bool dma_heap_flags_untouchable(unsigned long flags)
+{
+	return !!(flags & DMA_HEAP_FLAG_UNTOUCHABLE);
 }
 
 static inline bool dma_heap_skip_cache_ops(unsigned long flags)

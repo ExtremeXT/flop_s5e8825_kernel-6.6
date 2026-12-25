@@ -218,8 +218,8 @@ static struct dma_iovm_map *dma_get_iovm_map(struct dma_buf_attachment *a,
 	return iovm_map;
 }
 
-static struct sg_table *samsung_heap_map_dma_buf(struct dma_buf_attachment *a,
-						 enum dma_data_direction direction)
+struct sg_table *samsung_heap_map_dma_buf(struct dma_buf_attachment *a,
+					  enum dma_data_direction direction)
 {
 	struct dma_iovm_map *iovm_map;
 	struct samsung_dma_buffer *buffer = a->dmabuf->priv;
@@ -235,9 +235,9 @@ static struct sg_table *samsung_heap_map_dma_buf(struct dma_buf_attachment *a,
 	return &iovm_map->table;
 }
 
-static void samsung_heap_unmap_dma_buf(struct dma_buf_attachment *a,
-				       struct sg_table *table,
-				       enum dma_data_direction direction)
+void samsung_heap_unmap_dma_buf(struct dma_buf_attachment *a,
+				struct sg_table *table,
+				enum dma_data_direction direction)
 {
 	struct samsung_dma_buffer *buffer = a->dmabuf->priv;
 	struct dma_iovm_map *iovm_map;
@@ -249,8 +249,8 @@ static void samsung_heap_unmap_dma_buf(struct dma_buf_attachment *a,
 	dmabuf_trace_unmap(a);
 }
 
-static int samsung_heap_dma_buf_begin_cpu_access(struct dma_buf *dmabuf,
-						 enum dma_data_direction direction)
+int samsung_heap_dma_buf_begin_cpu_access(struct dma_buf *dmabuf,
+					  enum dma_data_direction direction)
 {
 	struct samsung_dma_buffer *buffer = dmabuf->priv;
 	struct dma_iovm_map *iovm_map;
@@ -270,8 +270,8 @@ static int samsung_heap_dma_buf_begin_cpu_access(struct dma_buf *dmabuf,
 	return 0;
 }
 
-static int samsung_heap_dma_buf_end_cpu_access(struct dma_buf *dmabuf,
-					       enum dma_data_direction direction)
+int samsung_heap_dma_buf_end_cpu_access(struct dma_buf *dmabuf,
+					enum dma_data_direction direction)
 {
 	struct samsung_dma_buffer *buffer = dmabuf->priv;
 	struct dma_iovm_map *iovm_map;
@@ -379,7 +379,7 @@ const struct vm_operations_struct samsung_vm_ops = {
 	.close = samsung_dma_buf_vma_close,
 };
 
-static int samsung_heap_mmap(struct dma_buf *dmabuf, struct vm_area_struct *vma)
+int samsung_heap_mmap(struct dma_buf *dmabuf, struct vm_area_struct *vma)
 {
 	struct samsung_dma_buffer *buffer = dmabuf->priv;
 	struct sg_table *table = &buffer->sg_table;
@@ -452,7 +452,7 @@ static void *samsung_heap_do_vmap(struct samsung_dma_buffer *buffer)
 	return vaddr;
 }
 
-static int samsung_heap_vmap(struct dma_buf *dmabuf, struct iosys_map *map)
+int samsung_heap_vmap(struct dma_buf *dmabuf, struct iosys_map *map)
 {
 	struct samsung_dma_buffer *buffer = dmabuf->priv;
 	void *vaddr;
@@ -480,7 +480,7 @@ out:
 	return ret;
 }
 
-static void samsung_heap_vunmap(struct dma_buf *dmabuf, struct iosys_map *map)
+void samsung_heap_vunmap(struct dma_buf *dmabuf, struct iosys_map *map)
 {
 	struct samsung_dma_buffer *buffer = dmabuf->priv;
 
@@ -506,7 +506,7 @@ void samsung_heap_deferred_free(struct deferred_freelist_item *item, enum df_rea
 	samsung_dma_buffer_free(buffer);
 }
 
-static void samsung_heap_dma_buf_release(struct dma_buf *dmabuf)
+void samsung_heap_dma_buf_release(struct dma_buf *dmabuf)
 {
 	struct samsung_dma_buffer *buffer = dmabuf->priv;
 	int npages = PAGE_ALIGN(buffer->len) / PAGE_SIZE;
@@ -532,7 +532,7 @@ static void samsung_heap_dma_buf_release(struct dma_buf *dmabuf)
 	samsung_dma_buffer_free(buffer);
 }
 
-static int samsung_heap_dma_buf_get_flags(struct dma_buf *dmabuf, unsigned long *flags)
+int samsung_heap_dma_buf_get_flags(struct dma_buf *dmabuf, unsigned long *flags)
 {
 	struct samsung_dma_buffer *buffer = dmabuf->priv;
 

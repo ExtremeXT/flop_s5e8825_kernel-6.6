@@ -417,6 +417,9 @@ static int samsung_heap_read_dt(struct samsung_dma_heap *heap, struct device *de
 			flags |= DMA_HEAP_FLAG_SECURE_SYSMMU;
 	}
 
+	if (of_property_read_bool(dev->of_node, "dma-heap,untouchable"))
+		flags |= DMA_HEAP_FLAG_UNTOUCHABLE | DMA_HEAP_FLAG_PROTECTED;
+
 	if (of_property_read_string(dev->of_node, "dma-heap,name", &name)) {
 		perrfn("The heap should define name on device node");
 		return -EINVAL;
