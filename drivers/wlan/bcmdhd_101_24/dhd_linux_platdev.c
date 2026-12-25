@@ -114,7 +114,7 @@ extern bool check_bcm4335_rev(void);
 #if defined(CONFIG_X86)
 #define PCIE_RC_VENDOR_ID 0x8086
 #define PCIE_RC_DEVICE_ID 0x9c1a
-#elif defined(CONFIG_ARCH_TEGRA)
+#elif defined(CONFIG_ARCH_TEGRA) && !defined(CONFIG_ARCH_EXYNOS)
 #define PCIE_RC_VENDOR_ID 0x14e4
 #define PCIE_RC_DEVICE_ID 0x4347
 #else /* CONFIG_ARCH_TEGRA */
@@ -355,7 +355,7 @@ static int wifi_plat_dev_drv_probe(struct platform_device *pdev)
 	}
 
 	/* This is to get the irq for the OOB */
-	gpio = of_get_gpio(pdev->dev.of_node, 0);
+	gpio = of_get_named_gpio(pdev->dev.of_node, "gpios", 0);
 
 	if (gpio < 0) {
 		DHD_ERROR(("%s gpio information is incorrect\n", __FUNCTION__));

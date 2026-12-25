@@ -24,8 +24,6 @@
 #include <typedefs.h>
 #include <bcmdefs.h>
 
-#include <stdarg.h>
-
 #ifdef BCMDRIVER
 #include <osl.h>
 #else /* !BCMDRIVER */

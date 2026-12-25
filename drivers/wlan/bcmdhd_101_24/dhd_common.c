@@ -4903,11 +4903,14 @@ wl_process_host_event(dhd_pub_t *dhd_pub, int *ifidx, void *pktdata, uint pktlen
 			dhd_flow_rings_delete(dhd_pub, (uint8)dhd_ifname2idx(dhd_pub->info,
 				event->ifname));
 		}
-		/* fall through */
+		fallthrough;
 #endif /* PCIE_FULL_DONGLE */
 	case WLC_E_DEAUTH:
+		fallthrough;
 	case WLC_E_DEAUTH_IND:
+		fallthrough;
 	case WLC_E_DISASSOC:
+		fallthrough;
 	case WLC_E_DISASSOC_IND:
 #ifdef PCIE_FULL_DONGLE
 		if (type != WLC_E_LINK) {
@@ -4949,7 +4952,7 @@ wl_process_host_event(dhd_pub_t *dhd_pub, int *ifidx, void *pktdata, uint pktlen
 			ifp->post_roam_evt = FALSE;
 		}
 #endif /* DHD_POST_EAPOL_M1_AFTER_ROAM_EVT */
-		/* fall through */
+		fallthrough;
 	default:
 		*ifidx = dhd_ifname2idx(dhd_pub->info, event->ifname);
 		/* push up to external supp/auth */

@@ -2045,6 +2045,7 @@ DHDCFLAGS += -Wno-date-time
 endif
 endif #CONFIG_OF
 
+ifneq ($(CONFIG_ARCH_EXYNOS),y)
 ifneq ($(CONFIG_ARCH_TEGRA),)
 DHDCFLAGS := $(filter-out -DDHD_ALLOC_COHERENT_MEM_FROM_ATOMIC_POOL,$(DHDCFLAGS))
 DHDCFLAGS := $(filter-out -DWL_VENDOR_EXT_SUPPORT,$(DHDCFLAGS))
@@ -2056,6 +2057,7 @@ DHDCFLAGS := $(filter-out -DWL_BCNRECV,$(DHDCFLAGS))
 DHDCFLAGS := $(filter-out -DDHD_DUMP_MNGR,$(DHDCFLAGS))
 DHDCFLAGS := $(filter-out -DDHD_STATUS_LOGGING,$(DHDCFLAGS))
 DHD_ANDROID_OFILES := $(filter-out dhd_rtt.o,$(DHD_ANDROID_OFILES))
+endif
 endif
 
 ifneq ($(filter -DDHD_FILE_DUMP_EVENT,$(DHDCFLAGS)),)
@@ -2096,6 +2098,7 @@ EXTRA_CFLAGS += -I$(src)/include/ -I$(src)/
 endif
 EXTRA_CFLAGS += $(call cc-option, -Wunused-but-set-variable)
 EXTRA_CFLAGS += $(call cc-option, -Wmaybe-uninitialized)
+EXTRA_CFLAGS += $(call cc-option, -fstrict-flex-arrays=1)
 KBUILD_CFLAGS += -I$(LINUXDIR)/include -I$(CURDIR)
 
 DHDOFILES := dhd_pno.o dhd_common.o dhd_ip.o dhd_custom_gpio.o dhd_custom_sec.o \

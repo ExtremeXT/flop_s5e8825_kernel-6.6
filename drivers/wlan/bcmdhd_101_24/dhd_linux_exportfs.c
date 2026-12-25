@@ -65,7 +65,7 @@ dhd_ring_proc_open(struct inode *inode, struct file *file)
 	int ret = BCME_ERROR;
 	if (inode) {
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 10, 0))
-		ret = single_open(file, 0, PDE_DATA(inode));
+		ret = single_open(file, 0, pde_data(inode));
 #else
 		/* This feature is not supported for lower kernel versions */
 		ret = single_open(file, 0, NULL);
@@ -2015,6 +2015,7 @@ static struct dhd_attr dhd_attr_dhd_debug_data =
 __ATTR(dump_stateinfo, 0660, dhd_debug_dump_stateinfo, NULL);
 
 #ifdef WL_CFG80211
+#undef _S
 #define _S(x) #x
 #define S(x) _S(x)
 #define SUBLOGLEVEL 20
@@ -2315,6 +2316,8 @@ static struct attribute *default_file_attrs[] = {
 	NULL
 };
 
+ATTRIBUTE_GROUPS(default_file);
+
 /*
  * wifi kobject show function, the "attr" attribute specifices to which
  * node under "sys/wifi" the show function is called.
@@ -2370,7 +2373,7 @@ static struct sysfs_ops dhd_sysfs_ops = {
 
 static struct kobj_type dhd_ktype = {
 	.sysfs_ops = &dhd_sysfs_ops,
-	.default_attrs = default_file_attrs,
+	.default_groups = default_file_groups,
 };
 
 /*
@@ -2772,6 +2775,8 @@ static struct attribute *debug_lb_attrs[] = {
 	NULL
 };
 
+ATTRIBUTE_GROUPS(debug_lb);
+
 #define to_dhd_lb(k) container_of(k, struct dhd_info, dhd_lb_kobj)
 
 /*
@@ -2829,7 +2834,7 @@ static struct sysfs_ops dhd_sysfs_lb_ops = {
 
 static struct kobj_type dhd_lb_ktype = {
 	.sysfs_ops = &dhd_sysfs_lb_ops,
-	.default_attrs = debug_lb_attrs,
+	.default_groups = debug_lb_groups,
 };
 #endif /* DHD_LB */
 

@@ -88,6 +88,7 @@
 #include <linux/kthread.h>
 #include <linux/netdevice.h>
 #include <linux/time.h>
+#include <linux/sched/clock.h>
 #include <linux/rtc.h>
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 27))
 #include <linux/semaphore.h>

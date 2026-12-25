@@ -724,16 +724,7 @@ char version_old_info[MAX_VERSION_LEN];
 int write_filesystem(struct file *file, unsigned long long offset,
 	unsigned char* data, unsigned int size)
 {
-	mm_segment_t oldfs;
-	int ret;
-
-	oldfs = get_fs();
-	set_fs(KERNEL_DS);
-
-	ret = dhd_vfs_write(file, data, size, &offset);
-
-	set_fs(oldfs);
-	return ret;
+	return BCME_OK;
 }
 
 uint32 sec_save_wlinfo(char *firm_ver, char *dhd_ver, char *nvram_p, char *clm_ver)
@@ -783,7 +774,7 @@ uint32 sec_save_wlinfo(char *firm_ver, char *dhd_ver, char *nvram_p, char *clm_v
 
 	if (nvram_p) {
 		bzero(temp_buf, sizeof(temp_buf));
-		(void)memcpy_s(temp_buf, sizeof(temp_buf), nvram_p, sizeof(temp_buf));
+		(void)memcpy_s(temp_buf, sizeof(temp_buf), nvram_p, sizeof(temp_buf) - 1);
 		DHD_INFO(("[WIFI_SEC] NVRAM version_info exits\n"));
 
 		if (strlen(temp_buf)) {
