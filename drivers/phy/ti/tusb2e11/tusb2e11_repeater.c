@@ -391,6 +391,7 @@ static void __exit tusb2e11_exit(void)
 module_init(tusb2e11_init);
 module_exit(tusb2e11_exit);
 
+MODULE_SOFTDEP("pre: pinctrl-samsung-ext i2c-exynos5");
 MODULE_DESCRIPTION("Samsung eUSB Repeater Driver");
 MODULE_AUTHOR("Samsung Electronics");
 MODULE_LICENSE("GPL");

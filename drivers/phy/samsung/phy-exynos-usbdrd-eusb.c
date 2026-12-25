@@ -2652,6 +2652,9 @@ static struct platform_driver phy_exynos_usbdrd = {
 
 module_platform_driver(phy_exynos_usbdrd);
 
+#if IS_ENABLED(CONFIG_USB_REPEATER_TUSB2E11)
+MODULE_SOFTDEP("pre: repeater_tusb2e11_module");
+#endif
 MODULE_SOFTDEP("post:dwc3-exynos-usb");
 MODULE_DESCRIPTION("Samsung EXYNOS SoCs USB DRD controller PHY driver");
 MODULE_AUTHOR("Vivek Gautam <gautam.vivek@samsung.com>");
