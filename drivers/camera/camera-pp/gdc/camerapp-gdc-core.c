@@ -2201,7 +2201,7 @@ static int gdc_probe(struct platform_device *pdev)
 	struct resource *rsc;
 	struct device_node *np;
 	struct device_node *votf_np = NULL;
-	int ret = 0;
+	int ret = 0, irq = 0;
 
 	gdc = devm_kzalloc(&pdev->dev, sizeof(struct gdc_dev), GFP_KERNEL);
 	if (!gdc) {
@@ -2226,24 +2226,24 @@ static int gdc_probe(struct platform_device *pdev)
 	if (IS_ERR(gdc->regs_base))
 		return PTR_ERR(gdc->regs_base);
 
-	rsc = platform_get_resource(pdev, IORESOURCE_IRQ, 0);
-	if (!rsc) {
+	irq = platform_get_irq(pdev, 0);
+	if (irq < 0) {
 		dev_err(&pdev->dev, "failed to get IRQ resource\n");
-		return -ENOENT;
+		return irq;
 	}
 
-	ret = devm_request_irq(&pdev->dev, rsc->start, gdc_irq_handler, 0,
+	ret = devm_request_irq(&pdev->dev, irq, gdc_irq_handler, 0,
 			"GDC0", gdc);
 	if (ret) {
 		dev_err(&pdev->dev, "failed to install irq\n");
 		return ret;
 	}
 
-	rsc = platform_get_resource(pdev, IORESOURCE_IRQ, 1);
-	if (!rsc)
+	irq = platform_get_irq_optional(pdev, 1);
+	if (irq < 0)
 		dev_info(&pdev->dev, "there's no IRQ1 resource\n");
 	else {
-		ret = devm_request_irq(&pdev->dev, rsc->start,
+		ret = devm_request_irq(&pdev->dev, irq,
 				gdc_irq_handler, 0,
 				"GDC1", gdc);
 		if (ret) {

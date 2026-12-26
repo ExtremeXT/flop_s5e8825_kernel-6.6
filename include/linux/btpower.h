@@ -1,16 +1,17 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2021 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #ifndef __LINUX_BLUETOOTH_POWER_H
 #define __LINUX_BLUETOOTH_POWER_H
 
-#include <linux/cdev.h>
 #include <linux/types.h>
-//#include <linux/mailbox_client.h>
-//#include <linux/mailbox/qmp.h>
+#if 0 //SS-LSI
+#include <linux/mailbox_client.h>
+#include <linux/mailbox/qmp.h>
+#endif
+
 /*
  * voltage regulator information required for configuring the
  * bluetooth chipset
@@ -58,12 +59,6 @@ struct btpower_platform_data {
 	int wl_gpio_sys_rst;                   /* Wlan reset gpio */
 	int bt_gpio_sw_ctrl;                   /* Bluetooth sw_ctrl gpio */
 	int bt_gpio_debug;                     /* Bluetooth debug gpio */
-	unsigned int wlan_sw_ctrl_gpio;        /* Wlan switch control gpio*/
-#ifdef CONFIG_MSM_BT_OOBS
-	int bt_gpio_dev_wake;                  /* Bluetooth bt_wake */
-	int bt_gpio_host_wake;                 /* Bluetooth bt_host_wake */
-	int irq;                               /* Bluetooth host_wake IRQ */
-#endif
 	int xo_gpio_clk;                       /* XO clock gpio*/
 //SS-LSI OOB
 	/* Bluetooth bt_wake */
@@ -82,51 +77,24 @@ struct btpower_platform_data {
 	struct mbox_client mbox_client_data;
 	struct mbox_chan *mbox_chan;
 	const char *vreg_ipa;
-	bool is_converged_dt;
-	int pdc_init_table_len;
-	const char **pdc_init_table;
-	int bt_device_type;
-#else // SS-LSI
-	bool is_vreg_wlan;
+#else // SS-LSI Pamir
 	struct regulator *bt_vdd; /* WL_BUCK_EN for 0.95v , 1.35v power rails*/
-	int bt_device_type;
-#endif
-#ifdef CONFIG_MSM_BT_OOBS
-	struct file *reffilp_obs;
-	struct task_struct *reftask_obs;
 #endif
 };
 
 int btpower_register_slimdev(struct device *dev);
 int btpower_get_chipset_version(void);
 int btpower_aop_mbox_init(struct btpower_platform_data *pdata);
-int bt_aop_pdc_reconfig(struct btpower_platform_data *pdata);
 
-#define WLAN_SW_CTRL_GPIO       "qcom,wlan-sw-ctrl-gpio"
-#define BT_CMD_SLIM_TEST	0xbfac
-#define BT_CMD_PWR_CTRL		0xbfad
-#define BT_CMD_CHIPSET_VERS	0xbfae
+#define BT_CMD_SLIM_TEST		0xbfac
+#define BT_CMD_PWR_CTRL			0xbfad
+#define BT_CMD_CHIPSET_VERS		0xbfae
 #define BT_CMD_GET_CHIPSET_ID	0xbfaf
 #define BT_CMD_CHECK_SW_CTRL	0xbfb0
 #define BT_CMD_GETVAL_POWER_SRCS	0xbfb1
 #define BT_CMD_SET_IPA_TCS_INFO  0xbfc0
 
-#ifdef CONFIG_MSM_BT_OOBS
-#define BT_CMD_OBS_SIGNAL_TASK		0xbfd0
-#define BT_CMD_OBS_VOTE_CLOCK		0xbfd1
-/**
- * enum btpower_obs_param: OOBS low power param
- * @BTPOWER_OBS_CLK_OFF: Transport bus is no longer acquired
- * @BTPOWER_OBS_CLK_ON: Acquire transport bus for either transmitting or receiving
- * @BTPOWER_OBS_DEV_OFF: Bluetooth is released because of no more transmission
- * @BTPOWER_OBS_DEV_ON: Wake up the Bluetooth controller for transmission
- */
-enum btpower_obs_param {
-	BTPOWER_OBS_CLK_OFF = 0,
-	BTPOWER_OBS_CLK_ON,
-	BTPOWER_OBS_DEV_OFF,
-	BTPOWER_OBS_DEV_ON,
-};
-#endif
+/* total number of power src */
+#define BT_POWER_SRC_SIZE           28
 
 #endif /* __LINUX_BLUETOOTH_POWER_H */

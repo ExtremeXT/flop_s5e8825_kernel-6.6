@@ -35,10 +35,10 @@
 #include <linux/platform_device.h>
 #include <linux/regulator/driver.h>
 #include <linux/regulator/machine.h>
-#include <linux/regulator/s2dos05.h>
+#include <linux/pmic/s2dos05.h>
 #include <linux/regulator/of_regulator.h>
 #if IS_ENABLED(CONFIG_DRV_SAMSUNG_PMIC)
-#include <linux/regulator/pmic_class.h>
+#include <linux/pmic/pmic_class.h>
 #endif
 #if IS_ENABLED(CONFIG_REGULATOR_DEBUG_CONTROL)
 #include <linux/regulator/debug-regulator.h>

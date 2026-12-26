@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2021 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 /*
@@ -14,22 +13,24 @@
 #include <linux/module.h>
 #include <linux/kernel.h>
 #include <linux/platform_device.h>
+#include <linux/rfkill.h>
 #include <linux/gpio.h>
 #include <linux/of_gpio.h>
-#include <linux/of.h>
 #include <linux/delay.h>
 #include <linux/slab.h>
 #include <linux/regulator/consumer.h>
 #include <linux/clk.h>
 #include <linux/uaccess.h>
+#include <linux/btpower.h>
 #include <linux/of_device.h>
 #include <soc/qcom/cmd-db.h>
-#include <linux/btpower.h>
-#if (defined CONFIG_BT_SLIM)
+
+#if defined CONFIG_BT_SLIM_QCA6390 || \
+	defined CONFIG_BT_SLIM_QCA6490 || \
+	defined CONFIG_BTFM_SLIM_WCN3990
 #include "btfm_slim.h"
 #endif
 #include <linux/fs.h>
-//#include "cnss_utils.h"
 
 //headers for supporting LPM/OOB
 #include <linux/hrtimer.h>
@@ -50,7 +51,7 @@
 int idle_ip_index;
 
 #ifdef BT_LPM_ENABLE
-//#define BT_LPM_WORKQUEUE //enable when workqueue used for bt wake gpios assigned on SS PMIC
+#define BT_LPM_WORKQUEUE //enable when workqueue used for bt wake gpios assigned on SS PMIC
 
 extern s3c_wake_peer_t s3c2410_serial_wake_peer[CONFIG_SERIAL_SAMSUNG_UARTS];
 static int bt_wake_state = -1;
@@ -131,18 +132,7 @@ enum power_src_pos {
 	BT_VDD_IO_LDO_CURRENT,
 	BT_VDD_LDO_CURRENT,
 	BT_VDD_RFA_0p8_CURRENT,
-	BT_VDD_RFACMN_CURRENT,
-	BT_VDD_IPA_2p2,
-	BT_VDD_IPA_2p2_CURRENT,
-	/* The below bucks are voted for HW WAR on some platform which supports
-	 * WNC39xx.
-	 */
-	BT_VDD_SMPS,
-	BT_VDD_SMPS_CURRENT,
-	/* New entries need to be added before PWR_SRC_SIZE.
-	 * Its hold the max size of power sources states.
-	 */
-	BT_POWER_SRC_SIZE,
+	BT_VDD_RFACMN_CURRENT
 };
 
 #ifdef BT_LPM_WORKQUEUE
@@ -161,18 +151,9 @@ DECLARE_DELAYED_WORK(set_bt_wake_low_workqueue, set_bt_wake_low_work);
 #define set_bt_wake_low()     schedule_delayed_work(&set_bt_wake_low_workqueue, 0)
 #endif
 
-// Regulator structure for QCA6174/QCA9377/QCA9379 BT SoC series
-static struct bt_power_vreg_data bt_vregs_info_qca61x4_937x[] = {
-	{NULL, "qcom,bt-vdd-aon", 928000, 928000, 0, false, false,
-		{BT_VDD_AON_LDO, BT_VDD_AON_LDO_CURRENT}},
-	{NULL, "qcom,bt-vdd-io", 1710000, 3460000, 0, false, false,
-		{BT_VDD_IO_LDO, BT_VDD_IO_LDO_CURRENT}},
-	{NULL, "qcom,bt-vdd-core", 3135000, 3465000, 0, false, false,
-		{BT_VDD_CORE_LDO, BT_VDD_CORE_LDO_CURRENT}},
-};
 
-// Regulator structure for QCA6390,QCA6490 and WCN6750 BT SoC series
-static struct bt_power_vreg_data bt_vregs_info_qca6xx0[] = {
+// Regulator structure for QCA6390 and QCA6490 BT SoC series
+static struct bt_power_vreg_data bt_vregs_info_qca6x9x[] = {
 	{NULL, "qcom,bt-vdd-io",      1800000, 1800000, 0, false, true,
 		{BT_VDD_IO_LDO, BT_VDD_IO_LDO_CURRENT}},
 	{NULL, "qcom,bt-vdd-aon",     966000,  966000,  0, false, true,
@@ -190,40 +171,12 @@ static struct bt_power_vreg_data bt_vregs_info_qca6xx0[] = {
 		{BT_VDD_RFA2_LDO, BT_VDD_RFA2_LDO_CURRENT}},
 	{NULL, "qcom,bt-vdd-asd",      2800000, 2800000, 0, false, true,
 		{BT_VDD_ASD_LDO, BT_VDD_ASD_LDO_CURRENT}},
-	{NULL, "qcom,bt-vdd-ipa-2p2",  2200000, 2210000, 0, false, true,
-		{BT_VDD_IPA_2p2, BT_VDD_IPA_2p2_CURRENT}},
-};
-
-
-// Regulator structure for kiwi BT SoC series
-static struct bt_power_vreg_data bt_vregs_info_kiwi[] = {
-	{NULL, "qcom,bt-vdd18-aon",      1800000, 1800000, 0, false, true,
-		{BT_VDD_IO_LDO, BT_VDD_IO_LDO_CURRENT}},
-	{NULL, "qcom,bt-vdd-aon",     950000,  950000,  0, false, true,
-		{BT_VDD_AON_LDO, BT_VDD_AON_LDO_CURRENT}},
-	{NULL, "qcom,bt-vdd-rfaOp8",  950000,  950000,  0, false, true,
-		{BT_VDD_RFACMN, BT_VDD_RFACMN_CURRENT}},
-	/* BT_CX_MX */
-	{NULL, "qcom,bt-vdd-dig",      950000,  950000,  0, false, true,
-		{BT_VDD_DIG_LDO, BT_VDD_DIG_LDO_CURRENT}},
-	{NULL, "qcom,bt-vdd-rfaOp8",  950000,  952000,  0, false, true,
-		{BT_VDD_RFA_0p8, BT_VDD_RFA_0p8_CURRENT}},
-	{NULL, "qcom,bt-vdd-rfa1",     1350000, 1350000, 0, false, true,
-		{BT_VDD_RFA1_LDO, BT_VDD_RFA1_LDO_CURRENT}},
-	{NULL, "qcom,bt-vdd-rfa2",     1900000, 1900000, 0, false, true,
-		{BT_VDD_RFA2_LDO, BT_VDD_RFA2_LDO_CURRENT}},
-	{NULL, "qcom,bt-vdd-1P35",     1350000, 1350000, 0, false, false,
-		{BT_VDD_RFA1_LDO, BT_VDD_RFA1_LDO_CURRENT}},
-	{NULL, "qcom,bt-vdd-1P0",      1025000, 1025000, 0, false, false,
-		{BT_VDD_CORE_LDO, BT_VDD_CORE_LDO_CURRENT}},
 };
 
 // Regulator structure for WCN399x BT SoC series
 static struct bt_power bt_vreg_info_wcn399x = {
 	.compatible = "qcom,wcn3990",
 	.vregs = (struct bt_power_vreg_data []) {
-		{NULL, "qcom,bt-vdd-smps", 984000,  984000, 0, false, false,
-			{BT_VDD_SMPS, BT_VDD_SMPS_CURRENT}},
 		{NULL, "qcom,bt-vdd-io",   1700000, 1900000, 0, false, false,
 			{BT_VDD_IO_LDO, BT_VDD_IO_LDO_CURRENT}},
 		{NULL, "qcom,bt-vdd-core", 1304000, 1304000, 0, false, false,
@@ -233,53 +186,26 @@ static struct bt_power bt_vreg_info_wcn399x = {
 		{NULL, "qcom,bt-vdd-xtal", 1700000, 1900000, 0, false, false,
 			{BT_VDD_XTAL_LDO, BT_VDD_XTAL_LDO_CURRENT}},
 	},
-	.num_vregs = 5,
-};
-
-static struct bt_power bt_vreg_info_qca6174 = {
-	.compatible = "qcom,qca6174",
-	.vregs = bt_vregs_info_qca61x4_937x,
-	.num_vregs = ARRAY_SIZE(bt_vregs_info_qca61x4_937x),
+	.num_vregs = 4,
 };
 
 static struct bt_power bt_vreg_info_qca6390 = {
 	.compatible = "qcom,qca6390",
-	.vregs = bt_vregs_info_qca6xx0,
-	.num_vregs = ARRAY_SIZE(bt_vregs_info_qca6xx0),
+	.vregs = bt_vregs_info_qca6x9x,
+	.num_vregs = ARRAY_SIZE(bt_vregs_info_qca6x9x),
 };
 
 static struct bt_power bt_vreg_info_qca6490 = {
 	.compatible = "qcom,qca6490",
-	.vregs = bt_vregs_info_qca6xx0,
-	.num_vregs = ARRAY_SIZE(bt_vregs_info_qca6xx0),
-};
-
-static struct bt_power bt_vreg_info_kiwi = {
-	.compatible = "qcom,kiwi",
-	.vregs = bt_vregs_info_kiwi,
-	.num_vregs = ARRAY_SIZE(bt_vregs_info_kiwi),
-};
-
-static struct bt_power bt_vreg_info_converged = {
-	.compatible = "qcom,bt-qca-converged",
-	.vregs = bt_vregs_info_kiwi,
-	.num_vregs = ARRAY_SIZE(bt_vregs_info_kiwi),
-};
-
-static struct bt_power bt_vreg_info_wcn6750 = {
-	.compatible = "qcom,wcn6750-bt",
-	.vregs = bt_vregs_info_qca6xx0,
-	.num_vregs = ARRAY_SIZE(bt_vregs_info_qca6xx0),
+	.vregs = bt_vregs_info_qca6x9x,
+	.num_vregs = ARRAY_SIZE(bt_vregs_info_qca6x9x),
 };
 
 static const struct of_device_id bt_power_match_table[] = {
-	{	.compatible = "qcom,qca6174", .data = &bt_vreg_info_qca6174},
+	{	.compatible = "qcom,qca6174" },
 	{	.compatible = "qcom,wcn3990", .data = &bt_vreg_info_wcn399x},
 	{	.compatible = "qcom,qca6390", .data = &bt_vreg_info_qca6390},
 	{	.compatible = "qcom,qca6490", .data = &bt_vreg_info_qca6490},
-	{	.compatible = "qcom,kiwi",    .data = &bt_vreg_info_kiwi},
-	{	.compatible = "qcom,wcn6750-bt", .data = &bt_vreg_info_wcn6750},
-	{	.compatible = "qcom,bt-qca-converged", .data = &bt_vreg_info_converged},
 	{},
 };
 
@@ -288,48 +214,13 @@ static int bt_power_vreg_set(enum bt_power_modes mode);
 
 static int bt_power_src_status[BT_POWER_SRC_SIZE];
 static struct btpower_platform_data *bt_power_pdata;
+static bool previous;
 static int pwr_state;
 static struct class *bt_class;
 static int bt_major;
 static int soc_id;
-static bool probe_finished;
 
-#ifdef CONFIG_MSM_BT_OOBS
-static void btpower_uart_transport_locked(struct btpower_platform_data *drvdata,
-					  bool locked)
-{
-	pr_debug("%s: %s\n", __func__, (locked ? "busy" : "idle"));
-}
-
-static irqreturn_t btpower_host_wake_isr(int irq, void *data)
-{
-	struct btpower_platform_data *drvdata = data;
-	int host_waking = gpio_get_value(drvdata->bt_gpio_host_wake);
-	struct kernel_siginfo siginfo;
-	int rc = 0;
-
-	pr_debug("%s: bt-hostwake-gpio(%d) IRQ(%d) value(%d)\n", __func__,
-		drvdata->bt_gpio_host_wake, drvdata->irq, host_waking);
-
-	if (drvdata->reftask_obs == NULL) {
-		pr_info("%s: ignore BT-HOSTWAKE IRQ\n", __func__);
-		return IRQ_HANDLED;
-	}
-
-	// Sending signal to HAL layer
-	memset(&siginfo, 0, sizeof(siginfo));
-	siginfo.si_signo = SIGIO;
-	siginfo.si_code = SI_QUEUE;
-	siginfo.si_int = host_waking;
-	rc = send_sig_info(siginfo.si_signo, &siginfo, drvdata->reftask_obs);
-	if (rc < 0) {
-		pr_err("%s: failed (%d) to send SIG to HAL(%d)\n", __func__,
-			rc, drvdata->reftask_obs->pid);
-	}
-	return IRQ_HANDLED;
-}
-#endif
-
+#if 0
 static int bt_vreg_enable(struct bt_power_vreg_data *vreg)
 {
 	int rc = 0;
@@ -360,7 +251,7 @@ static int bt_vreg_enable(struct bt_power_vreg_data *vreg)
 
 		rc = regulator_enable(vreg->reg);
 		if (rc < 0) {
-			pr_err("%s: regulator_enable(%s) failed. rc=%d\n",
+			pr_err("regulator_enable(%s) failed. rc=%d\n",
 					__func__, vreg->name, rc);
 			goto out;
 		}
@@ -440,6 +331,7 @@ static int bt_vreg_disable(struct bt_power_vreg_data *vreg)
 out:
 	return rc;
 }
+#endif
 
 static int bt_clk_enable(struct bt_power_clk_data *clk)
 {
@@ -523,47 +415,6 @@ retry_gpio_req:
 	gpio_free(xo_clk_gpio);
 }
 
-#ifdef CONFIG_MSM_BT_OOBS
-void bt_configure_wakeup_gpios(int on)
-{
-	int bt_gpio_dev_wake = bt_power_pdata->bt_gpio_dev_wake;
-	int bt_host_wake_gpio = bt_power_pdata->bt_gpio_host_wake;
-	int rc;
-
-	if (on) {
-		if (gpio_is_valid(bt_gpio_dev_wake)) {
-			gpio_set_value(bt_gpio_dev_wake, 1);
-			pr_debug("%s: BT-ON asserting BT_WAKE(%d)\n", __func__,
-				 bt_gpio_dev_wake);
-		}
-
-		if (gpio_is_valid(bt_host_wake_gpio)) {
-			bt_power_pdata->irq = gpio_to_irq(bt_host_wake_gpio);
-			pr_debug("%s: BT-ON bt-host_wake-gpio(%d) IRQ(%d)\n",
-				__func__, bt_host_wake_gpio, bt_power_pdata->irq);
-			rc = request_irq(bt_power_pdata->irq,
-					 btpower_host_wake_isr,
-					 IRQF_TRIGGER_FALLING |
-					 IRQF_TRIGGER_RISING,
-					 "btpower_hostwake_isr", bt_power_pdata);
-			if (rc)
-				pr_err("%s: unable to request IRQ %d (%d)\n",
-				__func__, bt_host_wake_gpio, rc);
-		}
-	} else {
-		if (gpio_is_valid(bt_host_wake_gpio)) {
-			pr_debug("%s: BT-OFF bt-hostwake-gpio(%d) IRQ(%d) value(%d)\n",
-				 __func__, bt_host_wake_gpio, bt_power_pdata->irq,
-				 gpio_get_value(bt_host_wake_gpio));
-			free_irq(bt_power_pdata->irq, bt_power_pdata);
-		}
-
-		if (gpio_is_valid(bt_gpio_dev_wake))
-			gpio_set_value(bt_gpio_dev_wake, 0);
-	}
-}
-#endif
-
 static int bt_configure_gpios(int on)
 {
 	int rc = 0;
@@ -574,7 +425,6 @@ static int bt_configure_gpios(int on)
 	int assert_dbg_gpio = 0;
 
 	if (on) {
-		pr_err("[BT]bt_reset : [%d]\n", bt_reset_gpio);
 		rc = gpio_request(bt_reset_gpio, "bt_sys_rst_n");
 		if (rc) {
 			pr_err("%s: unable to request gpio %d (%d)\n",
@@ -582,9 +432,6 @@ static int bt_configure_gpios(int on)
 			//return rc;
 		}
 
-		pr_info("BTON:Turn Bt OFF asserting BT_EN to low\n");
-		pr_info("bt-reset-gpio(%d) value(%d)\n", bt_reset_gpio,
-			gpio_get_value(bt_reset_gpio));
 		rc = gpio_direction_output(bt_reset_gpio, 0);
 		if (rc) {
 			pr_err("%s: Unable to set direction\n", __func__);
@@ -593,26 +440,25 @@ static int bt_configure_gpios(int on)
 		bt_power_src_status[BT_RESET_GPIO] =
 			gpio_get_value(bt_reset_gpio);
 		msleep(50);
-		pr_info("BTON:Turn Bt OFF post asserting BT_EN to low\n");
-		pr_info("bt-reset-gpio(%d) value(%d)\n", bt_reset_gpio,
-			gpio_get_value(bt_reset_gpio));
-
+		pr_info("BTON:Turn Bt Off bt-reset-gpio(%d) value(%d)\n",
+			bt_reset_gpio, gpio_get_value(bt_reset_gpio));
 		if (bt_sw_ctrl_gpio >= 0) {
+			pr_info("BTON:Turn Bt Off\n");
 			bt_power_src_status[BT_SW_CTRL_GPIO] =
 			gpio_get_value(bt_sw_ctrl_gpio);
-			pr_info("BTON:Turn Bt OFF bt-sw-ctrl-gpio(%d) value(%d)\n",
+			pr_info("bt-sw-ctrl-gpio(%d) value(%d)\n",
 				bt_sw_ctrl_gpio,
 				bt_power_src_status[BT_SW_CTRL_GPIO]);
 		}
 		if (wl_reset_gpio >= 0)
-			pr_info("BTON:Turn Bt ON wl-reset-gpio(%d) value(%d)\n",
+			pr_info("BTON:Turn Bt On wl-reset-gpio(%d) value(%d)\n",
 				wl_reset_gpio, gpio_get_value(wl_reset_gpio));
 
 		if ((wl_reset_gpio < 0) ||
 			((wl_reset_gpio >= 0) && gpio_get_value(wl_reset_gpio))) {
 
 			btpower_set_xo_clk_gpio_state(true);
-			pr_info("BTON: WLAN ON Asserting BT_EN to high\n");
+			pr_info("%s: BTON: Asserting BT_EN\n", __func__);
 			rc = gpio_direction_output(bt_reset_gpio, 1);
 			if (rc) {
 				pr_err("%s: Unable to set direction\n", __func__);
@@ -624,39 +470,20 @@ static int bt_configure_gpios(int on)
 		}
 		if ((wl_reset_gpio >= 0) && (gpio_get_value(wl_reset_gpio) == 0)) {
 			if (gpio_get_value(bt_reset_gpio)) {
-				pr_info("BTON: WLAN OFF and BT ON are too close\n");
-				pr_info("reset BT_EN, enable it after delay\n");
+				pr_info("%s: Wlan Off and BT On too close\n", __func__);
+				pr_info("%s: reset BT_EN, enable it after delay\n", __func__);
 				rc = gpio_direction_output(bt_reset_gpio, 0);
 				if (rc) {
-					pr_err("%s: Unable to set direction\n",
-						 __func__);
+					pr_err("%s: Unable to set direction\n", __func__);
 					return rc;
 				}
 				bt_power_src_status[BT_RESET_GPIO] =
 					gpio_get_value(bt_reset_gpio);
 			}
-			pr_info("BTON: WLAN OFF waiting for 100ms delay\n");
-			pr_info("for AON output to fully discharge\n");
+			pr_info("%s:add 100ms delay for AON output to fully discharge\n",
+				 __func__);
 			msleep(100);
-			pr_info("BTON: WLAN OFF Asserting BT_EN to high\n");
 			btpower_set_xo_clk_gpio_state(true);
-			rc = gpio_direction_output(bt_reset_gpio, 1);
-			if (rc) {
-				pr_err("%s: Unable to set direction\n", __func__);
-				return rc;
-			}
-			bt_power_src_status[BT_RESET_GPIO] =
-				gpio_get_value(bt_reset_gpio);
-			btpower_set_xo_clk_gpio_state(false);
-		}
-		/* Below block of code executes if WL_EN is pulled high when
-		 * BT_EN is about to pull high. so above two if conditions are
-		 * not executed.
-		 */
-		if (!gpio_get_value(bt_reset_gpio)) {
-			btpower_set_xo_clk_gpio_state(true);
-			pr_info("BTON: WLAN ON and BT ON are too close\n");
-			pr_info("Asserting BT_EN to high\n");
 			rc = gpio_direction_output(bt_reset_gpio, 1);
 			if (rc) {
 				pr_err("%s: Unable to set direction\n", __func__);
@@ -667,9 +494,6 @@ static int bt_configure_gpios(int on)
 			btpower_set_xo_clk_gpio_state(false);
 		}
 		msleep(50);
-#ifdef CONFIG_MSM_BT_OOBS
-		bt_configure_wakeup_gpios(on);
-#endif
 		/*  Check  if  SW_CTRL  is  asserted  */
 		if  (bt_sw_ctrl_gpio  >=  0)  {
 			rc  =  gpio_direction_input(bt_sw_ctrl_gpio);
@@ -696,16 +520,14 @@ static int bt_configure_gpios(int on)
 		pr_info("BTON:Turn Bt On bt-reset-gpio(%d) value(%d)\n",
 			bt_reset_gpio, gpio_get_value(bt_reset_gpio));
 		if (bt_sw_ctrl_gpio >= 0) {
+			pr_info("BTON:Turn Bt On\n");
 			bt_power_src_status[BT_SW_CTRL_GPIO] =
 			gpio_get_value(bt_sw_ctrl_gpio);
-			pr_info("BTON: Turn BT ON bt-sw-ctrl-gpio(%d) value(%d)\n",
+			pr_info("bt-sw-ctrl-gpio(%d) value(%d)\n",
 				bt_sw_ctrl_gpio,
 				bt_power_src_status[BT_SW_CTRL_GPIO]);
 		}
 	} else {
-#ifdef CONFIG_MSM_BT_OOBS
-		bt_configure_wakeup_gpios(on);
-#endif
 		gpio_set_value(bt_reset_gpio, 0);
 		msleep(100);
 		pr_info("BT-OFF:bt-reset-gpio(%d) value(%d)\n",
@@ -739,7 +561,6 @@ static int bluetooth_power(int on)
 		 * Enable BT clock when BT is on and disable it when BT is off
 		 */
 		if (bt_power_pdata->bt_chip_clk) {
-			pr_info("%s: bt_chip_clk entered\n", __func__);
 			rc = bt_clk_enable(bt_power_pdata->bt_chip_clk);
 			if (rc < 0) {
 				pr_err("%s: bt_power gpio config failed\n",
@@ -801,6 +622,81 @@ regulator_fail:
 	return rc;
 }
 
+static int btpower_toggle_radio(void *data, bool blocked)
+{
+	int ret = 0;
+	int (*power_control)(int enable);
+
+	power_control =
+		((struct btpower_platform_data *)data)->bt_power_setup;
+
+	if (previous != blocked)
+		ret = (*power_control)(!blocked);
+	if (!ret)
+		previous = blocked;
+	return ret;
+}
+
+static const struct rfkill_ops btpower_rfkill_ops = {
+	.set_block = btpower_toggle_radio,
+};
+
+static ssize_t extldo_show(struct device *dev, struct device_attribute *attr,
+			char *buf)
+{
+	return scnprintf(buf, 6, "false\n");
+}
+
+static DEVICE_ATTR_RO(extldo);
+
+static int btpower_rfkill_probe(struct platform_device *pdev)
+{
+	struct rfkill *rfkill;
+	int ret;
+
+	rfkill = rfkill_alloc("bt_power", &pdev->dev, RFKILL_TYPE_BLUETOOTH,
+						&btpower_rfkill_ops,
+						pdev->dev.platform_data);
+
+	if (!rfkill) {
+		dev_err(&pdev->dev, "rfkill allocate failed\n");
+		return -ENOMEM;
+	}
+
+	/* add file into rfkill0 to handle LDO27 */
+	ret = device_create_file(&pdev->dev, &dev_attr_extldo);
+	if (ret < 0)
+		pr_err("%s: device create file error\n", __func__);
+
+	/* force Bluetooth off during init to allow for user control */
+	rfkill_init_sw_state(rfkill, 1);
+	previous = true;
+
+	ret = rfkill_register(rfkill);
+	if (ret) {
+		dev_err(&pdev->dev, "rfkill register failed=%d\n", ret);
+		rfkill_destroy(rfkill);
+		return ret;
+	}
+
+	platform_set_drvdata(pdev, rfkill);
+
+	return 0;
+}
+
+static void btpower_rfkill_remove(struct platform_device *pdev)
+{
+	struct rfkill *rfkill;
+
+	pr_debug("%s\n", __func__);
+
+	rfkill = platform_get_drvdata(pdev);
+	if (rfkill)
+		rfkill_unregister(rfkill);
+	rfkill_destroy(rfkill);
+	platform_set_drvdata(pdev, NULL);
+}
+
 #define MAX_PROP_SIZE 32
 static int bt_dt_parse_vreg_info(struct device *dev,
 		struct bt_power_vreg_data *vreg_data)
@@ -838,11 +734,12 @@ static int bt_dt_parse_vreg_info(struct device *dev,
 			vreg->is_retention_supp = be32_to_cpup(&prop[3]);
 		}
 
-		pr_info("%s: Got regulator: %s, min_vol: %u, max_vol: %u, load_curr: %u,is_retention_supp: %u\n",
+		pr_debug("%s: Got regulator: %s, min_vol: %u, max_vol: %u, load_curr: %u,is_retention_supp: %u\n",
 			__func__, vreg->name, vreg->min_vol, vreg->max_vol,
 			vreg->load_curr, vreg->is_retention_supp);
 	} else {
-		pr_debug("%s: prop_name[%s] is not provided in device tree prop_name\n", __func__,prop_name );
+		pr_info("%s: %s is not provided in device tree\n", __func__,
+			vreg_name);
 	}
 
 	return ret;
@@ -908,93 +805,90 @@ static int bt_power_vreg_get(struct platform_device *pdev)
 	}
 
 	memcpy(&bt_power_pdata->compatible, &data->compatible, MAX_PROP_SIZE);
-	if (bt_power_pdata->is_vreg_wlan) {
-		bt_vdd = regulator_get(&(pdev->dev), "vreg_wlan");
-
-		if (IS_ERR(bt_vdd)) {
-			ret = PTR_ERR(bt_vdd);
-			pr_err("%s : get bt-vdd regulator failure %d\n", __func__, ret);
-		} else {
-			bt_power_pdata->bt_vdd = bt_vdd;
-			pr_err("%s : get bt-vdd regulator success  \n", __func__);
-		}
-	} else {
-		bt_power_pdata->vreg_info = data->vregs;
-		num_vregs = bt_power_pdata->num_vregs = data->num_vregs;
-		pr_info("GET num_vregs : %d ", num_vregs);
-		for (; i < num_vregs; i++) {
-			ret = bt_dt_parse_vreg_info(&(pdev->dev),
-							&bt_power_pdata->vreg_info[i]);
-			/* No point to go further if failed to get regulator handler */
-			if (ret)
-				break;
-		}
+	bt_power_pdata->vreg_info = data->vregs;
+	num_vregs = bt_power_pdata->num_vregs = data->num_vregs;
+	for (; i < num_vregs; i++) {
+		ret = bt_dt_parse_vreg_info(&(pdev->dev),
+					    &bt_power_pdata->vreg_info[i]);
+		/* No point to go further if failed to get regulator handler */
+		if (ret)
+			break;
 	}
+
+#if 1 //SS-LSI Pamir
+	bt_vdd = regulator_get(&(pdev->dev), "vreg_wlan");	
+	//bt_vdd = regulator_get(&(pdev->dev), "qcom,bt-vdd-pamir-supply");
+	if (IS_ERR(bt_vdd)) {
+		ret = PTR_ERR(bt_vdd);
+		pr_err("%s : get bt-vdd regulator failure %d\n", __func__, ret);
+	}
+	else
+	{
+		bt_power_pdata->bt_vdd = bt_vdd;
+		pr_err("%s : get bt-vdd regulator success  \n", __func__);
+
+	}
+#endif
 
 	return ret;
 }
 
 static int bt_power_vreg_set(enum bt_power_modes mode)
 {
+#if 1 //SS-LSI Pamir
+	int ret = 0;
+#else
 	int num_vregs, i = 0, ret = 0;
 	int log_indx;
 	struct bt_power_vreg_data *vreg_info = NULL;
 
-	pr_info("%s: mode [%d]\n", __func__, mode);
-
 	num_vregs =  bt_power_pdata->num_vregs;
+#endif
 	if (mode == BT_POWER_ENABLE) {
+#if 1 //SS-LSI Pamir
+		ret = regulator_enable(bt_power_pdata->bt_vdd);
+		if (ret) {
+			pr_err("%s : Failed to enable bt_vdd %d\n",  __func__, ret);
+			goto out;
+		}
+		else
+			pr_err("%s : ### enable bt_vdd\n",  __func__);
 
-		if (bt_power_pdata->is_vreg_wlan) {
-			ret = regulator_enable(bt_power_pdata->bt_vdd);
-			if (ret) {
-				pr_err("%s : Failed to enable bt_vdd %d\n",  __func__, ret);
-				goto out;
-			} else {
-				pr_err("%s : ### enable bt_vdd\n",  __func__);
-			}
-		} else {
-			pr_info("SET num_vregs : %d ", num_vregs);
-			for (; i < num_vregs; i++) {
-				vreg_info = &bt_power_pdata->vreg_info[i];
-				log_indx = vreg_info->indx.init;
-
-				if (vreg_info->reg) {
+#else
+		for (; i < num_vregs; i++) {
+			vreg_info = &bt_power_pdata->vreg_info[i];
+			log_indx = vreg_info->indx.init;
+			if (vreg_info->reg) {
+				bt_power_src_status[log_indx] =
+					DEFAULT_INVALID_VALUE;
+				ret = bt_vreg_enable(vreg_info);
+				if (ret < 0)
+					goto out;
+				if (vreg_info->is_enabled) {
 					bt_power_src_status[log_indx] =
-						DEFAULT_INVALID_VALUE;
-					ret = bt_vreg_enable(vreg_info);
-					if (ret < 0)
-						goto out;
-					if (vreg_info->is_enabled) {
-						bt_power_src_status[log_indx] =
-							regulator_get_voltage(
-								vreg_info->reg);
-					} 
-				} else {
-					pr_err("bt_power_vreg_set : vreg_info->reg is null\n");
+						regulator_get_voltage(
+							vreg_info->reg);
 				}
 			}
 		}
+#endif		
 	} else if (mode == BT_POWER_DISABLE) {
-
-		if (bt_power_pdata->is_vreg_wlan) {
-
-			ret = regulator_disable(bt_power_pdata->bt_vdd);
-			pr_info("%s : ### disable bt_vdd %d\n",  __func__ , ret);
-
-		} else {
-			for (; i < num_vregs; i++) {
-				vreg_info = &bt_power_pdata->vreg_info[i];
-				ret = bt_vreg_disable(vreg_info);
-			}
+#if 1 //SS-LSI Pamir
+		ret = regulator_disable(bt_power_pdata->bt_vdd);
+		pr_err("%s : ### disable bt_vdd %d\n",  __func__ , ret);
+#else
+		for (; i < num_vregs; i++) {
+			vreg_info = &bt_power_pdata->vreg_info[i];
+			ret = bt_vreg_disable(vreg_info);
 		}
+#endif
 	} else if (mode == BT_POWER_RETENTION) {
-		if (!bt_power_pdata->is_vreg_wlan) {
-			for (; i < num_vregs; i++) {
-				vreg_info = &bt_power_pdata->vreg_info[i];
-				ret = bt_vreg_enable_retention(vreg_info);
-			}
+#if 0 //SS-LSI Pamir
+		for (; i < num_vregs; i++) {
+			vreg_info = &bt_power_pdata->vreg_info[i];
+			ret = bt_vreg_enable_retention(vreg_info);
 		}
+#endif
 	} else {
 		pr_err("%s: Invalid power mode: %d\n", __func__, mode);
 		ret = -1;
@@ -1017,41 +911,27 @@ static void bt_power_vreg_put(void)
 	}
 }
 
+
 static int bt_power_populate_dt_pinfo(struct platform_device *pdev)
 {
 	int rc;
-	//struct device_node *child;
+
 	pr_debug("%s\n", __func__);
 
-	if (!bt_power_pdata) {
-		pr_err("%s: bt_power_pdata is invalid", __func__);
+	if (!bt_power_pdata)
 		return -ENOMEM;
-	}
 
-#if 0 //SS-LSI for converged
-	pr_err("%s: is_converged_dt [%d]", __func__, bt_power_pdata->is_converged_dt);
-
-	if (bt_power_pdata->is_converged_dt) {
-		for_each_available_child_of_node(pdev->dev.of_node, child) {
-			pr_err("%s: child->name[%s]", __func__, child->name);
-			if (bt_power_pdata->bt_device_type == CNSS_HSP_DEVICE_TYPE ) {
-				if (strcmp(child->name, "bt_qca6490"))
-					continue;
-				pr_err("%s: bt_qca6490 device node found", __func__);
-			} else if (bt_power_pdata->bt_device_type == CNSS_HMT_DEVICE_TYPE) {
-				if (strcmp(child->name, "bt_kiwi"))
-					continue;
-				pr_err("%s: bt_kiwi device node found", __func__);
-			}
-			pdev->dev.of_node = child;
-			break;
-		}
-	}
-#endif	
 	if (pdev->dev.of_node) {
 		rc = bt_power_vreg_get(pdev);
 		if (rc)
 			return rc;
+
+#if 0 //SS-LSI Pamir
+		bt_power_pdata->bt_gpio_sys_rst =
+			of_get_named_gpio(pdev->dev.of_node,
+						"qcom,bt-reset-gpio", 0);
+		if (bt_power_pdata->bt_gpio_sys_rst < 0)
+			pr_warn("bt-reset-gpio not provided in devicetree\n");
 
 		bt_power_pdata->wl_gpio_sys_rst =
 			of_get_named_gpio(pdev->dev.of_node,
@@ -1059,8 +939,8 @@ static int bt_power_populate_dt_pinfo(struct platform_device *pdev)
 		if (bt_power_pdata->wl_gpio_sys_rst < 0)
 			pr_err("%s: wl-reset-gpio not provided in device tree\n",
 				__func__);
-
-		bt_power_pdata->bt_gpio_sys_rst = of_get_named_gpio(pdev->dev.of_node, "kiwi,bt-en", 0);
+#else
+		bt_power_pdata->bt_gpio_sys_rst = of_get_named_gpio(pdev->dev.of_node, "kiwi,bt-en", 0);;
 		if (bt_power_pdata->bt_gpio_sys_rst < 0) {
 			pr_err("bt-reset-gpio not provided in device tree");
 			return bt_power_pdata->bt_gpio_sys_rst;
@@ -1094,6 +974,7 @@ static int bt_power_populate_dt_pinfo(struct platform_device *pdev)
 		gpio_direction_input(bt_power_pdata->bt_gpio_host_wake);
 		gpio_direction_output(bt_power_pdata->bt_gpio_bt_wake, 0);
 		gpio_direction_output(bt_power_pdata->bt_gpio_sys_rst, 0);
+#endif
 
 		bt_power_pdata->bt_gpio_sw_ctrl  =
 			of_get_named_gpio(pdev->dev.of_node,
@@ -1118,22 +999,6 @@ static int bt_power_populate_dt_pinfo(struct platform_device *pdev)
 		if (rc < 0)
 			pr_warn("%s: clock not provided in device tree\n",
 				__func__);
-#ifdef CONFIG_MSM_BT_OOBS
-		bt_power_pdata->bt_gpio_dev_wake =
-			of_get_named_gpio(pdev->dev.of_node,
-					  "qcom,btwake_gpio", 0);
-		if (bt_power_pdata->bt_gpio_dev_wake < 0)
-			pr_warn("%s: btwake-gpio not provided in device tree\n",
-				__func__);
-
-
-		bt_power_pdata->bt_gpio_host_wake =
-			of_get_named_gpio(pdev->dev.of_node,
-					  "qcom,bthostwake_gpio", 0);
-		if (bt_power_pdata->bt_gpio_host_wake < 0)
-			pr_warn("%s: bthostwake_gpio not provided in device tree\n",
-				__func__);
-#endif
 	}
 
 	bt_power_pdata->bt_power_setup = bluetooth_power;
@@ -1247,7 +1112,7 @@ static irqreturn_t host_wake_isr(int irq, void *dev)
 	int host_wake;
 
 	host_wake = gpio_get_value(bt_power_pdata->bt_gpio_host_wake);
-	//irq_set_irq_type(irq, host_wake ? IRQF_TRIGGER_FALLING : IRQF_TRIGGER_RISING);
+	irq_set_irq_type(irq, host_wake ? IRQF_TRIGGER_FALLING : IRQF_TRIGGER_RISING);
 
 #ifdef ACTIVE_LOW_WAKE_HOST_GPIO
 	host_wake = host_wake ? 0 : 1;
@@ -1294,7 +1159,11 @@ static int qcomm_bt_lpm_init(struct platform_device *pdev)
 
 
 	bt_power_pdata->irq = gpio_to_irq(bt_power_pdata->bt_gpio_host_wake);
-	ret = request_irq(bt_power_pdata->irq, host_wake_isr, IRQF_TRIGGER_RISING | IRQF_TRIGGER_FALLING, "bt_host_wake", NULL);
+#ifdef ACTIVE_LOW_WAKE_HOST_GPIO
+	ret = request_irq(bt_power_pdata->irq, host_wake_isr, IRQF_TRIGGER_FALLING, "bt_host_wake", NULL);
+#else
+	ret = request_irq(bt_power_pdata->irq, host_wake_isr, IRQF_TRIGGER_RISING, "bt_host_wake", NULL);
+#endif
 
 	if (ret) {
 		pr_err("[BT] Request_host wake irq failed.\n");
@@ -1305,42 +1174,9 @@ static int qcomm_bt_lpm_init(struct platform_device *pdev)
 }
 #endif
 
-static inline bool bt_is_converged_dt(struct platform_device *plat_dev)
-{
-	return of_property_read_bool(plat_dev->dev.of_node, "qcom,converged-dt");
-}
-
-static inline bool bt_is_vreg_wlan(struct platform_device *plat_dev)
-{
-	return of_property_read_bool(plat_dev->dev.of_node, "samsung,vreg-wlan-dt");
-}
-
-#if 0 // SS-LSI
-static void bt_power_pdc_init_params (struct btpower_platform_data *pdata)
-{
-	int ret;
-	struct device *dev = &pdata->pdev->dev;
-	pdata->pdc_init_table_len = of_property_count_strings(dev->of_node,
-				"qcom,pdc_init_table");
-	if (pdata->pdc_init_table_len > 0) {
-		pdata->pdc_init_table = kcalloc(pdata->pdc_init_table_len,
-				sizeof(char *), GFP_KERNEL);
-		ret = of_property_read_string_array(dev->of_node, "qcom,pdc_init_table",
-			pdata->pdc_init_table, pdata->pdc_init_table_len);
-		if (ret < 0)
-			pr_err("Failed to get PDC Init Table\n");
-		else
-			pr_info("PDC Init table configured\n");
-	} else {
-		pr_debug("PDC Init Table not configured\n");
-	}
-}
-#endif
-
 static int bt_power_probe(struct platform_device *pdev)
 {
 	int ret = 0;
-	//unsigned int gpio_value;
 	int itr;
 
 	pr_debug("%s\n", __func__);
@@ -1358,37 +1194,6 @@ static int bt_power_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	bt_power_pdata->pdev = pdev;
-
-	bt_power_pdata->is_vreg_wlan = bt_is_vreg_wlan(pdev);
-	pr_err("%s : is_vreg-wlan [%d]\n", __func__, bt_power_pdata->is_vreg_wlan);
-
-#if 0 //SS-LSI for Converged
-	bt_power_pdata->is_converged_dt = bt_is_converged_dt(pdev);
-	pr_err("%s : bt_power_pdata->is_converged_dt [%d]\n", __func__, bt_power_pdata->is_converged_dt);
-
-	if (bt_power_pdata->is_converged_dt) {
-		if (of_find_property(pdev->dev.of_node, WLAN_SW_CTRL_GPIO, NULL)) {
-			bt_power_pdata->wlan_sw_ctrl_gpio =
-				of_get_named_gpio(pdev->dev.of_node, WLAN_SW_CTRL_GPIO,0);
-			pr_debug("WLAN Switch control GPIO: %d\n",
-					bt_power_pdata->wlan_sw_ctrl_gpio);
-		} else {
-			bt_power_pdata->wlan_sw_ctrl_gpio = -EINVAL;
-		}
-		gpio_value = gpio_get_value(bt_power_pdata->wlan_sw_ctrl_gpio);
-		pr_info("%s:WLAN_SW_CNTRL_GPIO value= %d\n", __func__, gpio_value);
-		if(gpio_value) {
-			bt_power_pdata->bt_device_type =
-				cnss_utils_update_device_type(CNSS_HSP_DEVICE_TYPE);
-		} else {
-			bt_power_pdata->bt_device_type =
-				cnss_utils_update_device_type(CNSS_HMT_DEVICE_TYPE);
-		}
-	} else {
-		pr_err("%s : bt_power_pdata->is_converged_dt false\n", __func__);
-	}
-#endif
-
 	if (pdev->dev.of_node) {
 		ret = bt_power_populate_dt_pinfo(pdev);
 		if (ret < 0) {
@@ -1412,10 +1217,11 @@ static int bt_power_probe(struct platform_device *pdev)
 		pr_err("%s: Failed to get platform data\n", __func__);
 		goto free_pdata;
 	}
-#if 0 // SS-LSI
-        bt_power_pdc_init_params(bt_power_pdata);
-	btpower_aop_mbox_init(bt_power_pdata);
-#endif
+
+	if (btpower_rfkill_probe(pdev) < 0)
+		goto free_pdata;
+
+	//btpower_aop_mbox_init(bt_power_pdata);
 
 #ifdef BT_LPM_ENABLE
 	qcomm_bt_lpm_init(pdev);
@@ -1423,7 +1229,6 @@ static int bt_power_probe(struct platform_device *pdev)
 	idle_ip_index = exynos_get_idle_ip_index("bluetooth",1);
 	exynos_update_ip_idle_status(idle_ip_index, STATUS_IDLE);
 
-	probe_finished = true;
 	return 0;
 
 free_pdata:
@@ -1435,7 +1240,7 @@ static int bt_power_remove(struct platform_device *pdev)
 {
 	dev_dbg(&pdev->dev, "%s\n", __func__);
 
-	probe_finished = false;
+	btpower_rfkill_remove(pdev);
 	bt_power_vreg_put();
 
 	kfree(bt_power_pdata);
@@ -1479,8 +1284,7 @@ static void  set_pwr_srcs_status(struct bt_power_vreg_data *handle)
 			(regulator_is_enabled(handle->reg))) {
 			bt_power_src_status[ldo_index] =
 				(int)regulator_get_voltage(handle->reg);
-			pr_err("%s(%p) value(%d)\n", handle->name,
-				handle, bt_power_src_status[ldo_index]);
+			pr_err("%s value(%d)\n", handle->name, bt_power_src_status[ldo_index]);
 		} else {
 			pr_err("%s:%s is_enabled: %d\n",
 				__func__, handle->name,
@@ -1511,59 +1315,12 @@ static long bt_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	int chipset_version = 0;
 	int itr, num_vregs;
 	struct bt_power_vreg_data *vreg_info = NULL;
-#ifdef CONFIG_MSM_BT_OOBS
-	enum btpower_obs_param clk_cntrl;
-#endif
-	if (!bt_power_pdata || !probe_finished) {
-		pr_err("%s: BTPower Probing Pending.Try Again\n", __func__);
-		return -EAGAIN;
-	}
 
 	switch (cmd) {
-#ifdef CONFIG_MSM_BT_OOBS
-	case BT_CMD_OBS_SIGNAL_TASK:
-		bt_power_pdata->reffilp_obs = file;
-		bt_power_pdata->reftask_obs = get_current();
-		pr_info("%s: BT_CMD_OBS_SIGNAL_TASK tid %d file %pK\n",
-			__func__, bt_power_pdata->reftask_obs->pid, file);
-		break;
-	case BT_CMD_OBS_VOTE_CLOCK:
-		if (!gpio_is_valid(bt_power_pdata->bt_gpio_dev_wake)) {
-			pr_debug("%s: BT_CMD_OBS_VOTE_CLOCK bt_dev_wake_n(%d) not configured\n",
-				__func__, bt_power_pdata->bt_gpio_dev_wake);
-			return -EIO;
-		}
-		clk_cntrl = (enum btpower_obs_param)arg;
-		switch (clk_cntrl) {
-		case BTPOWER_OBS_CLK_OFF:
-			btpower_uart_transport_locked(bt_power_pdata, false);
-			ret = 0;
-			break;
-		case BTPOWER_OBS_CLK_ON:
-			btpower_uart_transport_locked(bt_power_pdata, true);
-			ret = 0;
-			break;
-		case BTPOWER_OBS_DEV_OFF:
-			gpio_set_value(bt_power_pdata->bt_gpio_dev_wake, 0);
-			ret = 0;
-			break;
-		case BTPOWER_OBS_DEV_ON:
-			gpio_set_value(bt_power_pdata->bt_gpio_dev_wake, 1);
-			ret = 0;
-			break;
-		default:
-			pr_debug("%s: BT_CMD_OBS_VOTE_CLOCK clk_cntrl(%d)\n",
-				__func__, clk_cntrl);
-			return -EINVAL;
-		}
-		pr_debug("%s: BT_CMD_OBS_VOTE_CLOCK clk_cntrl(%d) %s\n",
-			__func__, clk_cntrl,
-			gpio_get_value(bt_power_pdata->bt_gpio_dev_wake) ?
-				"Assert" : "Deassert");
-		break;
-#endif
 	case BT_CMD_SLIM_TEST:
-#if (defined CONFIG_BT_SLIM)
+#if (defined CONFIG_BT_SLIM_QCA6390 || \
+	defined CONFIG_BT_SLIM_QCA6490 || \
+	defined CONFIG_BTFM_SLIM_WCN3990)
 		if (!bt_power_pdata->slim_dev) {
 			pr_err("%s: slim_dev is null\n", __func__);
 			return -EINVAL;
@@ -1679,7 +1436,6 @@ static int __init btpower_init(void)
 {
 	int ret = 0;
 
-	probe_finished = false;
 	ret = platform_driver_register(&bt_power_driver);
 	if (ret) {
 		pr_err("%s: platform_driver_register error: %d\n",
@@ -1720,51 +1476,6 @@ driver_err:
 }
 
 #if 0 // SS-LSI
-/**
- * bt_aop_send_msg: Sends json message to AOP using QMP
- * @plat_priv: Pointer to cnss platform data
- * @msg: String in json format
- *
- * AOP accepts JSON message to configure WLAN/BT resources. Format as follows:
- * To send VReg config: {class: wlan_pdc, ss: <pdc_name>,
- *                       res: <VReg_name>.<param>, <seq_param>: <value>}
- * To send PDC Config: {class: wlan_pdc, ss: <pdc_name>, res: pdc,
- *                      enable: <Value>}
- * QMP returns timeout error if format not correct or AOP operation fails.
- *
- * Return: 0 for success
- */
- int bt_aop_send_msg(struct btpower_platform_data *plat_priv, char *mbox_msg)
- {
-	struct qmp_pkt pkt;
-	int ret = 0;
-	pkt.size = BTPOWER_MBOX_MSG_MAX_LEN;
-	pkt.data = mbox_msg;
-	ret = mbox_send_message(plat_priv->mbox_chan, &pkt);
-	if (ret < 0)
-		pr_err("Failed to send AOP mbox msg: %s\n", mbox_msg);
-	else
-		ret =0;
-	return ret;
-
- }
-int bt_aop_pdc_reconfig(struct btpower_platform_data *pdata)
-{
-
-	unsigned int i;
-	int ret;
-	if (pdata->pdc_init_table_len <= 0 || !pdata->pdc_init_table)
-		return 0;
-        pr_debug("Setting PDC defaults");
-	for (i = 0; i < pdata->pdc_init_table_len; i++) {
-		ret =bt_aop_send_msg(pdata,(char *)pdata->pdc_init_table[i]);
-		if (ret < 0)
-			break;
-	}
-	return ret;
-}
-
-
 int btpower_aop_mbox_init(struct btpower_platform_data *pdata)
 {
 	struct mbox_client *mbox = &pdata->mbox_client_data;
@@ -1791,10 +1502,6 @@ int btpower_aop_mbox_init(struct btpower_platform_data *pdata)
 		pr_info("%s: vreg for iPA not configured\n", __func__);
 	else
 		pr_info("%s: Mbox channel initialized\n", __func__);
-
-	ret = bt_aop_pdc_reconfig(pdata);
-	if (ret)
-		pr_err("Failed to reconfig BT WLAN PDC, err = %d\n", ret);
 
 	return 0;
 }

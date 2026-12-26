@@ -13,10 +13,10 @@
 
 #include <linux/err.h>
 #include <linux/slab.h>
-#include <linux/regulator/s2dos05.h>
+#include <linux/pmic/s2dos05.h>
 #include <linux/platform_device.h>
 #if IS_ENABLED(CONFIG_DRV_SAMSUNG_PMIC)
-#include <linux/regulator/pmic_class.h>
+#include <linux/pmic/pmic_class.h>
 #endif
 
 #define CURRENT_METER		1

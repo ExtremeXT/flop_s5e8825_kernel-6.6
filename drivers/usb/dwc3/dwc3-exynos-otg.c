@@ -103,9 +103,7 @@ static struct dwc3 *dwc;
 #ifdef CONFIG_SND_EXYNOS_USB_AUDIO_GIC
 extern struct usb_hcd *exynos_main_hcd;
 extern struct usb_hcd *exynos_shared_hcd;
-#endif
 
-#ifdef CONFIG_SND_EXYNOS_USB_AUDIO_GIC
 extern struct wakeup_source *main_hcd_wakelock;
 extern struct wakeup_source *shared_hcd_wakelock;
 #endif
@@ -648,10 +646,10 @@ static int dwc3_otg_start_host(struct otg_fsm *fsm, int on)
 #ifdef CONFIG_SND_EXYNOS_USB_AUDIO_GIC
 		main_hcd_wakelock = wakeup_source_register(dwc->dev, "main_hcd");
 		__pm_stay_awake(main_hcd_wakelock);
-#endif
 #ifdef CONFIG_EXYNOS_USBDRD_PHY30
 		shared_hcd_wakelock = wakeup_source_register(dwc->dev, "shared_hcd");
 		__pm_stay_awake(shared_hcd_wakelock);
+#endif
 #endif
 		g_xhci_exynos->rhdev = NULL;
 		g_xhci_exynos->srhdev = NULL;
@@ -675,9 +673,9 @@ static int dwc3_otg_start_host(struct otg_fsm *fsm, int on)
 			device_set_wakeup_enable(&exynos_main_hcd->self.root_hub->dev, 1);
 		if (exynos_shared_hcd)
 			device_set_wakeup_enable(&exynos_shared_hcd->self.root_hub->dev, 1);
+#endif
 #if IS_ENABLED(CONFIG_SEC_USB_CB)
 		usbpd_set_host_on_cb(on);
-#endif
 #endif
 	} else {
 #if IS_ENABLED(CONFIG_SEC_USB_CB)
@@ -694,10 +692,10 @@ static int dwc3_otg_start_host(struct otg_fsm *fsm, int on)
 #ifdef CONFIG_SND_EXYNOS_USB_AUDIO_GIC
 		__pm_relax(main_hcd_wakelock);
 		wakeup_source_unregister(main_hcd_wakelock);
-#endif
 #ifdef CONFIG_EXYNOS_USBDRD_PHY30
 		__pm_relax(shared_hcd_wakelock);
 		wakeup_source_unregister(shared_hcd_wakelock);
+#endif
 #endif
 		pr_info("%s: wakeup source unregister\n", __func__);
 

@@ -501,8 +501,10 @@ static int exit_xhci_bus_suspend(struct kretprobe_instance *ri,
 
 	} else {
 		main_hcd = 0;
+#ifdef CONFIG_SND_EXYNOS_USB_AUDIO_GIC
 #ifdef CONFIG_EXYNOS_USBDRD_PHY30
 		__pm_relax(shared_hcd_wakelock);
+#endif
 #endif
 	}
 
@@ -542,8 +544,10 @@ static int entry_xhci_bus_resume(struct kretprobe_instance *ri,
 #endif
 	} else {
 		main_hcd = 0;
+#ifdef CONFIG_SND_EXYNOS_USB_AUDIO_GIC
 #ifdef CONFIG_EXYNOS_USBDRD_PHY30
 		__pm_stay_awake(shared_hcd_wakelock);
+#endif
 #endif
 	}
 

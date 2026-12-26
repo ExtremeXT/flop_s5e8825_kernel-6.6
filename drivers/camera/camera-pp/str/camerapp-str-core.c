@@ -373,7 +373,7 @@ static irqreturn_t str_irq_handler(int irq, void *priv)
 
 static int str_probe(struct platform_device *pdev)
 {
-	int ret = 0;
+	int ret = 0, irq = 0;
 	struct str_core *core;
 	struct resource *rsc;
 
@@ -393,20 +393,20 @@ static int str_probe(struct platform_device *pdev)
 			rsc->start, rsc->end, resource_size(rsc));
 
 	/* Get IRQ */
-	rsc = platform_get_resource(pdev, IORESOURCE_IRQ, 0);
-	if (!rsc) {
+	irq = platform_get_irq(pdev, 0);
+	if (irq < 0) {
 		dev_err(core->dev, "failed to get IRQ resource\n");
 		ret = -ENOENT;
 		goto err_exit;
 	}
 
-	ret = devm_request_irq(core->dev, rsc->start, str_irq_handler, 0, pdev->name, core);
+	ret = devm_request_irq(core->dev, irq, str_irq_handler, 0, pdev->name, core);
 	if (ret) {
 		dev_err(core->dev, "failed to reguest IRQ. ret(%d)\n", ret);
 		goto err_exit;
 	}
 
-	pr_info("[STR][%s]IRQ:start(%d)\n", __func__, rsc->start);
+	pr_info("[STR][%s]IRQ:start(%d)\n", __func__, irq);
 
 	/* Get CLK */
 	ret = _str_clk_get(core);
