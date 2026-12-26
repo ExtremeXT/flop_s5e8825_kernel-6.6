@@ -58,3 +58,10 @@ config EXYNOS_CONTENT_PATH_PROTECTION
 	default m
 	help
 	  Support Exynos Secure Memory Memory for content path protection
+
+config EXYNOS_DP_POWER_CONTROL
+	bool "Exynos DP power control for DRM"
+	depends on HDCP2_DP_ENABLE
+	default y
+	help
+	  Enable DP power control of EXYNOS.

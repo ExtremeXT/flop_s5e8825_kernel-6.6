@@ -295,7 +295,7 @@ static bool exynos_pd_power_down_ok_vts(void)
 
 static bool exynos_pd_power_down_ok_usb(void)
 {
-#if IS_ENABLED(CONFIG_USB_DWC3_EXYNOS)
+#if IS_ENABLED(CONFIG_USB_DWC3_EXYNOS_MODULE)
 	return !otg_is_connect();
 #else
 	return true;
