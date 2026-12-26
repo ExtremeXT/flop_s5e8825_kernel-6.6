@@ -295,7 +295,7 @@ obj-y += wlan/platform/
 obj-$(CONFIG_QCA_CLD_WLAN) += wlan/qcacld-3.0/
 obj-y += wlan/kernel_modules/
 
-obj-y += wlan/bcmdhd_101_24/
+obj-$(CONFIG_BROADCOM_WIFI) += wlan/bcmdhd_101_24/
 obj-y += input/wacom/
 obj-y += uwb/
 obj-y += sensors/vl53l5/
