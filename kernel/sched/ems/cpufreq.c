@@ -147,7 +147,7 @@ unsigned int
 fclamp_apply(struct cpufreq_policy *policy, unsigned int orig_freq)
 {
 	struct fclamp *fc = per_cpu_fc(policy->cpu);
-	struct fclamp_data *fcd;
+	struct fclamp_data *fcd, data;
 	int cpu, type;
 	unsigned int new_freq, count = 0, boost = fclamp_boost;
 
@@ -167,15 +167,20 @@ fclamp_apply(struct cpufreq_policy *policy, unsigned int orig_freq)
 	else
 		return orig_freq;
 
-	if (!fcd->target_period)
+	data.freq = READ_ONCE(fcd->freq);
+	data.target_period = READ_ONCE(fcd->target_period);
+	data.target_ratio = READ_ONCE(fcd->target_ratio);
+	data.type = READ_ONCE(fcd->type);
+
+	if (!data.target_period)
 		return orig_freq;
 
-	type = fcd->type;
-	new_freq = fcd->freq;
+	type = data.type;
+	new_freq = data.freq;
 
 	for_each_cpu(cpu, policy->cpus) {
 		/* check whether release clamping or not */
-		if (fclamp_can_release(cpu, fcd, boost)) {
+		if (fclamp_can_release(cpu, &data, boost)) {
 			count++;
 
 			if (type == FCLAMP_MAX)
@@ -193,7 +198,7 @@ fclamp_apply(struct cpufreq_policy *policy, unsigned int orig_freq)
 	new_freq = clamp_val(new_freq, policy->cpuinfo.min_freq,
 				       policy->cpuinfo.max_freq);
 
-	trace_fclamp_apply(policy->cpu, orig_freq, new_freq, boost, fcd);
+	trace_fclamp_apply(policy->cpu, orig_freq, new_freq, boost, &data);
 
 	return new_freq;
 }
