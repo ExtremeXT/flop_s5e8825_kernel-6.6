@@ -44,7 +44,7 @@
 	};
 
 	video_frame_dma_heap {
-		compatible = "samsung,dma-heap-carveout";
+		compatible = "samsung,dma-heap-cma";
 		memory-region = <&vframe>;
 		dma-heap,name = "vframe-secure";
 		dma-heap,secure;
@@ -54,7 +54,7 @@
 	};
 
 	video_scaler_dma_heap {
-		compatible = "samsung,dma-heap-carveout";
+		compatible = "samsung,dma-heap-cma";
 		memory-region = <&vscaler>;
 		dma-heap,name = "vscaler-secure";
 		dma-heap,secure;
@@ -64,7 +64,7 @@
 	};
 
 	gpu_buffer_dma_heap {
-		compatible = "samsung,dma-heap-carveout";
+		compatible = "samsung,dma-heap-cma";
 		memory-region = <&gpu_buffer>;
 		dma-heap,name = "system-secure-gpu_buffer-secure";
 		dma-heap,secure;
@@ -139,18 +139,24 @@
 	};
 
 	vframe: vframe {
+		compatible = "shared-dma-pool";
 		size = <0x32000000>; /* 800M, UHD VP9: ALIGN(12,442,112 x 50 + 4.34MB, 4MB) */
-		alignment = <0x0 0x00010000>;
+		alignment = <0x0 0x00400000>;
+		reusable;
 	};
 
 	vscaler: vscaler {
+		compatible = "shared-dma-pool";
 		size = <0x6C00000>;
-		alignment = <0x0 0x00010000>;
+		alignment = <0x0 0x00400000>;
+		reusable;
 	};
 
 	gpu_buffer: gpu_buffer {
+		compatible = "shared-dma-pool";
 		size = <0x4000000>;
-		alignment = <0x0 0x00010000>;
+		alignment = <0x0 0x00400000>;
+		reusable;
 	};
 
 	secure_dsp: secure_dsp {
