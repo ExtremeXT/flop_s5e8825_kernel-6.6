@@ -64,7 +64,9 @@ dhd_ring_proc_open(struct inode *inode, struct file *file)
 {
 	int ret = BCME_ERROR;
 	if (inode) {
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 10, 0))
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 17, 0))
+		ret = single_open(file, 0, pde_data(inode));
+#elif (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 10, 0))
 		ret = single_open(file, 0, PDE_DATA(inode));
 #else
 		/* This feature is not supported for lower kernel versions */
@@ -2015,8 +2017,6 @@ static struct dhd_attr dhd_attr_dhd_debug_data =
 __ATTR(dump_stateinfo, 0660, dhd_debug_dump_stateinfo, NULL);
 
 #ifdef WL_CFG80211
-#define _S(x) #x
-#define S(x) _S(x)
 #define SUBLOGLEVEL 20
 #define SUBLOGLEVELZ ((SUBLOGLEVEL) + (1))
 static const struct {
@@ -2087,7 +2087,7 @@ set_wl_debug_level(struct dhd_info *dhd, const char *buf, size_t count)
 		if (colon != NULL) {
 			*colon = ' ';
 		}
-		tokens = sscanf(token, "%"S(SUBLOGLEVEL)"s %u", sublog, &log_on);
+		tokens = sscanf(token, "%"BCM_STR(SUBLOGLEVEL)"s %u", sublog, &log_on);
 		if (colon != NULL)
 			*colon = ':';
 
@@ -2314,6 +2314,9 @@ static struct attribute *default_file_attrs[] = {
 	&dhd_attr_sig_path.attr,
 	NULL
 };
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 18, 0))
+ATTRIBUTE_GROUPS(default_file);
+#endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(5, 18, 0) */
 
 /*
  * wifi kobject show function, the "attr" attribute specifices to which
@@ -2370,7 +2373,11 @@ static struct sysfs_ops dhd_sysfs_ops = {
 
 static struct kobj_type dhd_ktype = {
 	.sysfs_ops = &dhd_sysfs_ops,
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 18, 0))
+	.default_groups = default_file_groups,
+#else
 	.default_attrs = default_file_attrs,
+#endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(5, 18, 0) */
 };
 
 /*
@@ -2771,6 +2778,9 @@ static struct attribute *debug_lb_attrs[] = {
 	&dhd_tx_cpu.attr,
 	NULL
 };
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 18, 0))
+ATTRIBUTE_GROUPS(debug_lb);
+#endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(5, 18, 0) */
 
 #define to_dhd_lb(k) container_of(k, struct dhd_info, dhd_lb_kobj)
 
@@ -2829,7 +2839,11 @@ static struct sysfs_ops dhd_sysfs_lb_ops = {
 
 static struct kobj_type dhd_lb_ktype = {
 	.sysfs_ops = &dhd_sysfs_lb_ops,
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 18, 0))
+	.default_groups = debug_lb_groups,
+#else
 	.default_attrs = debug_lb_attrs,
+#endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(5, 18, 0) */
 };
 #endif /* DHD_LB */
 

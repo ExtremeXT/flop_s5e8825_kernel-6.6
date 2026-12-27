@@ -29,6 +29,7 @@
 #define _wl_cfg80211_h_
 
 #include <linux/wireless.h>
+#include <linux/sched/clock.h>
 #include <typedefs.h>
 #include <ethernet.h>
 #include <wlioctl.h>
@@ -2980,6 +2981,22 @@ wl_iftype_to_str(int wl_iftype)
 #define WL_SUPP_PMK_LEN				32u
 #endif /* LINUX_VERSION_CODE >= 4, 13, 0 && OEM_ANDROID && BCMSUP_4WAY_HANDSHAKE */
 
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 20, 0)) || defined(WL_MLO_BKPORT)
+#define WDEV_SSID(wdev)	wdev->u.client.ssid
+#define WDEV_SSID_LEN(wdev)	wdev->u.client.ssid_len
+#else
+#define WDEV_SSID(wdev)	wdev->ssid
+#define WDEV_SSID_LEN(wdev)	wdev->ssid_len
+#endif /* (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 20, 0)) || WL_MLO_BKPORT */
+
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0)) || defined(WL_MLO_BKPORT_NEW_PORT_AUTH)
+#define CFG80211_PORT_AUTHORIZED(ndev, bssid, tdmode, tdlen, kflags) \
+	cfg80211_port_authorized(ndev, bssid, tdmode, tdlen, kflags)
+#else
+#define CFG80211_PORT_AUTHORIZED(ndev, bssid, tdmode, tdlen, kflags) \
+	cfg80211_port_authorized(ndev, bssid, kflags)
+#endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0) || WL_MLO_BKPORT_NEW_PORT_AUTH */
+
 extern s32 wl_cfg80211_attach(struct net_device *ndev, void *context);
 extern void wl_cfg80211_detach(struct bcm_cfg80211 *cfg);
 
@@ -3246,7 +3263,7 @@ int wl_set_rssi_logging(struct net_device *dev, void *param);
 int wl_get_rssi_per_ant(struct net_device *dev, char *ifname, char *peer_mac, void *param);
 #endif /* SUPPORT_RSSI_SUM_REPORT */
 struct wireless_dev * wl_cfg80211_add_if(struct bcm_cfg80211 *cfg, struct net_device *primary_ndev,
-	wl_iftype_t wl_iftype, const char *name, u8 *mac);
+	wl_iftype_t wl_iftype, const char *name, const u8 *mac);
 extern s32 wl_cfg80211_del_if(struct bcm_cfg80211 *cfg, struct net_device *primary_ndev,
 	struct wireless_dev *wdev, char *name);
 s32 _wl_cfg80211_del_if(struct bcm_cfg80211 *cfg, struct net_device *primary_ndev,

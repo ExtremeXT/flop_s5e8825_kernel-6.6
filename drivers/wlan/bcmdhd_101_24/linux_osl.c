@@ -27,6 +27,7 @@
 #include <bcmendian.h>
 #include <linuxver.h>
 #include <bcmdefs.h>
+#include <linux/sched/clock.h>
 
 #if defined(__ARM_ARCH_7A__) && !defined(DHD_USE_COHERENT_MEM_FOR_RING)
 #include <asm/cacheflush.h>
@@ -767,9 +768,9 @@ osl_dma_free_consistent(osl_t *osh, void *va, uint size, dmaaddr_t pa)
 #else
 #ifdef BCMDMA64OSL
 	PHYSADDRTOULONG(pa, paddr);
-	pci_free_consistent(osh->pdev, size, va, paddr);
+	DHD_DMA_FREE_COHERENT(osh->pdev, size, va, paddr);
 #else
-	pci_free_consistent(osh->pdev, size, va, (dma_addr_t)pa);
+	DHD_DMA_FREE_COHERENT(osh->pdev, size, va, (dma_addr_t)pa);
 #endif /* BCMDMA64OSL */
 #endif /* __ARM_ARCH_7A__ && !DHD_USE_COHERENT_MEM_FOR_RING */
 }
@@ -800,9 +801,9 @@ BCMFASTPATH(osl_dma_map)(osl_t *osh, void *va, uint size, int direction, void *p
 
 	ASSERT((osh && (osh->magic == OS_HANDLE_MAGIC)));
 
-	map_addr = pci_map_single(osh->pdev, va, size, direction);
+	map_addr = DHD_DMA_MAP_SINGLE(osh->pdev, va, size, direction);
 
-	ret = pci_dma_mapping_error(osh->pdev, map_addr);
+	ret = DHD_DMA_MAPPING_ERROR(osh->pdev, map_addr);
 
 	if (ret) {
 		OSL_PRINT(("%s: Failed to map memory\n", __FUNCTION__));
@@ -839,9 +840,9 @@ BCMFASTPATH(osl_dma_unmap)(osl_t *osh, dmaaddr_t pa, uint size, int direction)
 
 #ifdef BCMDMA64OSL
 	PHYSADDRTOULONG(pa, paddr);
-	pci_unmap_single(osh->pdev, paddr, size, direction);
+	DHD_DMA_UNMAP_SINGLE(osh->pdev, paddr, size, direction);
 #else /* BCMDMA64OSL */
-	pci_unmap_single(osh->pdev, (uint32)pa, size, direction);
+	DHD_DMA_UNMAP_SINGLE(osh->pdev, (uint32)pa, size, direction);
 #endif /* BCMDMA64OSL */
 
 	DMA_UNLOCK(osh);
@@ -1087,7 +1088,13 @@ osl_timer_init(osl_t *osh, const char *name, void (*fn)(void *arg), void *arg)
 
 	t->set = TRUE;
 
+	/* suppress error the mismatched function pointer cast.
+	 * from void (*)(void *) to void (*)(ulong)
+	 * void pointer is compatible with ulong.
+	 */
+	GCC_DIAGNOSTIC_PUSH_SUPPRESS_FN_TYPE();
 	init_timer_compat(t->timer, (linux_timer_fn)fn, arg);
+	GCC_DIAGNOSTIC_POP();
 
 	return (t);
 }

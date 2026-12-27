@@ -1832,7 +1832,11 @@ wl_cfgnan_set_if_addr(struct bcm_cfg80211 *cfg)
 	}
 #ifdef WL_NMI_IF
 	/* copy new nmi addr to dedicated NMI interface */
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0))
+	__dev_addr_set(cfg->nmi_ndev, if_addr.octet, ETHER_ADDR_LEN);
+#else
 	eacopy(if_addr.octet, cfg->nmi_ndev->dev_addr);
+#endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0) */
 #endif /* WL_NMI_IF */
 	return ret;
 fail:
@@ -9937,14 +9941,18 @@ wl_cfgnan_register_nmi_ndev(struct bcm_cfg80211 *cfg)
 	ndev->netdev_ops = &wl_cfgnan_nmi_if_ops;
 
 	/* Register with a dummy MAC addr */
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0))
+	__dev_addr_set(ndev, temp_addr, ETHER_ADDR_LEN);
+#else
 	eacopy(temp_addr, ndev->dev_addr);
+#endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0) */
 
 	ndev->ieee80211_ptr = wdev;
 	wdev->netdev = ndev;
 	wdev->wiphy = bcmcfg_to_wiphy(cfg);
 	wdev->iftype = NL80211_IFTYPE_STATION;
 
-	ret = register_netdev(ndev);
+	ret = dhd_register_net(ndev, true);
 	if (ret) {
 		WL_ERR((" NMI register_netdevice failed (%d)\n", ret));
 		goto fail;
@@ -9978,7 +9986,7 @@ wl_cfgnan_unregister_nmi_ndev(struct bcm_cfg80211 *cfg)
 		goto free_wdev;
 	}
 
-	unregister_netdev(cfg->nmi_ndev);
+	dhd_unregister_net(cfg->nmi_ndev, true);
 	free_netdev(cfg->nmi_ndev);
 
 	cfg->nmi_ndev = NULL;

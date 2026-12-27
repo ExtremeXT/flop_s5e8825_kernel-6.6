@@ -25,6 +25,7 @@
 
 #include <typedefs.h>
 #include <osl.h>
+#include <linux/sched/clock.h>
 #include <bcmutils.h>
 #include <bcmendian.h>
 #include <dngl_stats.h>

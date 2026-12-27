@@ -2611,7 +2611,7 @@ _dhd_set_mac_address(dhd_info_t *dhd, int ifidx, uint8 *addr)
 	if (ret < 0) {
 		DHD_ERROR(("%s: set cur_etheraddr failed\n", dhd_ifname(&dhd->pub, ifidx)));
 	} else {
-		memcpy(dhd->iflist[ifidx]->net->dev_addr, addr, ETHER_ADDR_LEN);
+		NETDEV_ADDR_SET(dhd->iflist[ifidx]->net, ETHER_ADDR_LEN, addr, ETHER_ADDR_LEN);
 		if (ifidx == 0)
 			memcpy(dhd->pub.mac.octet, addr, ETHER_ADDR_LEN);
 	}
@@ -3005,7 +3005,7 @@ dhd_set_mac_address(struct net_device *dev, void *addr)
 			 * available). Store the address and return. macaddr will be applied
 			 * from interface create context.
 			 */
-			(void)memcpy_s(dev->dev_addr, ETH_ALEN, dhdif->mac_addr, ETH_ALEN);
+			NETDEV_ADDR_SET(dev, ETH_ALEN, dhdif->mac_addr, ETH_ALEN);
 			return ret;
 		}
 #endif /* WL_STATIC_IF */
@@ -3108,7 +3108,11 @@ int dhd_sendup(dhd_pub_t *dhdp, int ifidx, void *p)
 			 */
 			bcm_object_trace_opr(skb, BCM_OBJDBG_REMOVE,
 				__FUNCTION__, __LINE__);
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 18, 0))
+			netif_rx(skb);
+#else
 			netif_rx_ni(skb);
+#endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(5, 18, 0) */
 		}
 	}
 
@@ -3283,7 +3287,11 @@ dhd_netif_rx_ni(struct sk_buff * skb)
 	 * does netif_rx, disables irq, raise NET_IF_RX softirq and
 	 * enables interrupts back
 	 */
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 18, 0))
+	netif_rx(skb);
+#else
 	netif_rx_ni(skb);
+#endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(5, 18, 0) */
 }
 
 static int
@@ -3489,7 +3497,7 @@ dhd_logtrace_thread(void *data)
 		}
 	}
 exit:
-	complete_and_exit(&tsk->completed, 0);
+	KTHREAD_COMPLETE_AND_EXIT(&tsk->completed, 0);
 	dhdp->logtrace_thr_ts.complete_time = OSL_LOCALTIME_NS();
 }
 #else
@@ -3954,7 +3962,7 @@ dhd_watchdog_thread(void *data)
 		}
 	}
 
-	complete_and_exit(&tsk->completed, 0);
+	KTHREAD_COMPLETE_AND_EXIT(&tsk->completed, 0);
 }
 
 static void dhd_watchdog(ulong data)
@@ -4049,7 +4057,7 @@ dhd_rpm_state_thread(void *data)
 		}
 	}
 
-	complete_and_exit(&tsk->completed, 0);
+	KTHREAD_COMPLETE_AND_EXIT(&tsk->completed, 0);
 }
 
 static void dhd_runtimepm(ulong data)
@@ -4183,7 +4191,7 @@ dhd_dpc_thread(void *data)
 			break;
 		}
 	}
-	complete_and_exit(&tsk->completed, 0);
+	KTHREAD_COMPLETE_AND_EXIT(&tsk->completed, 0);
 }
 
 #ifdef BCMPCIE
@@ -5268,75 +5276,19 @@ done:
 	return bcmerror;
 }
 
-/* XXX For the moment, local ioctls will return BCM errors */
-/* XXX Others return linux codes, need to be changed... */
-/**
- * Called by the OS (optionally via a wrapper function).
- * @param net  Linux per dongle instance
- * @param ifr  Linux request structure
- * @param cmd  e.g. SIOCETHTOOL
- */
 static int
-dhd_ioctl_entry(struct net_device *net, struct ifreq *ifr, int cmd)
+dhd_priv_cmd_process_locked(struct net_device *net,
+	struct ifreq *ifr, void __user *data)
 {
 	dhd_info_t *dhd = DHD_DEV_INFO(net);
 	dhd_ioctl_t ioc;
-	int bcmerror = 0;
+	int bcmerror = BCME_OK;
 	int ifidx;
-	int ret;
 	void *local_buf = NULL;           /**< buffer in kernel space */
 	void __user *ioc_buf_user = NULL; /**< buffer in user space */
 	u16 buflen = 0;
 
-	if (atomic_read(&exit_in_progress)) {
-		DHD_ERROR(("%s module exit in progress\n", __func__));
-		bcmerror = BCME_DONGLE_DOWN;
-		return OSL_ERROR(bcmerror);
-	}
-
-	DHD_OS_WAKE_LOCK(&dhd->pub);
-
-	/* Interface up check for built-in type */
-	if (!dhd_download_fw_on_driverload && dhd->pub.up == FALSE) {
-		DHD_TRACE(("%s: Interface is down \n", __FUNCTION__));
-		DHD_OS_WAKE_UNLOCK(&dhd->pub);
-		return OSL_ERROR(BCME_NOTUP);
-	}
-
 	ifidx = dhd_net2idx(dhd, net);
-	DHD_TRACE(("%s: ifidx %d, cmd 0x%04x\n", __FUNCTION__, ifidx, cmd));
-
-#if defined(WL_STATIC_IF)
-	/* skip for static ndev when it is down */
-	if (dhd_is_static_ndev(&dhd->pub, net) && !(net->flags & IFF_UP)) {
-		DHD_OS_WAKE_UNLOCK(&dhd->pub);
-		return -1;
-	}
-#endif /* WL_STATIC_iF */
-
-	if (ifidx == DHD_BAD_IF) {
-		DHD_ERROR(("%s: BAD IF\n", __FUNCTION__));
-		DHD_OS_WAKE_UNLOCK(&dhd->pub);
-		return -1;
-	}
-
-	if (cmd == SIOCETHTOOL) {
-		ret = dhd_ethtool(dhd, (void*)ifr->ifr_data);
-		DHD_OS_WAKE_UNLOCK(&dhd->pub);
-		return ret;
-	}
-
-	if (cmd == SIOCDEVPRIVATE+1) {
-		ret = wl_android_priv_cmd(net, ifr);
-		dhd_check_hang(net, &dhd->pub, ret);
-		DHD_OS_WAKE_UNLOCK(&dhd->pub);
-		return ret;
-	}
-
-	if (cmd != SIOCDEVPRIVATE) {
-		DHD_OS_WAKE_UNLOCK(&dhd->pub);
-		return -EOPNOTSUPP;
-	}
 
 	memset(&ioc, 0, sizeof(ioc));
 
@@ -5348,7 +5300,7 @@ dhd_ioctl_entry(struct net_device *net, struct ifreq *ifr, int cmd)
 #endif /* LINUX_VER >= 4.6 */
 	{
 		compat_wl_ioctl_t compat_ioc;
-		if (copy_from_user(&compat_ioc, ifr->ifr_data, sizeof(compat_wl_ioctl_t))) {
+		if (copy_from_user(&compat_ioc, data, sizeof(compat_wl_ioctl_t))) {
 			bcmerror = BCME_BADADDR;
 			goto done;
 		}
@@ -5359,7 +5311,7 @@ dhd_ioctl_entry(struct net_device *net, struct ifreq *ifr, int cmd)
 		ioc.used = compat_ioc.used;
 		ioc.needed = compat_ioc.needed;
 		/* To differentiate between wl and dhd read 4 more byes */
-		if ((copy_from_user(&ioc.driver, (char *)ifr->ifr_data + sizeof(compat_wl_ioctl_t),
+		if ((copy_from_user(&ioc.driver, (char *)data + sizeof(compat_wl_ioctl_t),
 			sizeof(uint)) != 0)) {
 			bcmerror = BCME_BADADDR;
 			goto done;
@@ -5368,13 +5320,13 @@ dhd_ioctl_entry(struct net_device *net, struct ifreq *ifr, int cmd)
 #endif /* CONFIG_COMPAT */
 	{
 		/* Copy the ioc control structure part of ioctl request */
-		if (copy_from_user(&ioc, ifr->ifr_data, sizeof(wl_ioctl_t))) {
+		if (copy_from_user(&ioc, data, sizeof(wl_ioctl_t))) {
 			bcmerror = BCME_BADADDR;
 			goto done;
 		}
 
 		/* To differentiate between wl and dhd read 4 more byes */
-		if ((copy_from_user(&ioc.driver, (char *)ifr->ifr_data + sizeof(wl_ioctl_t),
+		if ((copy_from_user(&ioc.driver, (char *)data + sizeof(wl_ioctl_t),
 			sizeof(uint)) != 0)) {
 			bcmerror = BCME_BADADDR;
 			goto done;
@@ -5439,10 +5391,82 @@ done:
 	if (local_buf)
 		MFREE(dhd->pub.osh, local_buf, buflen+1);
 
-	DHD_OS_WAKE_UNLOCK(&dhd->pub);
-
 	return OSL_ERROR(bcmerror);
 }
+
+static int dhd_siocdevprivate(struct net_device *net, struct ifreq *ifr,
+	void __user *data, int cmd)
+{
+	dhd_info_t *dhd = DHD_DEV_INFO(net);
+	int ifidx, ret;
+
+	if (atomic_read(&exit_in_progress)) {
+		DHD_ERROR(("%s module exit in progress\n", __func__));
+		ret = BCME_DONGLE_DOWN;
+		return OSL_ERROR(ret);
+	}
+
+	DHD_OS_WAKE_LOCK(&dhd->pub);
+
+	/* Interface up check for built-in type */
+	if (!dhd_download_fw_on_driverload && dhd->pub.up == FALSE) {
+		DHD_TRACE(("%s: Interface is down \n", __FUNCTION__));
+		ret = OSL_ERROR(BCME_NOTUP);
+		goto done;
+	}
+
+	ifidx = dhd_net2idx(dhd, net);
+	DHD_TRACE(("%s: ifidx %d, cmd 0x%04x\n", __FUNCTION__, ifidx, cmd));
+
+#if defined(WL_STATIC_IF)
+	/* skip for static ndev when it is down */
+	if (dhd_is_static_ndev(&dhd->pub, net) && !(net->flags & IFF_UP)) {
+		ret = -1;
+		goto done;
+	}
+#endif /* WL_STATIC_iF */
+
+	if (ifidx == DHD_BAD_IF) {
+		DHD_ERROR(("%s: BAD IF\n", __FUNCTION__));
+		ret = -1;
+		goto done;
+	}
+
+	switch (cmd) {
+	case SIOCDEVPRIVATE:
+		ret = dhd_priv_cmd_process_locked(net, ifr, data);
+		break;
+	case SIOCDEVPRIVATE + 1:
+		ret = wl_android_priv_cmd(net, ifr);
+		dhd_check_hang(net, &dhd->pub, ret);
+		break;
+	case SIOCETHTOOL:
+		ret = dhd_ethtool(dhd, (void *)data);
+		break;
+	default:
+		ret = -EOPNOTSUPP;
+	}
+
+done:
+	DHD_OS_WAKE_UNLOCK(&dhd->pub);
+	return ret;
+}
+
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 15, 0))
+/* XXX For the moment, local ioctls will return BCM errors */
+/* XXX Others return linux codes, need to be changed... */
+/**
+ * Called by the OS (optionally via a wrapper function).
+ * @param net  Linux per dongle instance
+ * @param ifr  Linux request structure
+ * @param cmd  e.g. SIOCETHTOOL
+ */
+static int
+dhd_ioctl_entry(struct net_device *net, struct ifreq *ifr, int cmd)
+{
+	return dhd_siocdevprivate(net, ifr, ifr->ifr_data, cmd);
+}
+#endif /* LINUX_VERSION_CODE < KERNEL_VERSION(5, 15, 0) */
 
 #if defined(WL_CFG80211) && defined(SUPPORT_DEEP_SLEEP)
 /* Flags to indicate if we distingish power off policy when
@@ -5496,6 +5520,28 @@ static void dhd_rollback_cpu_freq(dhd_info_t *dhd)
 #endif /* FIX_CPU_MIN_CLOCK */
 
 #ifdef DHD_PCIE_NATIVE_RUNTIMEPM
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0))
+static int
+dhd_siocdevprivate_wrapper(struct net_device *net, struct ifreq *ifr,
+	void __user *data, int cmd)
+{
+	int error;
+	dhd_info_t *dhd = DHD_DEV_INFO(net);
+
+	if (atomic_read(&dhd->pub.block_bus))
+		return -EHOSTDOWN;
+
+	if (pm_runtime_get_sync(dhd_bus_to_dev(dhd->pub.bus)) < 0)
+		return BCME_ERROR;
+
+	error = dhd_siocdevprivate(net, ifr, data, cmd);
+
+	pm_runtime_mark_last_busy(dhd_bus_to_dev(dhd->pub.bus));
+	pm_runtime_put_autosuspend(dhd_bus_to_dev(dhd->pub.bus));
+
+	return error;
+}
+#else
 static int
 dhd_ioctl_entry_wrapper(struct net_device *net, struct ifreq *ifr, int cmd)
 {
@@ -5515,6 +5561,7 @@ dhd_ioctl_entry_wrapper(struct net_device *net, struct ifreq *ifr, int cmd)
 
 	return error;
 }
+#endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0) */
 #endif /* DHD_PCIE_NATIVE_RUNTIMEPM */
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 19, 0) && defined(DHD_TCP_LIMIT_OUTPUT)
@@ -6156,7 +6203,7 @@ dhd_open(struct net_device *net)
 #endif
 
 		/* dhd_sync_with_dongle has been called in dhd_bus_start or wl_android_wifi_on */
-		memcpy(net->dev_addr, dhd->pub.mac.octet, ETHER_ADDR_LEN);
+		NETDEV_ADDR_SET(net, ETHER_ADDR_LEN, dhd->pub.mac.octet, ETHER_ADDR_LEN);
 
 #ifdef TOE
 		/* Get current TOE mode from dongle */
@@ -6182,8 +6229,13 @@ dhd_open(struct net_device *net)
 		if (dhd->rx_napi_netdev == NULL) {
 			dhd->rx_napi_netdev = dhd->iflist[ifidx]->net;
 			memset(&dhd->rx_napi_struct, 0, sizeof(struct napi_struct));
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 19, 0)
+			netif_napi_add_weight(dhd->rx_napi_netdev, &dhd->rx_napi_struct,
+				dhd_napi_poll, dhd_napi_weight);
+#else
 			netif_napi_add(dhd->rx_napi_netdev, &dhd->rx_napi_struct,
 				dhd_napi_poll, dhd_napi_weight);
+#endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(5, 19, 0) */
 			DHD_INFO(("%s napi<%p> enabled ifp->net<%p,%s> dhd_napi_weight: %d\n",
 				__FUNCTION__, &dhd->rx_napi_struct, net,
 				net->name, dhd_napi_weight));
@@ -6820,10 +6872,7 @@ dhd_allocate_if(dhd_pub_t *dhdpub, int ifidx, const char *name,
 				free_netdev(ifp->net);
 			} else {
 				dhd_tx_stop_queues(ifp->net);
-				if (need_rtnl_lock)
-					unregister_netdev(ifp->net);
-				else
-					unregister_netdevice(ifp->net);
+				dhd_unregister_net(ifp->net, need_rtnl_lock);
 			}
 			ifp->net = NULL;
 		}
@@ -6985,6 +7034,54 @@ dhd_cleanup_ifp(dhd_pub_t *dhdp, dhd_if_t *ifp)
 	}
 }
 
+void dhd_unregister_net(struct net_device *net, bool need_rtnl_lock)
+{
+#if defined(WL_CFG80211) && (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0))
+	if (net->ieee80211_ptr) {
+		if (need_rtnl_lock) {
+			rtnl_lock();
+			wiphy_lock(net->ieee80211_ptr->wiphy);
+			cfg80211_unregister_netdevice(net);
+			wiphy_unlock(net->ieee80211_ptr->wiphy);
+			rtnl_unlock();
+		} else {
+			cfg80211_unregister_netdevice(net);
+		}
+		return;
+	}
+#endif /* WL_CFG80211 && LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0) */
+	if (need_rtnl_lock) {
+		unregister_netdev(net);
+	} else {
+		unregister_netdevice(net);
+	}
+}
+
+int dhd_register_net(struct net_device *net, bool need_rtnl_lock)
+{
+	int err = 0;
+#if defined(WL_CFG80211) && (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0))
+	if (net->ieee80211_ptr) {
+		if (need_rtnl_lock) {
+			rtnl_lock();
+			wiphy_lock(net->ieee80211_ptr->wiphy);
+			err = cfg80211_register_netdevice(net);
+			wiphy_unlock(net->ieee80211_ptr->wiphy);
+			rtnl_unlock();
+		} else {
+			err = cfg80211_register_netdevice(net);
+		}
+		return err;
+	}
+#endif /* WL_CFG80211 && LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0) */
+	if (need_rtnl_lock) {
+		err = register_netdev(net);
+	} else {
+		err = register_netdevice(net);
+	}
+	return err;
+}
+
 void
 dhd_cleanup_if(struct net_device *net)
 {
@@ -7067,10 +7164,7 @@ dhd_remove_if(dhd_pub_t *dhdpub, int ifidx, bool need_rtnl_lock)
 #if (defined(DHDTCPACK_SUPPRESS) && defined(BCMPCIE))
 				dhd_tcpack_suppress_set(dhdpub, TCPACK_SUP_OFF);
 #endif /* DHDTCPACK_SUPPRESS && BCMPCIE */
-				if (need_rtnl_lock)
-					unregister_netdev(ifp->net);
-				else
-					unregister_netdevice(ifp->net);
+				dhd_unregister_net(ifp->net, need_rtnl_lock);
 			}
 			ifp->net = NULL;
 			DHD_GENERAL_LOCK(dhdpub, flags);
@@ -7091,10 +7185,18 @@ static struct net_device_ops dhd_ops_pri = {
 	.ndo_stop = dhd_pri_stop,
 	.ndo_get_stats = dhd_get_stats,
 #ifdef DHD_PCIE_NATIVE_RUNTIMEPM
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 15, 0))
 	.ndo_do_ioctl = dhd_ioctl_entry_wrapper,
+#else
+	.ndo_siocdevprivate = dhd_siocdevprivate_wrapper,
+#endif /* LINUX_VERSION_CODE < KERNEL_VERSION(5, 15, 0) */
 	.ndo_start_xmit = dhd_start_xmit_wrapper,
 #else
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 15, 0))
 	.ndo_do_ioctl = dhd_ioctl_entry,
+#else
+	.ndo_siocdevprivate = dhd_siocdevprivate,
+#endif /* LINUX_VERSION_CODE < KERNEL_VERSION(5, 15, 0) */
 	.ndo_start_xmit = dhd_start_xmit,
 #endif /* DHD_PCIE_NATIVE_RUNTIMEPM */
 	.ndo_set_mac_address = dhd_set_mac_address,
@@ -7115,10 +7217,18 @@ static struct net_device_ops dhd_ops_virt = {
 #endif
 	.ndo_get_stats = dhd_get_stats,
 #ifdef DHD_PCIE_NATIVE_RUNTIMEPM
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 15, 0))
 	.ndo_do_ioctl = dhd_ioctl_entry_wrapper,
+#else
+	.ndo_siocdevprivate = dhd_siocdevprivate_wrapper,
+#endif /* LINUX_VERSION_CODE < KERNEL_VERSION(5, 15, 0) */
 	.ndo_start_xmit = dhd_start_xmit_wrapper,
 #else
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 15, 0))
 	.ndo_do_ioctl = dhd_ioctl_entry,
+#else
+	.ndo_siocdevprivate = dhd_siocdevprivate,
+#endif /* LINUX_VERSION_CODE < KERNEL_VERSION(5, 15, 0) */
 	.ndo_start_xmit = dhd_start_xmit,
 #endif /* DHD_PCIE_NATIVE_RUNTIMEPM */
 	.ndo_set_mac_address = dhd_set_mac_address,
@@ -7180,7 +7290,7 @@ dhd_lookup_map(osl_t *osh, char *fname, uint32 pc, char *pc_fn,
 	uint32 size = 0, mem_offset = 0;
 #else
 	struct file *filep = NULL;
-	mm_segment_t fs;
+	MM_SEGMENT_T fs;
 #endif /* DHD_LINUX_STD_FW_API */
 	char *raw_fmts = NULL, *raw_fmts_loc = NULL, *cptr = NULL;
 	uint32 read_size = READ_NUM_BYTES;
@@ -7217,8 +7327,7 @@ dhd_lookup_map(osl_t *osh, char *fname, uint32 pc, char *pc_fn,
 	}
 	size = fw->size;
 #else
-	fs = get_fs();
-	set_fs(KERNEL_DS);
+	GETFS_AND_SETFS_TO_KERNEL_DS(fs);
 
 	filep = dhd_filp_open(fname, O_RDONLY, 0);
 	if (IS_ERR(filep) || (filep == NULL)) {
@@ -7385,7 +7494,7 @@ fail:
 	if (!IS_ERR(filep))
 		dhd_filp_close(filep, NULL);
 
-	set_fs(fs);
+	SETFS(fs);
 
 #endif /* DHD_LINUX_STD_FW_API */
 	if (!(count & PC_FOUND_BIT)) {
@@ -7600,7 +7709,7 @@ dhd_init_logstrs_array(osl_t *osh, dhd_event_log_t *temp)
 {
 	struct file *filep = NULL;
 	struct kstat stat;
-	mm_segment_t fs;
+	MM_SEGMENT_T fs;
 	char *raw_fmts =  NULL;
 	int logstrs_size = 0;
 	int error = 0;
@@ -7610,8 +7719,7 @@ dhd_init_logstrs_array(osl_t *osh, dhd_event_log_t *temp)
 		return BCME_ERROR;
 	}
 
-	fs = get_fs();
-	set_fs(KERNEL_DS);
+	GETFS_AND_SETFS_TO_KERNEL_DS(fs);
 
 	filep = dhd_filp_open(logstrs_path, O_RDONLY, 0);
 
@@ -7650,7 +7758,7 @@ dhd_init_logstrs_array(osl_t *osh, dhd_event_log_t *temp)
 	if (dhd_parse_logstrs_file(osh, raw_fmts, logstrs_size, temp)
 			== BCME_OK) {
 		dhd_filp_close(filep, NULL);
-		set_fs(fs);
+		SETFS(fs);
 		return BCME_OK;
 	}
 
@@ -7666,7 +7774,7 @@ dhd_init_logstrs_array(osl_t *osh, dhd_event_log_t *temp)
 	if (!IS_ERR(filep))
 		dhd_filp_close(filep, NULL);
 
-	set_fs(fs);
+	SETFS(fs);
 	temp->fmts = NULL;
 	temp->raw_fmts = NULL;
 
@@ -7678,7 +7786,7 @@ dhd_read_map(osl_t *osh, char *fname, uint32 *ramstart, uint32 *rodata_start,
 		uint32 *rodata_end)
 {
 	struct file *filep = NULL;
-	mm_segment_t fs;
+	MM_SEGMENT_T fs;
 	int err = BCME_ERROR;
 
 	if (fname == NULL) {
@@ -7686,8 +7794,7 @@ dhd_read_map(osl_t *osh, char *fname, uint32 *ramstart, uint32 *rodata_start,
 		return BCME_ERROR;
 	}
 
-	fs = get_fs();
-	set_fs(KERNEL_DS);
+	GETFS_AND_SETFS_TO_KERNEL_DS(fs);
 
 	filep = dhd_filp_open(fname, O_RDONLY, 0);
 	if (IS_ERR(filep) || (filep == NULL)) {
@@ -7703,7 +7810,7 @@ fail:
 	if (!IS_ERR(filep))
 		dhd_filp_close(filep, NULL);
 
-	set_fs(fs);
+	SETFS(fs);
 
 	return err;
 }
@@ -7712,7 +7819,7 @@ static int
 dhd_init_static_strs_array(osl_t *osh, dhd_event_log_t *temp, char *str_file, char *map_file)
 {
 	struct file *filep = NULL;
-	mm_segment_t fs;
+	MM_SEGMENT_T fs;
 	char *raw_fmts =  NULL;
 	uint32 logstrs_size = 0;
 	int error = 0;
@@ -7735,8 +7842,7 @@ dhd_init_static_strs_array(osl_t *osh, dhd_event_log_t *temp, char *str_file, ch
 	DHD_ERROR(("ramstart: 0x%x, rodata_start: 0x%x, rodata_end:0x%x\n",
 		ramstart, rodata_start, rodata_end));
 
-	fs = get_fs();
-	set_fs(KERNEL_DS);
+	GETFS_AND_SETFS_TO_KERNEL_DS(fs);
 
 	filep = dhd_filp_open(str_file, O_RDONLY, 0);
 	if (IS_ERR(filep) || (filep == NULL)) {
@@ -7795,7 +7901,7 @@ dhd_init_static_strs_array(osl_t *osh, dhd_event_log_t *temp, char *str_file, ch
 	}
 
 	dhd_filp_close(filep, NULL);
-	set_fs(fs);
+	SETFS(fs);
 
 	return BCME_OK;
 
@@ -7808,7 +7914,7 @@ fail1:
 	if (!IS_ERR(filep))
 		dhd_filp_close(filep, NULL);
 
-	set_fs(fs);
+	SETFS(fs);
 
 	if (strstr(str_file, ram_file_str) != NULL) {
 		temp->raw_sstr = NULL;
@@ -12498,15 +12604,12 @@ dhd_register_if(dhd_pub_t *dhdp, int ifidx, bool need_rtnl_lock)
 	 * XXX Linux 2.6.25 does not like a blank MAC address, so use a
 	 * dummy address until the interface is brought up.
 	 */
-	memcpy(net->dev_addr, temp_addr, ETHER_ADDR_LEN);
+	NETDEV_ADDR_SET(net, ETHER_ADDR_LEN, temp_addr, ETHER_ADDR_LEN);
 
 	if (ifidx == 0)
 		DHD_CONS_ONLY(("%s\n", dhd_version));
 
-	if (need_rtnl_lock)
-		err = register_netdev(net);
-	else
-		err = register_netdevice(net);
+	err = dhd_register_net(net, need_rtnl_lock);
 
 	if (err != 0) {
 		DHD_ERROR(("couldn't register the net device [%s], err %d\n", net->name, err));
@@ -12737,7 +12840,7 @@ void dhd_detach(dhd_pub_t *dhdp)
 				free_netdev(ifp->net);
 			} else {
 				netif_tx_disable(ifp->net);
-				unregister_netdev(ifp->net);
+				dhd_unregister_net(ifp->net, true);
 			}
 #ifdef PCIE_FULL_DONGLE
 			ifp->net = DHD_NET_DEV_NULL;
@@ -13996,7 +14099,11 @@ dhd_sendup_log(dhd_pub_t *dhdp, void *data, int data_len)
 		if (in_interrupt()) {
 			netif_rx(skb);
 		} else {
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 18, 0))
+			netif_rx(skb);
+#else
 			netif_rx_ni(skb);
+#endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(5, 18, 0) */
 		}
 	} else {
 		/* Could not allocate a sk_buf */
@@ -16109,12 +16216,11 @@ int write_file(const char * file_name, uint32 flags, uint8 *buf, int size)
 {
 	int ret = 0;
 	struct file *fp = NULL;
-	mm_segment_t old_fs;
+	MM_SEGMENT_T fs;
 	loff_t pos = 0;
 
 	/* change to KERNEL_DS address limit */
-	old_fs = get_fs();
-	set_fs(KERNEL_DS);
+	GETFS_AND_SETFS_TO_KERNEL_DS(fs);
 
 	/* open file to write */
 	fp = dhd_filp_open(file_name, flags, 0664);
@@ -16144,7 +16250,7 @@ exit:
 		dhd_filp_close(fp, current->files);
 
 	/* restore previous address limit */
-	set_fs(old_fs);
+	SETFS(fs);
 
 	return ret;
 }
@@ -19062,12 +19168,11 @@ int
 dhd_write_file(const char *filepath, char *buf, int buf_len)
 {
 	struct file *fp = NULL;
-	mm_segment_t old_fs;
+	MM_SEGMENT_T fs;
 	int ret = 0;
 
 	/* change to KERNEL_DS address limit */
-	old_fs = get_fs();
-	set_fs(KERNEL_DS);
+	GETFS_AND_SETFS_TO_KERNEL_DS(fs);
 
 	/* File is always created. */
 	fp = dhd_filp_open(filepath, O_RDWR | O_CREAT, 0664);
@@ -19090,7 +19195,7 @@ dhd_write_file(const char *filepath, char *buf, int buf_len)
 	}
 
 	/* restore previous address limit */
-	set_fs(old_fs);
+	SETFS(fs);
 
 	return ret;
 }
@@ -19099,16 +19204,15 @@ int
 dhd_read_file(const char *filepath, char *buf, int buf_len)
 {
 	struct file *fp = NULL;
-	mm_segment_t old_fs;
+	MM_SEGMENT_T fs;
 	int ret;
 
 	/* change to KERNEL_DS address limit */
-	old_fs = get_fs();
-	set_fs(KERNEL_DS);
+	GETFS_AND_SETFS_TO_KERNEL_DS(fs);
 
 	fp = dhd_filp_open(filepath, O_RDONLY, 0);
 	if (IS_ERR(fp) || (fp == NULL)) {
-		set_fs(old_fs);
+		SETFS(fs);
 		DHD_ERROR(("%s: File %s doesn't exist\n", __FUNCTION__, filepath));
 		return BCME_ERROR;
 	}
@@ -19117,7 +19221,7 @@ dhd_read_file(const char *filepath, char *buf, int buf_len)
 	dhd_filp_close(fp, NULL);
 
 	/* restore previous address limit */
-	set_fs(old_fs);
+	SETFS(fs);
 
 	/* Return the number of bytes read */
 	if (ret > 0) {
@@ -19724,7 +19828,7 @@ dhd_print_kirqstats(dhd_pub_t *dhd, unsigned int irq_num)
 	char tmp_buf[KIRQ_PRINT_BUF_LEN];
 
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 28))
-	desc = irq_to_desc(irq_num);
+	desc = dhd_irq_to_desc(irq_num);
 	if (!desc) {
 		DHD_ERROR(("%s : irqdesc is not found \n", __FUNCTION__));
 		return;
@@ -21746,3 +21850,15 @@ static void dhd_dump_proc(struct work_struct *work_data)
 	DHD_GENERAL_UNLOCK(dhdp, flags);
 }
 #endif /* DHD_FILE_DUMP_EVENT && DHD_FW_COREDUMP */
+
+void *dhd_irq_to_desc(unsigned int irq)
+{
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0))
+	struct irq_data *irqdata = irq_get_irq_data(irq);
+	struct irq_desc *desc = irq_data_to_desc(irqdata);
+#else
+	struct irq_desc *desc = irq_to_desc(irq);
+#endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(5, 11, 0) */
+
+	return (void *)desc;
+}

@@ -1622,4 +1622,8 @@ count_trailing_zeros(uint32 val)
 int buf_shift_right(uint8 *buf, uint16 len, uint8 bits);
 
 #define posttrap_printf(...)		printf(__VA_ARGS__)
+/* Stringizing */
+#define _BCM_STR(x) #x
+#define BCM_STR(x) _BCM_STR(x)
+
 #endif	/* _bcmutils_h_ */

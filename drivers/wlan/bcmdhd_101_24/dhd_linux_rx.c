@@ -50,6 +50,7 @@
 #include <linux/fcntl.h>
 #include <linux/fs.h>
 #include <linux/ip.h>
+#include <net/ndisc.h>
 #include <linux/reboot.h>
 #include <linux/notifier.h>
 #include <linux/irq.h>
@@ -335,7 +336,9 @@ dhd_rx_frame(dhd_pub_t *dhdp, int ifidx, void *pktbuf, int numpkt, uint8 chan)
 				qdisc = dev_ingress_queue(ifp->net)->qdisc_sleeping;
 				if (qdisc != NULL && (qdisc->flags & TCQ_F_INGRESS)) {
 #ifdef CONFIG_NET_CLS_ACT
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 15, 0))
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0))
+					if (ifp->net->tcx_ingress != NULL)
+#elif (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 15, 0))
 					if (ifp->net->miniq_ingress != NULL)
 #elif (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 2, 0))
 					if (ifp->net->ingress_cl_list != NULL)
@@ -965,7 +968,11 @@ dhd_rx_frame(dhd_pub_t *dhdp, int ifidx, void *pktbuf, int numpkt, uint8 chan)
 				netif_receive_skb(skb);
 #endif /* ENABLE_DHD_GRO */
 #else /* !defined(DHD_LB_RXP) */
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 18, 0))
+				netif_rx(skb);
+#else
 				netif_rx_ni(skb);
+#endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(5, 18, 0) */
 #endif /* !defined(DHD_LB_RXP) */
 			}
 		}
@@ -1026,7 +1033,11 @@ dhd_rxf_thread(void *data)
 				PKTSETNEXT(pub->osh, skb, NULL);
 				bcm_object_trace_opr(skb, BCM_OBJDBG_REMOVE,
 					__FUNCTION__, __LINE__);
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 18, 0))
+				netif_rx(skb);
+#else
 				netif_rx_ni(skb);
+#endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(5, 18, 0) */
 				skb = skbnext;
 			}
 #if defined(WAIT_DEQUEUE)
@@ -1041,7 +1052,7 @@ dhd_rxf_thread(void *data)
 			break;
 		}
 	}
-	complete_and_exit(&tsk->completed, 0);
+	KTHREAD_COMPLETE_AND_EXIT(&tsk->completed, 0);
 }
 
 void
@@ -1164,7 +1175,11 @@ dhd_rx_mon_pkt(dhd_pub_t *dhdp, host_rxbuf_cmpl_t* msg, void *pkt, int ifidx)
 		bcm_object_trace_opr(dhd->monitor_skb, BCM_OBJDBG_REMOVE,
 			__FUNCTION__, __LINE__);
 
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 18, 0))
+		netif_rx(dhd->monitor_skb);
+#else
 		netif_rx_ni(dhd->monitor_skb);
+#endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(5, 18, 0) */
 	}
 
 	dhd->monitor_skb = NULL;
@@ -1401,7 +1416,7 @@ dhd_rx_pktpool_thread(void *data)
 	}
 exit:
 	DHD_TRACE(("%s: EXITED...\n", __FUNCTION__));
-	complete_and_exit(&tsk->completed, 0);
+	KTHREAD_COMPLETE_AND_EXIT(&tsk->completed, 0);
 }
 
 void
