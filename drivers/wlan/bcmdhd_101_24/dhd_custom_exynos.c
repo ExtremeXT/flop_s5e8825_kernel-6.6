@@ -54,10 +54,6 @@
 	* CONFIG_SOC_S5E9925
 	*/
 
-#if defined(CONFIG_64BIT)
-#include <asm-generic/gpio.h>
-#endif /* CONFIG_64BIT */
-
 #ifdef BCMDHD_MODULAR
 #if IS_ENABLED(CONFIG_SEC_SYSFS)
 #include <linux/sec_sysfs.h>
@@ -310,7 +306,7 @@ dhd_wlan_init_gpio(void)
 	}
 
 	/* ========== WLAN_PWR_EN ============ */
-	wlan_pwr_on = of_get_gpio(root_node, 0);
+	wlan_pwr_on = of_get_named_gpio(root_node, "gpios", 0);
 	if (!gpio_is_valid(wlan_pwr_on)) {
 		WARN(1, "Invalied gpio pin : %d\n", wlan_pwr_on);
 		return -ENODEV;
@@ -329,13 +325,13 @@ dhd_wlan_init_gpio(void)
 	gpio_direction_output(wlan_pwr_on, 0);
 #endif /* CONFIG_BCMDHD_PCIE */
 
-	gpio_export(wlan_pwr_on, 1);
+	gpiod_export(gpio_to_desc(wlan_pwr_on), 1);
 	if (wlan_dev)
-		gpio_export_link(wlan_dev, "WLAN_REG_ON", wlan_pwr_on);
+		gpiod_export_link(wlan_dev, "WLAN_REG_ON", gpio_to_desc(wlan_pwr_on));
 
 #ifdef CONFIG_BCMDHD_OOB_HOST_WAKE
 	/* ========== WLAN_HOST_WAKE ============ */
-	wlan_host_wake_up = of_get_gpio(root_node, 1);
+	wlan_host_wake_up = of_get_named_gpio(root_node, "gpios", 1);
 	if (!gpio_is_valid(wlan_host_wake_up)) {
 		WARN(1, "Invalied gpio pin : %d\n", wlan_host_wake_up);
 		return -ENODEV;
@@ -346,9 +342,9 @@ dhd_wlan_init_gpio(void)
 		return -ENODEV;
 	}
 	gpio_direction_input(wlan_host_wake_up);
-	gpio_export(wlan_host_wake_up, 1);
+	gpiod_export(gpio_to_desc(wlan_host_wake_up), 1);
 	if (wlan_dev)
-		gpio_export_link(wlan_dev, "WLAN_HOST_WAKE", wlan_host_wake_up);
+		gpiod_export_link(wlan_dev, "WLAN_HOST_WAKE", gpio_to_desc(wlan_host_wake_up));
 
 	wlan_host_wake_irq = gpio_to_irq(wlan_host_wake_up);
 #endif /* CONFIG_BCMDHD_OOB_HOST_WAKE */

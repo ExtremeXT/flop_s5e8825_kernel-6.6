@@ -2969,7 +2969,7 @@ wl_android_reassoc_chan(struct net_device *dev, char *command, int total_len)
 	chanspec_t chanspec;
 	char pcmd[WL_PRIV_CMD_LEN + 1];
 
-	sscanf(command, "%"S(WL_PRIV_CMD_LEN)"s *", pcmd);
+	sscanf(command, "%"BCM_STR(WL_PRIV_CMD_LEN)"s *", pcmd);
 	if (total_len < (strlen(pcmd) + 1 + sizeof(android_wifi_reassoc_params_t))) {
 		WL_ERR(("Invalid parameters %s\n", command));
 		return BCME_ERROR;
@@ -3007,7 +3007,7 @@ wl_android_reassoc_freq(struct net_device *dev, char *command, int total_len)
 	chanspec_t chanspec, frequency;
 	char pcmd[WL_PRIV_CMD_LEN + 1];
 
-	sscanf(command, "%"S(WL_PRIV_CMD_LEN)"s *", pcmd);
+	sscanf(command, "%"BCM_STR(WL_PRIV_CMD_LEN)"s *", pcmd);
 	params = (command + strlen(pcmd) + 1);
 
 	/* Parse Reassoc BSSID */
@@ -3333,7 +3333,7 @@ wl_android_legacy_check_command(struct net_device *dev, char *command)
 	while (strlen(legacy_cmdlist[cnt]) > 0) {
 		if (strnicmp(command, legacy_cmdlist[cnt], strlen(legacy_cmdlist[cnt])) == 0) {
 			char cmd[WL_PRIV_CMD_LEN + 1];
-			sscanf(command, "%"S(WL_PRIV_CMD_LEN)"s ", cmd);
+			sscanf(command, "%"BCM_STR(WL_PRIV_CMD_LEN)"s ", cmd);
 			if (strlen(legacy_cmdlist[cnt]) == strlen(cmd)) {
 				return TRUE;
 			}
@@ -3441,7 +3441,7 @@ wl_android_ncho_check_command(struct net_device *dev, char *command)
 	while (strlen(ncho_cmdlist[cnt]) > 0) {
 		if (strnicmp(command, ncho_cmdlist[cnt], strlen(ncho_cmdlist[cnt])) == 0) {
 			char cmd[WL_PRIV_CMD_LEN + 1];
-			sscanf(command, "%"S(WL_PRIV_CMD_LEN)"s ", cmd);
+			sscanf(command, "%"BCM_STR(WL_PRIV_CMD_LEN)"s ", cmd);
 			if (strlen(ncho_cmdlist[cnt]) == strlen(cmd)) {
 				return TRUE;
 			}

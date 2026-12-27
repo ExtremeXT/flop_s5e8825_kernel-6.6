@@ -20,7 +20,7 @@
 #
 config BROADCOM_WIFI
 	bool "Broadcom WiFi Driver"
-	depends on WLAN && BCM_DHD_WLAN
+	depends on WLAN
 	default y
 	help
 	  This is a configuration for Broadcom WLAN driver.

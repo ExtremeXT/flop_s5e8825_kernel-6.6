@@ -24,7 +24,7 @@
 #include <typedefs.h>
 #include <bcmdefs.h>
 
-#if (defined(CONFIG_BCMDHD) || defined(CONFIG_BCMDHD_MODULE)) && defined(__linux__)
+#if (defined(CONFIG_BCMDHD_PCIE)) && defined(__linux__)
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0))
 #include <linux/stdarg.h>
 #else

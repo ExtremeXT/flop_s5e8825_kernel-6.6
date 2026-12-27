@@ -724,15 +724,14 @@ char version_old_info[MAX_VERSION_LEN];
 int write_filesystem(struct file *file, unsigned long long offset,
 	unsigned char* data, unsigned int size)
 {
-	mm_segment_t oldfs;
+	MM_SEGMENT_T fs;
 	int ret;
 
-	oldfs = get_fs();
-	set_fs(KERNEL_DS);
+	GETFS_AND_SETFS_TO_KERNEL_DS(fs);
 
 	ret = dhd_vfs_write(file, data, size, &offset);
 
-	set_fs(oldfs);
+	SETFS(fs);
 	return ret;
 }
 
