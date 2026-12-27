@@ -767,11 +767,9 @@ osl_dma_free_consistent(osl_t *osh, void *va, uint size, dmaaddr_t pa)
 #else
 #ifdef BCMDMA64OSL
 	PHYSADDRTOULONG(pa, paddr);
-	dma_free_coherent(osh->pdev ? &((struct pci_dev *)osh->pdev)->dev : NULL,
-		size, va, paddr);
+	pci_free_consistent(osh->pdev, size, va, paddr);
 #else
-	dma_free_coherent(osh->pdev ? &((struct pci_dev *)osh->pdev)->dev : NULL,
-		size, va, (dma_addr_t)pa);
+	pci_free_consistent(osh->pdev, size, va, (dma_addr_t)pa);
 #endif /* BCMDMA64OSL */
 #endif /* __ARM_ARCH_7A__ && !DHD_USE_COHERENT_MEM_FOR_RING */
 }
@@ -802,11 +800,9 @@ BCMFASTPATH(osl_dma_map)(osl_t *osh, void *va, uint size, int direction, void *p
 
 	ASSERT((osh && (osh->magic == OS_HANDLE_MAGIC)));
 
-	map_addr = dma_map_single(osh->pdev ? &((struct pci_dev *)osh->pdev)->dev : NULL,
-		va, size, direction);
+	map_addr = pci_map_single(osh->pdev, va, size, direction);
 
-	ret = dma_mapping_error(osh->pdev ? &((struct pci_dev *)osh->pdev)->dev : NULL,
-		map_addr);
+	ret = pci_dma_mapping_error(osh->pdev, map_addr);
 
 	if (ret) {
 		OSL_PRINT(("%s: Failed to map memory\n", __FUNCTION__));
@@ -843,11 +839,9 @@ BCMFASTPATH(osl_dma_unmap)(osl_t *osh, dmaaddr_t pa, uint size, int direction)
 
 #ifdef BCMDMA64OSL
 	PHYSADDRTOULONG(pa, paddr);
-	dma_unmap_single(osh->pdev ? &((struct pci_dev *)osh->pdev)->dev : NULL,
-		paddr, size, direction);
+	pci_unmap_single(osh->pdev, paddr, size, direction);
 #else /* BCMDMA64OSL */
-	dma_unmap_single(osh->pdev ? &((struct pci_dev *)osh->pdev)->dev : NULL,
-		(uint32)pa, size, direction);
+	pci_unmap_single(osh->pdev, (uint32)pa, size, direction);
 #endif /* BCMDMA64OSL */
 
 	DMA_UNLOCK(osh);
@@ -1075,7 +1069,7 @@ timer_cb_compat(struct timer_list *tl)
 /* Note: All timer api's are thread unsafe and should be protected with locks by caller */
 
 osl_timer_t *
-osl_timer_init(osl_t *osh, const char *name, void (*fn)(ulong arg), void *arg)
+osl_timer_init(osl_t *osh, const char *name, void (*fn)(void *arg), void *arg)
 {
 	osl_timer_t *t;
 	BCM_REFERENCE(fn);
@@ -1093,7 +1087,7 @@ osl_timer_init(osl_t *osh, const char *name, void (*fn)(ulong arg), void *arg)
 
 	t->set = TRUE;
 
-	init_timer_compat(t->timer, fn, arg);
+	init_timer_compat(t->timer, (linux_timer_fn)fn, arg);
 
 	return (t);
 }
