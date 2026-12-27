@@ -683,6 +683,68 @@ decon_seamless_set_mode(struct drm_crtc_state *crtc_state,
 	}
 }
 
+#if IS_ENABLED(CONFIG_SUPPORT_MASK_LAYER) || IS_ENABLED(CONFIG_USDM_PANEL_MASK_LAYER)
+static void decon_fingerprint_mask(struct exynos_drm_crtc *crtc,
+			struct drm_crtc_state *old_crtc_state, u32 after)
+{
+	struct drm_atomic_state *state;
+	struct drm_connector *connector;
+	struct drm_connector_state *conn_state;
+	struct drm_encoder *encoder;
+	struct drm_bridge *bridge;
+	struct exynos_panel *ctx;
+	struct decon_device *decon;
+	const struct exynos_panel_funcs *funcs;
+	int i = 0;
+
+	if (!crtc) {
+		pr_info("%s crtc is null.\n", __func__);
+		return;
+	}
+
+	decon = crtc->ctx;
+
+	if (!decon) {
+		pr_info("%s decon is null.\n", __func__);
+		return;
+	}
+
+	if (decon->id != 0)
+		return;
+
+	state = old_crtc_state->state;
+
+	for_each_new_connector_in_state(state, connector, conn_state, i) {
+		encoder = conn_state->best_encoder;
+		if (!encoder) {
+			decon_err(decon, "encoder is null.\n");
+			return;
+		}
+
+		bridge = drm_bridge_chain_get_first_bridge(encoder);
+		if (!bridge) {
+			decon_err(decon, "bridge is null.\n");
+			return;
+		}
+
+		ctx = bridge_to_exynos_panel(bridge);
+		if (!ctx) {
+			decon_err(decon, "ctx is null.\n");
+			return;
+		}
+
+		funcs = ctx->desc->exynos_panel_func;
+		if (!funcs) {
+			decon_err(decon, "funcs is null.\n");
+			return;
+		}
+
+		if (funcs->set_fingermask_layer)
+			funcs->set_fingermask_layer(ctx, after);
+	}
+}
+#endif
+
 static void decon_atomic_flush(struct exynos_drm_crtc *exynos_crtc,
 			       struct drm_atomic_state *old_state)
 {
@@ -750,6 +812,9 @@ static void decon_atomic_flush(struct exynos_drm_crtc *exynos_crtc,
 	} else if (exynos_crtc->crc_state == EXYNOS_DRM_CRC_STOP)
 		decon_reg_set_start_crc(decon->id, 0);
 
+#if IS_ENABLED(CONFIG_SUPPORT_MASK_LAYER) || IS_ENABLED(CONFIG_USDM_PANEL_MASK_LAYER)
+	exynos_crtc->ops->set_fingerprint_mask(exynos_crtc, old_crtc_state, 0);
+#endif
 	decon_reg_all_win_shadow_update_req(decon->id);
 	reinit_completion(&decon->framestart_done);
 
@@ -1333,6 +1398,9 @@ static const struct exynos_drm_crtc_ops decon_crtc_ops = {
 	.dump_register = decon_dump,
 #if defined(CONFIG_EXYNOS_PLL_SLEEP)
 	.pll_sleep_mask = decon_pll_sleep_mask,
+#endif
+#if IS_ENABLED(CONFIG_SUPPORT_MASK_LAYER) || IS_ENABLED(CONFIG_USDM_PANEL_MASK_LAYER)
+	.set_fingerprint_mask = decon_fingerprint_mask,
 #endif
 	.recovery = decon_trigger_recovery,
 	.is_recovering = decon_read_recovering,

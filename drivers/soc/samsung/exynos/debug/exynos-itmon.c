@@ -984,9 +984,9 @@ static void itmon_report_traceinfo(struct itmon_dev *itmon,
 	u64 ts_nsec = local_clock();
 	unsigned long rmem_nsec = do_div(ts_nsec, 1000000000);
 
-	/* SEC DEBUG FEATURE */
+#ifdef CONFIG_SEC_DEBUG_BUILT
 	int acon = (itmon_get_dpm_policy(itmon) > 0) ? 1 : 0;
-	/* SEC DEBUG FEATURE */
+#endif
 
 	if (!info->dirty)
 		return;
@@ -1042,9 +1042,9 @@ static void itmon_report_pathinfo(struct itmon_dev *itmon,
 
 {
 	struct itmon_nodeinfo *node = data->node;
-	/* SEC DEBUG FEATURE */
+#ifdef CONFIG_SEC_DEBUG_BUILT
 	int acon = (itmon_get_dpm_policy(itmon) > 0) ? 1 : 0;
-	/* SEC DEBUG FEATURE */
+#endif
 
 	if (BIT_PRT_CHK_ERR_OCCURRED(data->prt_chk_info) &&
 		(data->prt_chk_info & GENMASK(8, 1)))

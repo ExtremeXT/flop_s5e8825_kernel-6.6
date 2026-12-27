@@ -531,7 +531,7 @@ error_allocate_mem:
 	return ret;
 }
 
-int stm_ts_i2c_probe(struct i2c_client *client, const struct i2c_device_id *id)
+int stm_ts_i2c_probe(struct i2c_client *client)
 {
 	struct stm_ts_data *ts;
 	int ret = 0;
@@ -552,14 +552,11 @@ int stm_ts_i2c_probe(struct i2c_client *client, const struct i2c_device_id *id)
 	return 0;
 }
 
-int stm_ts_i2c_remove(struct i2c_client *client)
+void stm_ts_i2c_remove(struct i2c_client *client)
 {
 	struct stm_ts_data *ts = i2c_get_clientdata(client);
-	int ret = 0;
 
-	ret = stm_ts_remove(ts);
-
-	return 0;
+	stm_ts_remove(ts);
 }
 
 void stm_ts_i2c_shutdown(struct i2c_client *client)

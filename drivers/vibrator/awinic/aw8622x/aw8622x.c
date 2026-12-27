@@ -1420,7 +1420,7 @@ static void aw8622x_rtp_work_routine(struct work_struct *work)
 			mutex_unlock(&aw8622x->lock);
 			return;
 		}
-		aw_info("rtp file:[%s] size=%dbytes, rtp_cali_len = %d",
+		aw_info("rtp file:[%s] size=%zubytes, rtp_cali_len = %d",
 			aw8622x_rtp_name[aw8622x->rtp_file_num],
 			rtp_file->size, rtp_cali_len);
 		ret = aw8622x_rtp_f0_cali(aw8622x, (uint8_t *)rtp_file->data, rtp_file->size);
@@ -4214,8 +4214,7 @@ static int aw8622x_input_init(struct aw8622x *aw8622x)
 }
 #endif
 
-static int aw8622x_i2c_probe(struct i2c_client *i2c,
-			     const struct i2c_device_id *id)
+static int aw8622x_i2c_probe(struct i2c_client *i2c)
 {
 	struct aw8622x *aw8622x;
 	struct device_node *np = i2c->dev.of_node;
@@ -4331,10 +4330,10 @@ err_irq:
 err_check_qualify:
 err_id:
 	if (gpio_is_valid(aw8622x->irq_gpio))
-		devm_gpio_free(&i2c->dev, aw8622x->irq_gpio);
+		devm_free_irq(&i2c->dev, gpio_to_irq(aw8622x->irq_gpio), aw8622x);
 err_irq_gpio_request:
 	if (gpio_is_valid(aw8622x->reset_gpio))
-		devm_gpio_free(&i2c->dev, aw8622x->reset_gpio);
+		devm_free_irq(&i2c->dev, gpio_to_irq(aw8622x->reset_gpio), aw8622x);
 
 err_reset_gpio_request:
 err_parse_dt:
@@ -4344,7 +4343,7 @@ err_parse_dt:
 
 }
 
-static int aw8622x_i2c_remove(struct i2c_client *i2c)
+static void aw8622x_i2c_remove(struct i2c_client *i2c)
 {
 	struct aw8622x *aw8622x = i2c_get_clientdata(i2c);
 
@@ -4361,7 +4360,6 @@ static int aw8622x_i2c_remove(struct i2c_client *i2c)
 	mutex_destroy(&aw8622x->rtp_lock);
 	devm_free_irq(&i2c->dev, gpio_to_irq(aw8622x->irq_gpio), aw8622x);
 	aw_info("exit");
-	return 0;
 }
 
 static const struct i2c_device_id aw8622x_i2c_id[] = {

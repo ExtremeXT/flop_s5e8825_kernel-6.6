@@ -5,7 +5,7 @@ subdir-ccflags-y := -I$(srctree)/drivers/dpu  	    \
 		    -I$(srctree)/drivers/dpu/mcd_cal     \
 		    -I$(srctree)/drivers/dpu/exynos_p1   \
 		    -I$(srctree)/drivers/dpu/exynos_p1/cal_pm \
-		    -I$(srctree)/drivers/gpu/drm/samsung/panel_decon \
+		    -I$(srctree)/drivers/gpu/drm/samsung/panel \
 		    -I$(srctree)/include
 
 obj-$(CONFIG_DRM_PANEL_MCD_COMMON) += mcd-panel-samsung-drv.o mcd-panel-samsung-helper.o

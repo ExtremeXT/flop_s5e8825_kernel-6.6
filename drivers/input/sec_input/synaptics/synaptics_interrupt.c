@@ -870,7 +870,9 @@ int synaptics_ts_get_event(struct synaptics_ts_data *ts,
 			if (ts->irq_empty_count >= 100) {
 				ts->irq_empty_count = 0;
 				input_info(true, ts->dev, "empty message\n");
+#ifdef CONFIG_SEC_ABC
 				sec_abc_send_event(GET_INT_ABC_TYPE(ts->multi_dev));
+#endif
 			}
 		}
 	}

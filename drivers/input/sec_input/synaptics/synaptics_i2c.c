@@ -653,7 +653,7 @@ error_allocate_pdata:
 	return ret;
 }
 
-static int synaptics_ts_i2c_probe(struct i2c_client *client, const struct i2c_device_id *id)
+static int synaptics_ts_i2c_probe(struct i2c_client *client)
 {
 	struct synaptics_ts_data *ts;
 	int ret = 0;

@@ -251,7 +251,7 @@ long  __is_mcu_load_fw(void __iomem *base, struct device *dev)
 		goto request_err;
 	}
 
-	memcpy((void *)(base), (void *)mcu_bin.data, mcu_bin.size);
+	memcpy_toio(base, mcu_bin.data, mcu_bin.size);
 	info_mcu("Request FW was done (%s%s, %ld)\n",
 		IS_MCU_PATH, IS_MCU_FW_NAME, mcu_bin.size);
 
