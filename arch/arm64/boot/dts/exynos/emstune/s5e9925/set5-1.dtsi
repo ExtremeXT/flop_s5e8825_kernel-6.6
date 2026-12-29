@@ -48,18 +48,14 @@
 			top-app			= < 30  30  30>;
 		};
 
-		cpufreq_gov {			/* LIT MED BIG */
-			pelt-margin		= < 25  25  25>;
-		};
-
 		frt {				/* LIT MED BIG */
 			active-ratio		= < 25   3   5>;
 		};
 
 		/* Ontime Migration */
 		ontime {
-			top-app		= <1>;
 			foreground	= <1>;
+			top-app		= <1>;
 			midground	= <1>;
 
 			domain0 {
@@ -80,5 +76,9 @@
 		};
 
 		ecs { };
+
+		cpufreq_gov {			/* LIT MED BIG */
+			pelt-margin		= < 25  25  25>;
+		};
 	};
 };

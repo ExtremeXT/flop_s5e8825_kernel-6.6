@@ -4148,7 +4148,7 @@
 				};
 
 				s6e3fc5_54x_ap: s6e3fc5_54x_ap {
-					SLSI,size = <0x44 0x94>;
+					size = <0x44 0x94>;
 					SLSI,hdr_num = <0x03>;
 					SLSI,hdr_type = <0x02 0x03 0x04 0x00>;
 					SLSI,hdr_max_luma = <0x44aa20>;
@@ -4249,7 +4249,7 @@
 				};
 
 				s6e3fc3_r11s_ap: s6e3fc3_r11s_ap {
-					SLSI,size = <0x44 0x94>;
+					size = <0x44 0x94>;
 					hdr_num = <0x03>;
 					hdr_type = <0x02 0x03 0x04 0x00>;
 					hdr_max_luma = <0x44aa20>;

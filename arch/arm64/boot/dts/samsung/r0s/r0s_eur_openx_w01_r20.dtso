@@ -6059,6 +6059,7 @@
 				use-pm-domain;
 				qcom,wlan-rc-num = <0x00>;
 				qcom,wlan-ramdump-dynamic = <0x420000>;
+				cnss-enable-self-recovery;
 				status = "okay";
 				phandle = <0x11c>;
 			};

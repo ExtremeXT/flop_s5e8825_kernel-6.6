@@ -61,10 +61,6 @@
 			rapid-scale-up		= <1>;
 		};
 
-		cpufreq_gov {			/* LIT MED BIG */
-			pelt-margin		= <  5  25  25>;
-		};
-
 		frt {				/* LIT MED BIG */
 			active-ratio		= < 25 100 100>;
 		};
@@ -111,6 +107,10 @@
 			top-app			= <1>;
 			foreground		= <1>;
 			midground		= <1>;
+		};
+
+		cpufreq_gov {			/* LIT MED BIG */
+			pelt-margin		= <  5  25  25>;
 		};
 	};
 };

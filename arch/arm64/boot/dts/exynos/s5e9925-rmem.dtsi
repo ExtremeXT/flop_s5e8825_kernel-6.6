@@ -55,11 +55,6 @@
 			reg = <0x0 0x8ff00000 0x000e0000>;
 		};
 
-		teegris_rmem: teegris_rmem {
-			compatible = "exynos,teegris_rmem";
-			reg = <0x0 0xed310000 0x2000>;
-		};
-
 		el3mon_reserve {
 			compatible = "exynos,el3mon";
 			reg = <0x0 0xBFF80000 0x00080000>;
@@ -143,10 +138,9 @@
 			reg = <0 S2MPU_TABLE_BASE S2MPU_TABLE_SIZE>;
 		};
 
-		sec_rdx_bootdev {
-			compatible = "exynos,sec_debug_rdx_bootdev";
-			reg = <0x8 0xb0000000 0xb600000>;
-			no-ship;
+		teegris_rmem: teegris_rmem {
+			compatible = "exynos,teegris_rmem";
+			reg = <0x0 0xed310000 0x2000>;
 		};
 
 		seclog_mem: seclog_mem {
@@ -178,11 +172,6 @@
 			reusable;
 		};
 
-		rbin: rbin {
-			size = <0x32000000>;
-			reusable;
-		};
-
 		dnc_fw_mem: dnc-fw-mem {
 			compatible = "exynos,dnc_fw_mem";
 			reg = <0x8 0xA1C00000 0x500000>;
@@ -197,6 +186,12 @@
 		wifi_msi_rmem: wifi_msi_rmem {
 			compatible = "exynos,pcie_rmem";
 			reg = <0x0 0xE7200000 0x00001000>;
+		};
+
+		sec_rdx_bootdev {
+			compatible = "exynos,sec_debug_rdx_bootdev";
+			no-ship;
+			reg = <0x8 0xb0000000 0xb600000>;
 		};
 	};
 

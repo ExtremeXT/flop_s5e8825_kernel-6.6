@@ -49,9 +49,9 @@
 		exynos,usb_host_device_timeout = <200>;
 		exynos,enable_sprs_transfer = <0>;
 
-		exynos,force_gen1;
 		samsung,no-extra-delay;
 		usb_host_device_timeout = <0x7ff>; /* Max value */
+		exynos,force_gen1;
 
 		exynos,xhci_l2_support = <1>;
 
@@ -79,9 +79,9 @@
 
 			snps,quirk-frame-length-adjustment = <0x20>;
 
-			snps,usb2-lpm-disable;
 			snps,has-lpm-erratum;
 			snps,lpm-nyet-threshold = <0>;
+			snps,usb2-lpm-disable;
 
 			abox = <&abox>;
 			samsung,abox-gic = <&abox_gic>;
